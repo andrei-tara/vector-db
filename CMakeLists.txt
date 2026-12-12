@@ -37,6 +37,8 @@ if(MINGW)
 endif()
 
 add_library(vdb-benchmark SHARED EXCLUDE_FROM_ALL ${engine_sources})
+target_sources(vdb-benchmark PRIVATE tools/benchmark_faiss_graph.c)
+target_include_directories(vdb-benchmark PRIVATE src)
 set_target_properties(vdb-benchmark PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 vdb_configure(vdb-benchmark)
 
