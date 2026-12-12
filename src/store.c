@@ -9,6 +9,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)
+#include <arm_acle.h>
+#define VDB_NATIVE_CRC32 1
+#else
+#define VDB_NATIVE_CRC32 0
+#endif
+
 enum { HEADER_SIZE = 16, FRAME_OVERHEAD = 16, LOG_READ_BUFFER = 64 * 1024 };
 static const unsigned char MAGIC[8] = {'V', 'D', 'B', 'L', 'O', 'G', 1, 0};
 
@@ -19,7 +26,10 @@ _Static_assert(LOG_READ_BUFFER >= FRAME_OVERHEAD + 4 * VDB_MAX_DIMENSIONS,
                "A read block must hold at least one complete frame.");
 
 typedef struct {
+    uint32_t seed;
+#if !VDB_NATIVE_CRC32
     uint32_t slices[8][256];
+#endif
 } Crc32;
 
 struct VdbStore {
@@ -44,6 +54,8 @@ static float unpack_float(const unsigned char *bytes)
 
 static void crc32_init(Crc32 *table)
 {
+    table->seed = UINT32_MAX;
+#if !VDB_NATIVE_CRC32
     /* Reflected IEEE CRC-32, as used by existing VDBLOG records. */
     for (uint32_t value = 0; value < 256; ++value) {
         uint32_t crc = value;
@@ -59,11 +71,28 @@ static void crc32_init(Crc32 *table)
             table->slices[slice][value] = (crc >> 8) ^ table->slices[0][(uint8_t)crc];
         }
     }
+#endif
 }
 
 static uint32_t checksum(const Crc32 *table, const unsigned char *bytes, size_t length)
 {
-    uint32_t crc = UINT32_MAX;
+    uint32_t crc = table->seed;
+#if VDB_NATIVE_CRC32
+    /* Use the IEEE CRC32 instructions. CRC32C uses another polynomial. */
+    while (length >= 8) {
+        crc = __crc32d(crc, vdb_unpack_le(bytes, 8));
+        bytes += 8;
+        length -= 8;
+    }
+    if (length >= 4) {
+        crc = __crc32w(crc, (uint32_t)vdb_unpack_le(bytes, 4));
+        bytes += 4;
+        length -= 4;
+    }
+    for (size_t i = 0; i < length; ++i) {
+        crc = __crc32b(crc, bytes[i]);
+    }
+#else
     while (length >= 8) {
         uint32_t first = crc ^ (uint32_t)vdb_unpack_le(bytes, 4);
         uint32_t second = (uint32_t)vdb_unpack_le(bytes + 4, 4);
@@ -77,6 +106,7 @@ static uint32_t checksum(const Crc32 *table, const unsigned char *bytes, size_t 
     for (size_t i = 0; i < length; ++i) {
         crc = (crc >> 8) ^ table->slices[0][(uint8_t)(crc ^ bytes[i])];
     }
+#endif
     return ~crc;
 }
 
