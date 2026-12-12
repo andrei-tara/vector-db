@@ -1,0 +1,26 @@
+{
+  "build_ms": {
+    "Faiss FlatL2": 0.580292,
+    "Faiss HNSW": 4558.977667,
+    "sqlite-vec exact": 86.525458,
+    "vector-db HNSW": 9025.313417
+  },
+  "calibration_queries": 512,
+  "calibration_selected_ef": {
+    "Faiss HNSW": 32,
+    "vector-db HNSW": 64
+  },
+  "dimensions": 25,
+  "embeddings_sha256": "149f219d127c559cc9cb2c657d51e759f19a0957e14b1ed3d16d811ff3ab0520",
+  "evaluation_queries": 512,
+  "faiss": "1.13.2",
+  "k": 10,
+  "numpy": "2.4.6",
+  "passes": 3,
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "python": "3.12.13",
+  "recall_target": 0.95,
+  "rows": 25000,
+  "sqlite": "3.53.1",
+  "sqlite_vec": "v0.1.9"
+}

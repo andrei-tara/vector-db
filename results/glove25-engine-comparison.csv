@@ -1,0 +1,27 @@
+split,method,ef,recall_at_10,p50_us,p95_us,p95_min_us,p95_max_us,calibration_selected
+calibration,vector-db exact,0,1.0,199.792,484.292,473.916,501.0,False
+calibration,Faiss FlatL2,0,1.0,94.125,260.542,174.541,262.833,False
+calibration,sqlite-vec exact,0,1.0,371.666,884.209,800.5,1082.5,False
+calibration,vector-db HNSW,16,0.8759765625,15.625,51.917,50.041,57.958,False
+calibration,Faiss HNSW,16,0.8703125,17.958,55.708,34.083,58.209,False
+calibration,vector-db HNSW,32,0.952734375,21.708,70.708,63.083,81.208,False
+calibration,Faiss HNSW,32,0.9509765625,17.083,37.0,36.834,52.917,True
+calibration,vector-db HNSW,64,0.9833984375,32.75,66.375,52.541,80.375,True
+calibration,Faiss HNSW,64,0.986328125,30.208,62.125,51.041,86.875,False
+calibration,vector-db HNSW,128,0.9962890625,58.0,130.916,96.292,134.166,False
+calibration,Faiss HNSW,128,0.9974609375,61.667,120.708,119.291,142.416,False
+calibration,vector-db HNSW,256,0.9994140625,118.75,367.5,299.917,539.583,False
+calibration,Faiss HNSW,256,0.9998046875,133.042,244.959,244.833,253.417,False
+evaluation,vector-db exact,0,1.0,157.167,352.75,312.083,425.583,False
+evaluation,Faiss FlatL2,0,1.0,93.292,238.375,186.75,245.833,False
+evaluation,sqlite-vec exact,0,1.0,366.583,936.875,810.75,975.625,False
+evaluation,vector-db HNSW,16,0.876171875,13.916,42.333,19.167,49.709,False
+evaluation,Faiss HNSW,16,0.8771484375,10.75,26.459,24.75,39.333,False
+evaluation,vector-db HNSW,32,0.9462890625,22.0,73.333,64.875,74.375,False
+evaluation,Faiss HNSW,32,0.95078125,22.167,61.417,53.416,67.083,True
+evaluation,vector-db HNSW,64,0.9837890625,46.625,159.792,156.375,180.791,True
+evaluation,Faiss HNSW,64,0.9875,35.167,84.25,76.208,126.709,False
+evaluation,vector-db HNSW,128,0.995703125,72.125,271.292,215.041,283.792,False
+evaluation,Faiss HNSW,128,0.996484375,96.0,231.667,216.666,241.459,False
+evaluation,vector-db HNSW,256,0.999609375,193.833,605.208,539.292,654.625,False
+evaluation,Faiss HNSW,256,0.9998046875,247.25,458.083,412.792,524.875,False

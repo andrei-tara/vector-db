@@ -106,6 +106,13 @@ The policy checks corpus shape. Recall depends on the vectors, filters, and
 queries used to calibrate it. A full set of HNSW results can still omit true
 neighbors, so the recall target is an average measured during calibration.
 
+## Compare with other engines
+
+On 25,000 real GloVe embeddings, Vector DB exact search used 353 µs at p95,
+compared with 937 µs for sqlite-vec and 238 µs for Faiss FlatL2. Vector DB
+HNSW reached 98.38% recall@10 at 160 µs p95. At similar recall, Faiss HNSW
+reached 98.75% at 84 µs. [Method, full results, and reproduction steps](results/engine-comparison.md)
+
 ## Benchmark on real embeddings
 
 ```sh
