@@ -342,10 +342,11 @@ static void close_search(SearchState *state)
 }
 
 static bool open_search(SearchState *state, const char *path,
-                        const SearchOptions *requested, bool snapshot)
+                        const SearchOptions *requested)
 {
     *state = (SearchState){.options = *requested};
-    state->store = snapshot ? vdb_store_snapshot(path) : vdb_store_open(path, false);
+    bool may_use_graph = requested->ef != 0 || requested->policy_path != NULL;
+    state->store = vdb_store_snapshot(path, may_use_graph);
     if (state->store == NULL) {
         return false;
     }
@@ -367,7 +368,7 @@ static bool open_search(SearchState *state, const char *path,
         return true;
     }
     state->hits = malloc(options->k * sizeof(*state->hits));
-    state->graph = options->ef != 0 ? vdb_graph_build(data) : NULL;
+    state->graph = options->ef != 0 ? vdb_graph_cached(state->store, path, options->explain) : NULL;
     if (state->hits == NULL || (options->ef != 0 && state->graph == NULL)) {
         fputs("Unable to allocate vector index or results.\n", stderr);
         close_search(state);
@@ -383,7 +384,7 @@ static int search(int argc, char **argv)
         return 2;
     }
     SearchState state;
-    if (!open_search(&state, argv[2], &options, false)) {
+    if (!open_search(&state, argv[2], &options)) {
         return 1;
     }
     bool ok;
@@ -422,7 +423,7 @@ static int session(int argc, char **argv)
         return 2;
     }
     SearchState state;
-    if (!binary_input() || !open_search(&state, argv[2], &options, true)) {
+    if (!binary_input() || !open_search(&state, argv[2], &options)) {
         return 1;
     }
     print_ready(&state);
@@ -433,7 +434,7 @@ static int session(int argc, char **argv)
         if (strcmp(line, "refresh\n") == 0 || strcmp(line, "refresh\r\n") == 0 ||
             strcmp(line, "refresh") == 0) {
             SearchState replacement;
-            if (open_search(&replacement, argv[2], &options, true)) {
+            if (open_search(&replacement, argv[2], &options)) {
                 close_search(&state);
                 state = replacement;
                 print_ready(&state);

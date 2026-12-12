@@ -98,6 +98,11 @@ bool vdb_file_publish(const char *temporary, const char *path)
     return link(temporary, path) == 0;
 }
 
+bool vdb_file_replace(const char *temporary, const char *path)
+{
+    return rename(temporary, path) == 0;
+}
+
 bool vdb_file_remove_temp(const char *path)
 {
     return unlink(path) == 0;

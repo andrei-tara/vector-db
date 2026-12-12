@@ -5,8 +5,8 @@
 Vector DB stores vectors, unsigned 64-bit IDs, and one unsigned 32-bit tag
 per vector. Dimensions are fixed when the file is created. The store is
 insert-only and designed for a local filesystem. Search loads vectors into
-memory. HNSW is built in each process that needs it and can be reused across a
-batch or an open [read session](usage.md#repeated-queries-in-a-read-session).
+memory. HNSW can be loaded from a sidecar on reopen and reused across a batch
+or an open [read session](usage.md#repeated-queries-in-a-read-session).
 Application text and metadata live outside the store.
 
 ## Storage and recovery
@@ -28,12 +28,28 @@ before building the graph. `refresh()` prepares a replacement snapshot and
 graph before swapping them in. If the reload fails, the previous snapshot
 remains available. During a refresh, both snapshots can occupy memory.
 
+## Persistent HNSW graph
+
+The optional `FILE.hnsw` sidecar stores little-endian adjacency lists. Its
+header identifies the cache format, construction parameters, dimensions,
+record count, and a fingerprint of the complete log prefix. Loading checks
+that identity, the adjacency bounds, and a digest over the cache bytes. The
+database log remains the source of vectors and tags.
+
+A successful append changes the next snapshot's cache identity. An incomplete
+tail leaves the identity of the complete prefix intact. When rebuilding, the
+engine writes a sibling temporary file and verifies the log prefix again under
+a shared lock before replacing the cache. An append that advances the log during
+the rebuild prevents publication of that older graph. A missing, stale, or
+corrupt cache triggers a rebuild. Queries can still use an in-memory graph
+when the sidecar cannot be opened or saved. [Cache implementation](../src/graph_cache.c)
+
 ## Search paths
 
 | Path | Behavior |
 | --- | --- |
 | Exact | Computes squared L2 distance for eligible rows. Ties resolve by ID. |
-| HNSW | Builds a deterministic multilayer graph. Traversal visits rows of any tag and filters the retained candidates before returning hits. |
+| HNSW | Loads or builds a deterministic multilayer graph. Traversal visits rows of any tag and filters the retained candidates before returning hits. |
 | Planner | Counts eligible rows, selects exact or HNSW from a calibrated policy, and falls back to exact if HNSW returns too few eligible hits. |
 
 [Search implementation](../src/search.c) · [HNSW implementation](../src/hnsw.c) · [HNSW paper](https://arxiv.org/abs/1603.09320)

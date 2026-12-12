@@ -140,6 +140,76 @@ class VectorDatabaseCLI(unittest.TestCase):
         )
         return path
 
+    def _cached_search(self, query: str, count: int) -> subprocess.CompletedProcess[str]:
+        policy = self._write_policy((count,) * 8, count=count, k=2)
+        return self._run("search", str(self.database), "2", query,
+                         "--policy", str(policy), "--explain")
+
+    def test_graph_cache_hits_until_a_complete_append_invalidates_it(self) -> None:
+        self._seed_search_corpus()
+        cache = self.database.with_suffix(".vdb.hnsw")
+        self._search(2, "4,4")
+        self.assertFalse(cache.exists())
+
+        original = self._cached_search("4,4", 5)
+        self.assertIn("graph_cache=miss saved=yes", original.stderr)
+        old_cache = cache.read_bytes()
+        with self.database.open("ab") as log:
+            log.write(b"\x01\x02\x03")
+        warm = self._cached_search("4,4", 5)
+        self.assertIn("graph_cache=hit", warm.stderr)
+        self.assertEqual(warm.stdout, original.stdout)
+
+        self._add(99, "4,4", tag=1)
+        rebuilt = self._cached_search("4,4", 6)
+        self.assertIn("graph_cache=miss saved=yes", rebuilt.stderr)
+        self.assertEqual(rebuilt.stdout.splitlines()[0], "99\t0")
+        self.assertNotEqual(cache.read_bytes(), old_cache)
+        reopened = self._cached_search("4,4", 6)
+        self.assertEqual(reopened.stdout, rebuilt.stdout)
+        self.assertIn("graph_cache=hit", reopened.stderr)
+
+    def test_graph_cache_checks_contents_when_record_count_is_unchanged(self) -> None:
+        self._add(10, "20,20")
+        self._add(20, "30,30")
+        original = self._cached_search("0,0", 2)
+        replacement = self.database.with_name("replacement.vdb")
+        self._run("init", str(replacement), "2")
+        self._add(10, "20,20", database=replacement)
+        self._add(20, "0,0", database=replacement)
+        self.assertEqual(self.database.stat().st_size, replacement.stat().st_size)
+        replacement.replace(self.database)
+
+        rebuilt = self._cached_search("0,0", 2)
+        self.assertIn("graph_cache=miss saved=yes", rebuilt.stderr)
+        self.assertEqual(rebuilt.stdout.splitlines()[0], "20\t0")
+        self.assertNotEqual(rebuilt.stdout, original.stdout)
+
+    def test_graph_cache_recovers_from_a_bad_digest_or_truncated_file(self) -> None:
+        self.database = self.database.with_name("vectors-é-検索.vdb")
+        self._run("init", str(self.database), "2")
+        self._seed_search_corpus()
+        original = self._cached_search("0,0", 5)
+        cache = self.database.with_suffix(".vdb.hnsw")
+        valid = cache.read_bytes()
+        for damaged in (valid[:-1], valid[:-1] + bytes([valid[-1] ^ 1])):
+            with self.subTest(length=len(damaged)):
+                cache.write_bytes(damaged)
+                rebuilt = self._cached_search("0,0", 5)
+                self.assertIn("graph_cache=miss saved=yes", rebuilt.stderr)
+                self.assertEqual(rebuilt.stdout, original.stdout)
+                self.assertEqual(cache.read_bytes(), valid)
+
+    def test_graph_search_works_when_cache_cannot_be_published(self) -> None:
+        self._seed_search_corpus()
+        cache = self.database.with_suffix(".vdb.hnsw")
+        cache.mkdir()
+        result = self._cached_search("0,0", 5)
+        self.assertTrue(result.stdout.startswith("5\t0\n"))
+        self.assertIn("graph_cache=miss saved=no", result.stderr)
+        self.assertTrue(cache.is_dir())
+        self.assertEqual(list(cache.parent.glob("*.hnsw.tmp.*")), [])
+
     def test_guarded_benchmark_compares_the_frozen_baseline(self) -> None:
         embeddings = self.database.with_suffix(".vdbemb")
         count = 100

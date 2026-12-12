@@ -1,30 +1,8 @@
-#include "vdb.h"
+#include "hnsw_internal.h"
 
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
-
-enum {
-    M               = 12,
-    BASE_DEGREE     = 2 * M,
-    EF_CONSTRUCTION = 96,
-    MAX_LAYER       = 16,
-};
-
-typedef struct {
-    size_t  upper_offset;
-    uint8_t level;
-    uint8_t degrees[MAX_LAYER + 1];
-} Node;
-
-struct VdbGraph {
-    const VdbData *data;
-    Node          *nodes;
-    size_t        *base_links;
-    size_t        *upper_links;
-    size_t         entry;
-    unsigned       top;
-};
 
 typedef struct {
     size_t   row;
@@ -154,14 +132,6 @@ static Candidate candidate(const VdbGraph *graph, const float *query, size_t row
         .id       = graph->data->ids[row],
         .distance = vdb_distance(query, vector_at(graph, row), graph->data->dimensions),
     };
-}
-
-static size_t *neighbors_at(const VdbGraph *graph, size_t row, unsigned level)
-{
-    if (level == 0) {
-        return graph->base_links + row * BASE_DEGREE;
-    }
-    return graph->upper_links + graph->nodes[row].upper_offset + (level - 1) * M;
 }
 
 static size_t greedy_descent(
@@ -386,19 +356,28 @@ static bool allocate_links(VdbGraph *graph)
     return graph->upper_links != NULL;
 }
 
-VdbGraph *vdb_graph_build(const VdbData *data)
+VdbGraph *vdb_graph_allocate(const VdbData *data)
 {
     VdbGraph *graph = calloc(1, sizeof(*graph));
     if (graph == NULL) {
         return NULL;
     }
     graph->data = data;
-    if (data->count == 0) {
+    if (data->count != 0 && !allocate_links(graph)) {
+        vdb_graph_free(graph);
+        return NULL;
+    }
+    return graph;
+}
+
+VdbGraph *vdb_graph_build(const VdbData *data)
+{
+    VdbGraph *graph = vdb_graph_allocate(data);
+    if (graph == NULL || data->count == 0) {
         return graph;
     }
-
     Search search;
-    if (!allocate_links(graph) || !search_init(&search, data->count)) {
+    if (!search_init(&search, data->count)) {
         vdb_graph_free(graph);
         return NULL;
     }

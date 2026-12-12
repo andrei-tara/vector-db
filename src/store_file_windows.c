@@ -162,7 +162,7 @@ bool vdb_file_close(VdbFile file)
     return CloseHandle(file) || win_error(GetLastError());
 }
 
-bool vdb_file_publish(const char *temporary, const char *path)
+static bool move_file(const char *temporary, const char *path, DWORD flags)
 {
     wchar_t *source = vdb_wide_path(temporary);
     if (source == NULL) {
@@ -170,10 +170,20 @@ bool vdb_file_publish(const char *temporary, const char *path)
     }
     wchar_t *destination = vdb_wide_path(path);
     bool ok = destination != NULL &&
-              (MoveFileExW(source, destination, MOVEFILE_WRITE_THROUGH) || win_error(GetLastError()));
+              (MoveFileExW(source, destination, flags) || win_error(GetLastError()));
     free(destination);
     free(source);
     return ok;
+}
+
+bool vdb_file_publish(const char *temporary, const char *path)
+{
+    return move_file(temporary, path, MOVEFILE_WRITE_THROUGH);
+}
+
+bool vdb_file_replace(const char *temporary, const char *path)
+{
+    return move_file(temporary, path, MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING);
 }
 
 bool vdb_file_remove_temp(const char *path)

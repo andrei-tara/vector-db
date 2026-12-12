@@ -77,8 +77,8 @@ Each `add`, `info`, and `search` call starts its own process. See the
 ## Repeated queries in a read session
 
 Use `read_session` when queries arrive one at a time. It starts one process,
-loads a consistent snapshot, and builds the HNSW graph once if the selected
-search path needs it. The database releases the file lock after loading, so
+loads a consistent snapshot, and loads or builds the graph if HNSW is selected.
+The database releases the file lock after loading the snapshot, so
 another process can append while a session is open. An open session sees its
 original snapshot until `refresh()` succeeds. Use the context manager to
 release its resources.
@@ -91,7 +91,7 @@ with db.read_session(k=2, tag=7, ef=64) as reader:
     print(reader.info)
     print(reader.search([1, 0, 0]))
     print(reader.search([2, 0, 0]))
-    reader.refresh()  # Reload records and rebuild the graph for future queries.
+    reader.refresh()  # Reload records and validate the graph for future queries.
 ```
 
 Set `k`, `tag`, and either `ef` or `policy` when opening the session. These
@@ -105,3 +105,14 @@ exits at EOF. A tab-separated `ready` line reports dimensions and record count
 at startup and after refresh. Each `hits` line reports a result count and is
 followed by that many ordinary hit rows. An `error` line reports a rejected
 request. Responses are flushed after every command.
+
+## Reopen an HNSW index
+
+The first HNSW search creates a `FILE.hnsw` sidecar when the database directory
+is writable. Later HNSW searches and read sessions load the graph when the
+sidecar matches the current log. After an append, the next HNSW open or
+session refresh rebuilds the cache for the updated snapshot. You can delete
+the sidecar to force a rebuild. Exact search needs only the database file.
+
+With a calibrated `--policy` that selects HNSW, `--explain` prints the cache
+hit or miss on stderr. See [measured startup times](performance.md#hnsw-cache-startup-benchmark).

@@ -41,6 +41,7 @@ size_t vdb_exact_rows(const VdbData *data, const float *query, size_t k,
 /* The graph borrows immutable data for its lifetime. Searches return SIZE_MAX
  * on allocation failure. An optional tag filters the discovered candidates. */
 VdbGraph *vdb_graph_build(const VdbData *data);
+VdbGraph *vdb_graph_cached(const VdbStore *snapshot, const char *path, bool explain);
 void vdb_graph_free(VdbGraph *graph);
 size_t vdb_graph_search(const VdbGraph *graph, const float *query, size_t k,
                         size_t ef, const uint32_t *tag, VdbHit *out);
@@ -65,8 +66,12 @@ size_t vdb_plan_search(const VdbData *data, const VdbGraph *graph,
 bool vdb_store_init(const char *path, size_t dimensions);
 VdbStore *vdb_store_open(const char *path, bool writable);
 /* Load a read-only snapshot and release the file lock before returning. */
-VdbStore *vdb_store_snapshot(const char *path);
+VdbStore *vdb_store_snapshot(const char *path, bool fingerprint);
 const VdbData *vdb_store_data(const VdbStore *store);
+uint64_t vdb_store_fingerprint(const VdbStore *store);
+/* Publish a cache only while a fingerprinted snapshot still matches the log. */
+bool vdb_store_publish_cache(const VdbStore *snapshot, const char *path,
+                             const char *temporary, const char *cache_path);
 bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vector);
 void vdb_store_close(VdbStore *store);
 

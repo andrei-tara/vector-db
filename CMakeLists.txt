@@ -30,7 +30,7 @@ endfunction()
 
 add_executable(vector-db
     src/main.c src/store.c "${store_backend}" src/platform.c
-    src/search.c src/hnsw.c src/planner.c src/bench.c src/bench_real.c)
+    src/search.c src/hnsw.c src/graph_cache.c src/planner.c src/bench.c src/bench_real.c)
 vdb_configure(vector-db)
 if(MINGW)
     target_link_options(vector-db PRIVATE -municode)

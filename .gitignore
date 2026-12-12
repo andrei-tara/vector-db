@@ -1,3 +1,5 @@
 /build/
 /*.vdb
 __pycache__/
+*.hnsw
+*.hnsw.tmp.*
