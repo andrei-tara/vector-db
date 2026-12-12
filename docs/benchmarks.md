@@ -6,6 +6,7 @@
 | [Unfiltered engine comparison](../results/engine-comparison.md) | Warm latency and recall against Faiss and sqlite-vec |
 | [Synthetic smoke benchmark](#synthetic-smoke-benchmark) | Fast local check of search, recall, and selective tags |
 | [End-to-end CLI baseline](performance.md#cli-baseline) | Process startup, checked file loading, and graph construction on the user path |
+| [Persistent read-session benchmark](performance.md#persistent-read-session-benchmark) | Repeated Python queries with a resident snapshot, a fresh process, or a single batch |
 
 The recorded timings are specific to the host, corpus, query distribution, and
 timing boundaries of each experiment.

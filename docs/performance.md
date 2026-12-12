@@ -1,10 +1,9 @@
 # Performance roadmap
 
-The first optimization is **keeping the store and graph open across queries**.
-The CLI currently loads and validates every record on each invocation. When
-HNSW is selected, it builds the graph again. A faster distance function helps
-warm queries and construction, but it still leaves that work on the first
-query of each new process.
+[Read sessions](usage.md#repeated-queries-in-a-read-session) keep a validated
+snapshot and its graph open across queries. The one-shot CLI still loads and
+validates every record per invocation and builds the graph again when HNSW is
+selected. Session startup and warm query latency are measured separately below.
 
 ## CLI baseline
 
@@ -41,24 +40,58 @@ Prepare the input using the [GloVe reproduction steps](../results/engine-compari
 See [all CLI timing samples](../results/glove25-cli-baseline.json) and the
 [measurement source](../tools/measure_cli.py).
 
+## Persistent read-session benchmark
+
+A release build on an Apple M4 with macOS arm64 and Apple Clang 21 compared
+three Python paths on the same 25,000 GloVe vectors. Each pass used 24
+held-out queries, with three timed passes and identical query order within
+each pass. HNSW used `ef=64` and reached 98.33% recall@10 against exact
+search on these queries. The benchmark compared the returned IDs and
+distances across all three paths for every query.
+
+| Search | Fresh process p50 / p95 | Open session p50 / p95 | Warm p50 speedup |
+| --- | ---: | ---: | ---: |
+| Exact | 29.93 / 35.27 ms | 0.242 / 0.595 ms | 124× |
+| HNSW | 1,441.73 / 2,264.72 ms | 0.233 / 0.461 ms | 6,176× |
+
+| Search | Session startup median | 24 separate calls | 24 calls in a session, including startup | One batch of 24 | Session total speedup |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Exact | 31.47 ms | 717.72 ms | 38.21 ms | 35.69 ms | 18.8× |
+| HNSW | 1.57 s | 36.79 s | 1.58 s | 1.59 s | 23.3× |
+
+The fresh measurements call `VectorDB.search` once per query. Session
+per-query latencies begin after the worker reports ready and include the
+Python call, pipe exchange, and response parsing. The total includes opening
+the session. A first HNSW response still took about 1.57 s. `search_many` also
+amortizes startup when all queries are available at once. The session supports
+the same reuse for queries that arrive over time.
+
+After [preparing the GloVe holdout](../results/engine-comparison.md#reproduce),
+build the release executable and run from the repository root.
+
+```sh
+python3 -m tools.measure_read_session build/datasets/glove25-25000-fresh-holdout.vdbemb
+```
+
+[Raw latency samples and environment](../results/glove25-read-session.json) ·
+[Benchmark source](../tools/measure_read_session.py)
+
 ## Optimization order
 
 | Priority | Proposed change | How to judge it |
 | --- | --- | --- |
-| 1 | Add a persistent native read session and make it usable from Python. Open one immutable store snapshot and reuse its graph across searches. Later, add a versioned on-disk graph cache tied to the store’s committed contents and index parameters. Rebuild a missing, stale, or corrupt cache. | Report open/build, first response, and warm p50/p95/p99 separately. Compare repeated single queries with the same answers and recall. Test append visibility, invalidation, and recovery across all build platforms. |
+| 1 | Reuse the in-memory snapshot and graph across requests. For applications that frequently restart, evaluate a versioned on-disk graph cache tied to the store’s committed contents and index parameters. Rebuild a missing, stale, or corrupt cache. | Compare first response and warm latency separately. For a disk cache measure load, validation, and rebuild cost, and test invalidation and recovery. |
 | 2 | Add bulk ingestion through one store handle. Index existing IDs to avoid a linear duplicate check on every row. Define per-record or explicit group durability semantics before changing sync behavior. Profile checked file loading before choosing buffered reads and a compatible faster CRC32 implementation. | Compare rows/s and p95 at 1k, 25k, and 100k inserts. Record sync boundaries. Interrupt writers and verify the resulting file, duplicate handling, and old-format compatibility. |
 | 3 | Reuse HNSW visit markers and candidate heaps per read session or worker. Profile the distance loop at realistic dimensions, then try AVX2 on x86-64 and NEON on arm64 with a scalar fallback. Keep a float64 oracle for top-k correctness and near ties. | Compare warm p95/p99, allocations per query, peak RSS, and graph build time. Keep exact top-k, deterministic tie handling, and the same held-out ANN recall target. |
 | 4 | Build per-tag posting lists so a selective query can read the eligible rows directly. Compare a bounded HNSW expansion step with exact fallback, using eligible count, vector dimension, and measured candidate yield to choose. | Compare recall, latency, visited rows, and fallback rate per filter bucket on both independent tags and embedding-correlated tags. Calibrate on separate queries and report short results. |
 | 5 | After measuring memory bandwidth, test float16 or int8 candidate distances with float32 reranking, and cache-friendly batching or parallel query execution. | Compare recall–latency curves, queries/s, bytes per vector, build cost, and peak RSS. Report single-thread latency separately from batched and concurrent throughput. |
 
-### First implementation
+### Read-session lifecycle
 
-Copy the validated records into a snapshot while holding the read lock, then
-release it before building the graph. A session can search that immutable
-snapshot while other processes append. Give callers an explicit refresh
-operation and make the snapshot’s record count visible. This establishes
-clear visibility rules and measures graph reuse before adding a cache file
-or changing the durable log format.
+The engine copies validated records into a snapshot while holding the read
+lock, then releases it before building the graph. The session can search this
+snapshot while other processes append. `refresh()` replaces the snapshot and
+reports its record count once the replacement is ready.
 
 ### Benchmark expansion
 
