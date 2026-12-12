@@ -1,5 +1,6 @@
 """Integration tests for the Python adapter and the native CLI."""
 
+import signal
 import tempfile
 import unittest
 from pathlib import Path
@@ -57,3 +58,59 @@ class PythonAdapterTests(unittest.TestCase):
             self.db.add(10, [0, 1])
         with self.assertRaisesRegex(VectorDBError, "finite float32"):
             self.db.search([1, 2, 3])
+
+    def test_read_session_reuses_snapshot_and_refreshes_after_append(self) -> None:
+        self.db.add(10, [1, 0], tag=7)
+        self.db.add(20, [0, 1], tag=8)
+        for future_id, flags in enumerate(({}, {"ef": 16}), start=30):
+            with self.subTest(flags=flags), self.db.read_session(k=2, tag=7, **flags) as read:
+                self.assertEqual(read.info, self.db.info())
+                self.assertEqual(read.search([1, 0]), self.db.search([1, 0], k=2, tag=7, **flags))
+                previous = read.search([5, 0])
+                self.db.add(future_id, [5, 0], tag=7)
+                self.assertEqual(read.search([5, 0]), previous)
+                self.assertEqual(read.refresh(), self.db.info())
+                self.assertEqual(read.search([5, 0]), self.db.search([5, 0], k=2, tag=7, **flags))
+                self.assertIn(future_id, [hit.id for hit in read.search([5, 0])])
+            read.close()
+            with self.assertRaisesRegex(VectorDBError, "session is closed"):
+                read.search([5, 0])
+
+    def test_read_session_retains_snapshot_when_refresh_or_query_fails(self) -> None:
+        self.db.add(10, [1, 0])
+        with self.db.read_session(k=1, ef=16) as read:
+            expected = read.search([1, 0])
+            with self.assertRaisesRegex(VectorDBError, "finite float32"):
+                read.search([1, 2, 3])
+            self.assertEqual(read.search([1, 0]), expected)
+
+            contents = self.path.read_bytes()
+            self.path.write_bytes(contents[:-1] + bytes([contents[-1] ^ 1]))
+            with self.assertRaisesRegex(VectorDBError, "Invalid checksum"):
+                read.refresh()
+            self.assertEqual(read.info, DatabaseInfo(dimensions=2, records=1))
+            self.assertEqual(read.search([1, 0]), expected)
+            self.path.write_bytes(contents)
+            self.assertEqual(read.refresh(), self.db.info())
+
+    def test_read_session_handles_empty_snapshot_and_policy_reload(self) -> None:
+        policy = self.path.with_suffix(".policy")
+        policy.write_text("VDBPLAN1\n2 2 2 0.95\n0 0 0 0 0 0 0 2\n", encoding="ascii")
+        with self.db.read_session(k=2, policy=policy) as read:
+            self.assertEqual(read.search([0, 0]), [])
+            self.db.add(10, [1, 0])
+            self.db.add(20, [0, 1])
+            self.assertEqual(read.search([0, 0]), [])
+            self.assertEqual(read.refresh(), DatabaseInfo(dimensions=2, records=2))
+            self.assertEqual(read.search([0, 0]), self.db.search([0, 0], k=2, policy=policy))
+
+    @unittest.skipUnless(hasattr(signal, "SIGSTOP"), "requires POSIX process signals")
+    def test_read_session_timeout_closes_worker(self) -> None:
+        self.db.timeout = 1
+        with self.db.read_session() as read:
+            read._process.send_signal(signal.SIGSTOP)
+            with self.assertRaisesRegex(VectorDBError, "timed out"):
+                read.search([1, 0])
+            self.assertIsNotNone(read._process.poll())
+            with self.assertRaisesRegex(VectorDBError, "session is closed"):
+                read.refresh()

@@ -64,6 +64,8 @@ size_t vdb_plan_search(const VdbData *data, const VdbGraph *graph,
 /* Error details are written to stderr. A store owns its file lock and data. */
 bool vdb_store_init(const char *path, size_t dimensions);
 VdbStore *vdb_store_open(const char *path, bool writable);
+/* Load a read-only snapshot and release the file lock before returning. */
+VdbStore *vdb_store_snapshot(const char *path);
 const VdbData *vdb_store_data(const VdbStore *store);
 bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vector);
 void vdb_store_close(VdbStore *store);

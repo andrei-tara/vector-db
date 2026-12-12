@@ -73,3 +73,35 @@ For a different executable, pass `binary=` or set `VECTOR_DB_BIN`.
 Use `search_many` when several queries share a tag and search settings.
 Each `add`, `info`, and `search` call starts its own process. See the
 [local RAG tutorial](local-rag.md) for real embeddings and passages.
+
+## Repeated queries in a read session
+
+Use `read_session` when queries arrive one at a time. It starts one process,
+loads a consistent snapshot, and builds the HNSW graph once if the selected
+search path needs it. The database releases the file lock after loading, so
+another process can append while a session is open. An open session sees its
+original snapshot until `refresh()` succeeds. Use the context manager to
+release its resources.
+
+```python
+from vector_db import VectorDB
+
+db = VectorDB("docs.vdb")
+with db.read_session(k=2, tag=7, ef=64) as reader:
+    print(reader.info)
+    print(reader.search([1, 0, 0]))
+    print(reader.search([2, 0, 0]))
+    reader.refresh()  # Reload records and rebuild the graph for future queries.
+```
+
+Set `k`, `tag`, and either `ef` or `policy` when opening the session. These
+options apply to each query. In Python, `VectorDB(timeout=...)` bounds startup
+and each request. A timeout closes the worker. A rejected query or a refresh
+that encounters an invalid database keeps the previous snapshot.
+
+The CLI also provides `vector-db session FILE K` for callers that manage
+their own process. It reads a CSV vector or `refresh` per input line and
+exits at EOF. A tab-separated `ready` line reports dimensions and record count
+at startup and after refresh. Each `hits` line reports a result count and is
+followed by that many ordinary hit rows. An `error` line reports a rejected
+request. Responses are flushed after every command.

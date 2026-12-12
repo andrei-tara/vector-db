@@ -248,6 +248,22 @@ VdbStore *vdb_store_open(const char *path, bool writable)
     return store;
 }
 
+VdbStore *vdb_store_snapshot(const char *path)
+{
+    VdbStore *store = vdb_store_open(path, false);
+    if (store == NULL) {
+        return NULL;
+    }
+    bool closed = vdb_file_close(store->fd);
+    store->fd = VDB_FILE_INVALID;
+    if (!closed) {
+        sys_error("Close snapshot file");
+        vdb_store_close(store);
+        return NULL;
+    }
+    return store;
+}
+
 const VdbData *vdb_store_data(const VdbStore *store)
 {
     return &store->data;
@@ -312,7 +328,12 @@ bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vect
 
 void vdb_store_close(VdbStore *store)
 {
-    vdb_file_close(store->fd);
+    if (store == NULL) {
+        return;
+    }
+    if (store->fd != VDB_FILE_INVALID) {
+        vdb_file_close(store->fd);
+    }
     free(store->data.ids);
     free(store->data.tags);
     free(store->data.vectors);

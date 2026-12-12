@@ -25,6 +25,13 @@ typedef struct {
     size_t *rows;
 } SearchOptions;
 
+typedef struct {
+    VdbStore *store;
+    SearchOptions options;
+    VdbHit *hits;
+    VdbGraph *graph;
+} SearchState;
+
 static int usage(FILE *stream)
 {
     fputs("Usage:\n"
@@ -33,6 +40,7 @@ static int usage(FILE *stream)
           "  vector-db info FILE\n"
           "  vector-db search FILE K VECTOR_CSV|- [--tag TAG]\n"
           "                   [--ef N | --policy FILE [--explain]]\n"
+          "  vector-db session FILE K [--tag TAG] [--ef N | --policy FILE [--explain]]\n"
           "  vector-db bench COUNT QUERIES DIMENSIONS\n"
           "  vector-db bench-real EMBEDDINGS [POLICY_OUT]\n"
           "  vector-db bench-real-guarded EMBEDDINGS [POLICY_OUT] [--baseline POLICY]\n",
@@ -131,7 +139,7 @@ static int info(const char *path)
     return 0;
 }
 
-static bool parse_search(int argc, char **argv, SearchOptions *options)
+static bool parse_search(int argc, char **argv, int first_flag, SearchOptions *options)
 {
     uintmax_t value;
     if (!unsigned_number(argv[3], 1, SIZE_MAX, &value)) {
@@ -139,7 +147,7 @@ static bool parse_search(int argc, char **argv, SearchOptions *options)
         return false;
     }
     options->k = (size_t)value;
-    for (int index = 5; index < argc; ++index) {
+    for (int index = first_flag; index < argc; ++index) {
         const char *flag = argv[index];
         if (strcmp(flag, "--explain") == 0 && !options->explain) {
             options->explain = true;
@@ -216,37 +224,41 @@ static bool resolve_plan(const VdbData *data, size_t requested_k, SearchOptions 
     return true;
 }
 
-static bool run_query(const VdbData *data, const VdbGraph *graph, const char *text,
-                      const SearchOptions *options, VdbHit *out)
+static size_t run_query(const SearchState *state, const char *text)
 {
+    const VdbData *data = vdb_store_data(state->store);
+    const SearchOptions *options = &state->options;
     float query[VDB_MAX_DIMENSIONS];
     if (!valid_vector(text, data->dimensions, query)) {
         fprintf(stderr, "Expected %zu comma-separated finite float32 components.\n",
                 data->dimensions);
-        return false;
+        return SIZE_MAX;
     }
     const uint32_t *tag = options->use_tag ? &options->tag : NULL;
     size_t count;
     if (options->policy_path != NULL) {
         bool fallback;
-        count = vdb_plan_search(data, graph, query, options->k, tag, options->rows,
-                                options->eligible, options->ef, out, &fallback);
+        count = vdb_plan_search(data, state->graph, query, options->k, tag, options->rows,
+                                options->eligible, options->ef, state->hits, &fallback);
         if (fallback && options->explain) {
             fputs("fallback=exact reason=insufficient_hnsw_hits\n", stderr);
         }
-    } else if (graph != NULL) {
-        count = vdb_graph_search(graph, query, options->k, options->ef, tag, out);
+    } else if (state->graph != NULL) {
+        count = vdb_graph_search(state->graph, query, options->k, options->ef, tag, state->hits);
     } else {
-        count = vdb_exact(data, query, options->k, tag, out);
+        count = vdb_exact(data, query, options->k, tag, state->hits);
     }
     if (count == SIZE_MAX) {
         fputs("Unable to allocate query workspace.\n", stderr);
-        return false;
     }
+    return count;
+}
+
+static void print_hits(const VdbHit *hits, size_t count)
+{
     for (size_t row = 0; row < count; ++row) {
-        printf("%" PRIu64 "\t%.17g\n", out[row].id, out[row].distance);
+        printf("%" PRIu64 "\t%.17g\n", hits[row].id, hits[row].distance);
     }
-    return true;
 }
 
 /* Read one query, including a final line without a terminating newline. */
@@ -289,8 +301,7 @@ static int read_query_line(char **line, size_t *capacity)
     return 1;
 }
 
-static bool run_batch(const VdbData *data, const VdbGraph *graph,
-                      const SearchOptions *options, VdbHit *out)
+static bool binary_input(void)
 {
 #ifdef _WIN32
     if (_setmode(_fileno(stdin), _O_BINARY) == -1) {
@@ -298,59 +309,150 @@ static bool run_batch(const VdbData *data, const VdbGraph *graph,
         return false;
     }
 #endif
+    return true;
+}
+
+static bool run_batch(const SearchState *state)
+{
+    if (!binary_input()) {
+        return false;
+    }
     char *line = NULL;
     size_t capacity = 0;
     int status;
     while ((status = read_query_line(&line, &capacity)) > 0) {
-        if (!run_query(data, graph, line, options, out)) {
+        size_t count = run_query(state, line);
+        if (count == SIZE_MAX) {
             status = -1;
             break;
         }
+        print_hits(state->hits, count);
         putchar('\n');
     }
     free(line);
     return status == 0;
 }
 
+static void close_search(SearchState *state)
+{
+    vdb_graph_free(state->graph);
+    free(state->hits);
+    free(state->options.rows);
+    vdb_store_close(state->store);
+}
+
+static bool open_search(SearchState *state, const char *path,
+                        const SearchOptions *requested, bool snapshot)
+{
+    *state = (SearchState){.options = *requested};
+    state->store = snapshot ? vdb_store_snapshot(path) : vdb_store_open(path, false);
+    if (state->store == NULL) {
+        return false;
+    }
+    const VdbData *data = vdb_store_data(state->store);
+    SearchOptions *options = &state->options;
+    if (options->k > data->count) {
+        options->k = data->count;
+    }
+    if (options->k > SIZE_MAX / sizeof(VdbHit)) {
+        fputs("Requested result set exceeds addressable memory.\n", stderr);
+        close_search(state);
+        return false;
+    }
+    if (!resolve_plan(data, requested->k, options)) {
+        close_search(state);
+        return false;
+    }
+    if (options->k == 0) {
+        return true;
+    }
+    state->hits = malloc(options->k * sizeof(*state->hits));
+    state->graph = options->ef != 0 ? vdb_graph_build(data) : NULL;
+    if (state->hits == NULL || (options->ef != 0 && state->graph == NULL)) {
+        fputs("Unable to allocate vector index or results.\n", stderr);
+        close_search(state);
+        return false;
+    }
+    return true;
+}
+
 static int search(int argc, char **argv)
 {
     SearchOptions options = {0};
-    if (!parse_search(argc, argv, &options)) {
+    if (!parse_search(argc, argv, 5, &options)) {
         return 2;
     }
-    VdbStore *store = vdb_store_open(argv[2], false);
-    if (store == NULL) {
+    SearchState state;
+    if (!open_search(&state, argv[2], &options, false)) {
         return 1;
     }
-    const VdbData *data = vdb_store_data(store);
-    size_t requested_k = options.k;
-    if (options.k > data->count) {
-        options.k = data->count;
-    }
-    if (options.k > SIZE_MAX / sizeof(VdbHit)) {
-        fputs("Requested result set exceeds addressable memory.\n", stderr);
-        vdb_store_close(store);
-        return 1;
-    }
-    if (!resolve_plan(data, requested_k, &options)) {
-        vdb_store_close(store);
-        return 1;
-    }
-    VdbHit *hits = options.k != 0 ? malloc(options.k * sizeof(*hits)) : NULL;
-    VdbGraph *graph = options.ef != 0 && options.k != 0 ? vdb_graph_build(data) : NULL;
-    bool ok = options.k == 0 || (hits != NULL && (options.ef == 0 || graph != NULL));
-    if (!ok) {
-        fputs("Unable to allocate vector index or results.\n", stderr);
-    } else if (strcmp(argv[4], "-") == 0) {
-        ok = run_batch(data, graph, &options, hits);
+    bool ok;
+    if (strcmp(argv[4], "-") == 0) {
+        ok = run_batch(&state);
     } else {
-        ok = run_query(data, graph, argv[4], &options, hits);
+        size_t count = run_query(&state, argv[4]);
+        ok = count != SIZE_MAX;
+        if (ok) {
+            print_hits(state.hits, count);
+        }
     }
-    vdb_graph_free(graph);
-    free(hits);
-    free(options.rows);
-    vdb_store_close(store);
+    close_search(&state);
     return ok ? 0 : 1;
+}
+
+static void print_ready(const SearchState *state)
+{
+    const VdbData *data = vdb_store_data(state->store);
+    printf("ready\t%zu\t%zu\n", data->dimensions, data->count);
+}
+
+static bool flush_response(void)
+{
+    if (fflush(stdout) == EOF || ferror(stdout)) {
+        fputs("Unable to write session response.\n", stderr);
+        return false;
+    }
+    return true;
+}
+
+static int session(int argc, char **argv)
+{
+    SearchOptions options = {0};
+    if (!parse_search(argc, argv, 4, &options)) {
+        return 2;
+    }
+    SearchState state;
+    if (!binary_input() || !open_search(&state, argv[2], &options, true)) {
+        return 1;
+    }
+    print_ready(&state);
+    char *line = NULL;
+    size_t capacity = 0;
+    int status = -1;
+    while (flush_response() && (status = read_query_line(&line, &capacity)) > 0) {
+        if (strcmp(line, "refresh\n") == 0 || strcmp(line, "refresh\r\n") == 0 ||
+            strcmp(line, "refresh") == 0) {
+            SearchState replacement;
+            if (open_search(&replacement, argv[2], &options, true)) {
+                close_search(&state);
+                state = replacement;
+                print_ready(&state);
+            } else {
+                fputs("error\tUnable to refresh the snapshot.\n", stdout);
+            }
+            continue;
+        }
+        size_t count = run_query(&state, line);
+        if (count == SIZE_MAX) {
+            fputs("error\tUnable to search the snapshot.\n", stdout);
+            continue;
+        }
+        printf("hits\t%zu\n", count);
+        print_hits(state.hits, count);
+    }
+    free(line);
+    close_search(&state);
+    return status == 0 ? 0 : 1;
 }
 
 static int run_cli(int argc, char **argv)
@@ -372,6 +474,9 @@ static int run_cli(int argc, char **argv)
     }
     if (argc >= 5 && strcmp(argv[1], "search") == 0) {
         return search(argc, argv);
+    }
+    if (argc >= 4 && strcmp(argv[1], "session") == 0) {
+        return session(argc, argv);
     }
     if (argc == 5 && strcmp(argv[1], "bench") == 0) {
         uintmax_t count;

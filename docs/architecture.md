@@ -5,8 +5,9 @@
 Vector DB stores vectors, unsigned 64-bit IDs, and one unsigned 32-bit tag
 per vector. Dimensions are fixed when the file is created. The store is
 insert-only and designed for a local filesystem. Search loads vectors into
-memory. HNSW is built in each process that needs it and can be reused across
-all queries in a batch. Application text and metadata live outside the store.
+memory. HNSW is built in each process that needs it and can be reused across a
+batch or an open [read session](usage.md#repeated-queries-in-a-read-session).
+Application text and metadata live outside the store.
 
 ## Storage and recovery
 
@@ -21,6 +22,11 @@ frame causes the read to fail. If syncing an append fails, reopen the file and
 check whether the ID exists before retrying. Tests cover concurrent writers,
 partial-tail recovery, and, on POSIX, a writer interrupted mid-record.
 [Store implementation](../src/store.c) · [CLI tests](../tests/test_cli.py)
+
+Read sessions copy and validate records under the read lock and release it
+before building the graph. `refresh()` prepares a replacement snapshot and
+graph before swapping them in. If the reload fails, the previous snapshot
+remains available. During a refresh, both snapshots can occupy memory.
 
 ## Search paths
 

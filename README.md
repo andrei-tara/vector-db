@@ -50,7 +50,7 @@ of each engine separately. [Benchmark results and reproduction](docs/benchmarks.
 
 | Guide | What you’ll find |
 | --- | --- |
-| [Build and use Vector DB](docs/usage.md) | Platform setup, CLI and Python examples, batch search, tests |
+| [Build and use Vector DB](docs/usage.md) | Platform setup, CLI and Python examples, batch search, persistent read sessions |
 | [Local RAG tutorial](docs/local-rag.md) | Index real documents, rerank passages, and generate answers from cited passages offline after setup |
 | [Engine design](docs/architecture.md) | File format, recovery, HNSW, and planner behavior |
 | [Benchmarks](docs/benchmarks.md) | Filtered and unfiltered results, recall, and reproduction |
