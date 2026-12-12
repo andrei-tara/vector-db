@@ -8,6 +8,7 @@
 | [End-to-end CLI baseline](performance.md#cli-baseline) | Process startup, checked file loading, and graph construction on the user path |
 | [Persistent read-session benchmark](performance.md#persistent-read-session-benchmark) | Repeated Python queries with a resident snapshot, a fresh process, or a single batch |
 | [HNSW cache startup benchmark](performance.md#hnsw-cache-startup-benchmark) | Fresh process startup before persistence, on a cache miss, and on a cache hit |
+| [Log-loading benchmark](performance.md#log-loading-on-a-graph-cache-hit) | File reads, checksum validation, and startup with an existing graph cache |
 
 The recorded timings are specific to the host, corpus, query distribution, and
 timing boundaries of each experiment.

@@ -113,11 +113,58 @@ python3 -m tools.measure_graph_cache build/datasets/glove25-25000-fresh-holdout.
 [Raw timings](../results/glove25-graph-cache.json) ·
 [Benchmark source](../tools/measure_graph_cache.py)
 
+## Log loading on a graph-cache hit
+
+On an Apple M4, two Apple Clang 21 builds at `-O3` reopened the same 25,000
+GloVe vectors using a graph cache created by the earlier build (`6a27d08`).
+The fixture's files were warm in the operating system. Across 21 paired
+passes, both builds returned the same IDs and distances on four held-out
+queries. They reused the same graph cache file.
+
+| Operation | Before, p50 / p95 | After, p50 / p95 | Median speedup |
+| --- | ---: | ---: | ---: |
+| `info` with log validation | 29.39 / 30.53 ms | 4.35 / 5.50 ms | 6.76× |
+| HNSW cache-hit startup | 36.13 / 36.72 ms | 12.02 / 13.55 ms | 3.01× |
+| HNSW first response | 36.52 / 37.03 ms | 12.28 / 13.89 ms | 2.97× |
+
+A separate instrumented build recorded nine openings per version with a
+monotonic timer around individual load phases. The table reports their
+medians. These timings include timer overhead and exclude the file header,
+process startup, and graph decoding.
+
+| Log loading phase | Before | After |
+| --- | ---: | ---: |
+| Frame-read calls | 25,000 | 45 |
+| Time in frame reads | 7.82 ms | 0.23 ms |
+| Frame checksum validation | 18.63 ms | 0.98 ms |
+| Snapshot fingerprint | 2.16 ms | 3.03 ms |
+| Record decoding | 0.90 ms | 0.89 ms |
+
+The loader now reads consecutive complete frames in blocks of up to 64 KiB.
+A table-driven slicing-by-eight implementation calculates the same IEEE CRC-32
+on each frame. Validation still rejects a complete frame with a bad checksum
+and ignores an incomplete tail. The log and graph-cache formats are
+compatible across both builds.
+
+After [preparing the GloVe holdout](../results/engine-comparison.md#reproduce),
+run the benchmark from the repository root.
+
+```sh
+git worktree add --detach build/log-loading-before 6a27d08
+make -C build/log-loading-before
+make
+python3 -m tools.measure_log_loading build/datasets/glove25-25000-fresh-holdout.vdbemb \
+  --baseline-binary build/log-loading-before/build/vector-db
+```
+
+[Raw benchmark and profiling samples](../results/glove25-log-loading.json) ·
+[Benchmark source](../tools/measure_log_loading.py)
+
 ## Optimization order
 
 | Priority | Proposed change | How to judge it |
 | --- | --- | --- |
-| 1 | Profile checked file loading after a cache hit. Test buffered log reads and a faster compatible CRC32 implementation. | Compare open and first-response latency at several corpus sizes and verify corruption and partial-tail behavior. |
+| 1 | Profile cache-hit startup at larger corpus sizes and dimensions, including graph decoding and log fingerprinting. | Report first response and memory use alongside phase timings. Keep cache validation and recovery coverage. |
 | 2 | Add bulk ingestion through one store handle. Index existing IDs to avoid a linear duplicate check on every row. Define per-record or explicit group durability semantics before changing sync behavior. | Compare rows/s and p95 at 1k, 25k, and 100k inserts. Record sync boundaries. Interrupt writers and verify the resulting file, duplicate handling, and old-format compatibility. |
 | 3 | Reuse HNSW visit markers and candidate heaps per read session or worker. Profile the distance loop at realistic dimensions, then try AVX2 on x86-64 and NEON on arm64 with a scalar fallback. Keep a float64 oracle for top-k correctness and near ties. | Compare warm p95/p99, allocations per query, peak RSS, and graph build time. Keep exact top-k, deterministic tie handling, and the same held-out ANN recall target. |
 | 4 | Build per-tag posting lists so a selective query can read the eligible rows directly. Compare a bounded HNSW expansion step with exact fallback, using eligible count, vector dimension, and measured candidate yield to choose. | Compare recall, latency, visited rows, and fallback rate per filter bucket on both independent tags and embedding-correlated tags. Calibrate on separate queries and report short results. |
