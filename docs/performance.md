@@ -359,6 +359,107 @@ done
 [SIFT1M results](../results/sift1m-exact-search.json) ·
 [Benchmark source](../tools/measure_exact_search.py)
 
+## DEEP10M
+
+DEEP10M uses the first 10 million 96-dimensional float32 image vectors
+from DEEP1B, the public query file, and the Big ANN ground truth for that
+crop. The benchmark checks the ground-truth distances against the supplied
+vectors, then uses 64 seeded calibration queries and 128 disjoint held-out
+queries. Squared L2 and top 10 are used for both engines. Timings cover
+warm single-thread search calls. Index construction and loading happen
+before timing.
+
+The unfiltered comparison selects the lowest calibration p95 meeting each
+recall@10 target and freezes the setting for the holdout. It also reports
+an interpolated p95 at each exact target when held-out HNSW points bracket it.
+The planner
+comparison uses nested synthetic tags on the same real vectors, with
+eligible fractions of 1%, 5%, 10%, 20%, 35%, 50%, 75%, and 100%.
+Filtered ground truth is independently computed with float64 scores for
+the eligible rows. The planner comparison includes the engine's exact
+fallback when graph search produces fewer than ten eligible hits.
+
+Download only the first 3,840,000,008 bytes of the base file. It retains
+the original one-billion-row header and the first ten million rows.
+
+```sh
+mkdir -p build/deep10m
+curl --fail --location --range 0-3840000007 --max-filesize 3840000008 \
+  https://storage.yandexcloud.net/yandex-research/ann-datasets/DEEP/base.1B.fbin \
+  -o build/deep10m/base.first-10m.fbin
+curl --fail --location \
+  https://storage.yandexcloud.net/yandex-research/ann-datasets/DEEP/query.public.10K.fbin \
+  -o build/deep10m/query.public.10K.fbin
+curl --fail --location \
+  https://dl.fbaipublicfiles.com/billion-scale-ann-benchmarks/GT_10M/deep-10M \
+  -o build/deep10m/deep-10M.gt
+make
+make benchmark-lib
+export PYTHONPATH="$PWD"
+uv run --script tools/measure_deep10m.py build/deep10m fixture
+build/vector-db session build/deep10m/deep-10m.vdb 10 --ef 64 </dev/null
+uv run --script tools/measure_deep10m.py build/deep10m faiss-build --build-threads 6
+uv run --script tools/measure_deep10m.py build/deep10m oracle
+uv run --script tools/measure_deep10m.py build/deep10m compare > build/deep10m/unfiltered.json
+uv run --script tools/measure_deep10m.py build/deep10m planner \
+  --comparison build/deep10m/unfiltered.json > build/deep10m/planner.json
+```
+
+To isolate query execution, the benchmark can also give both engines the
+same Faiss-built adjacency lists and read the same float32 vector buffer.
+The adapter is a benchmark library. The regular executable builds and
+loads its own graph.
+
+The shared-graph run used an Apple M4, Apple Clang 21 at `-O3`, and Faiss
+1.13.2. Faiss built the graph with `M=12`, `efConstruction=96`, and six
+construction threads. The held-out measurements below used one search
+thread. Both engines attained the same recall at each of the reported
+HNSW settings.
+
+| Search | Held-out recall@10 | Vector DB p50 / p95 | Faiss p50 / p95 |
+| --- | ---: | ---: | ---: |
+| Exact | 100% | 137.71 / 210.33 ms | 90.12 / 105.06 ms |
+| HNSW, `ef=192` | 95.63% | 1.54 / 1.72 ms | 0.50 / 0.63 ms |
+| HNSW, `ef=768` | 99.06% | 3.14 / 4.04 ms | 1.73 / 2.03 ms |
+| HNSW, `ef=4096` | 99.84% | 10.43 / 15.94 ms | 17.25 / 19.43 ms |
+
+For precise 95% and 99% recall targets, interpolation on the held-out
+HNSW frontier estimates p95 at 1.72 and 3.97 ms for Vector DB and 0.57
+and 1.94 ms for Faiss. The native graph build was active during this
+shared-graph experiment. A separate exact-only run paused construction
+and measured 377.83 and 76.44 ms p95 with each engine's input storage.
+
+#### Planner on the shared graph
+
+| Eligible rows | 95% target route | Held-out recall / p95 | 99% target route | Held-out recall / p95 |
+| ---: | --- | ---: | --- | ---: |
+| 100,000 (1%) | Exact | 100% / 6.68 ms | Exact | 100% / 6.68 ms |
+| 500,000 (5%) | HNSW, `ef=1024` | 97.34% / 6.35 ms | Exact | 100% / 30.59 ms |
+| 1,000,000 (10%) | HNSW, `ef=1024` | 99.06% / 20.30 ms | Exact | 100% / 83.51 ms |
+| 2,000,000 (20%) | HNSW, `ef=768` | 98.28% / 8.26 ms | HNSW, `ef=4096` | 99.69% / 18.80 ms |
+| 3,500,000 (35%) | HNSW, `ef=1024` | 99.06% / 24.11 ms | HNSW, `ef=4096` | 99.69% / 24.62 ms |
+| 5,000,000 (50%) | HNSW, `ef=384` | 97.73% / 6.69 ms | HNSW, `ef=1536` | 99.61% / 16.82 ms |
+| 7,500,000 (75%) | HNSW, `ef=768` | 99.14% / 8.03 ms | HNSW, `ef=1536` | 99.53% / 14.83 ms |
+| 10,000,000 (100%) | HNSW, `ef=320` | 97.42% / 2.24 ms | HNSW, `ef=4096` | 99.84% / 15.94 ms |
+
+The first tested HNSW bucket is 5% at the 95% target and 20% at the 99%
+target. These are calibrated choices for the shared topology and the
+seeded synthetic tag distribution. The held-out run used the settings
+chosen on calibration.
+
+```sh
+make benchmark-shared-faiss
+uv run --script tools/measure_deep10m.py build/deep10m compare --shared-faiss-graph \
+  --library build/libvdb-shared-faiss.so > build/deep10m/shared-unfiltered.json
+uv run --script tools/measure_deep10m.py build/deep10m planner --shared-faiss-graph \
+  --library build/libvdb-shared-faiss.so \
+  --comparison build/deep10m/shared-unfiltered.json > build/deep10m/shared-planner.json
+```
+
+[Big ANN dataset definition](https://github.com/harsha-simhadri/big-ann-benchmarks/blob/main/benchmark/datasets.py#L313-L338) ·
+[Shared-graph results](../results/deep10m-shared-graph.json) ·
+[Benchmark source](../tools/measure_deep10m.py)
+
 ## Optimization order
 
 | Priority | Proposed change | How to judge it |

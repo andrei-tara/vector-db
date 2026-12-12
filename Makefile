@@ -10,7 +10,7 @@ ENGINE_HEADERS = src/vdb.h src/store_file.h src/log_hash.h src/platform.h src/en
 SOURCES = src/main.c $(ENGINE_SOURCES) src/bench.c src/bench_real.c
 BIN     = $(BUILD)/vector-db
 
-.PHONY: all test benchmark-lib
+.PHONY: all test benchmark-lib benchmark-shared-faiss
 all: $(BIN)
 
 $(BIN): $(SOURCES) $(ENGINE_HEADERS) Makefile
@@ -21,7 +21,12 @@ test: $(BIN)
 	VECTOR_DB_BIN="$(abspath $(BIN))" python3 -B -m unittest discover -s tests -v
 
 benchmark-lib: $(BUILD)/libvdb-benchmark.so
+benchmark-shared-faiss: $(BUILD)/libvdb-shared-faiss.so
 
 $(BUILD)/libvdb-benchmark.so: $(ENGINE_SOURCES) $(ENGINE_HEADERS) Makefile
 	mkdir -p $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CHECKS) $(LDFLAGS) -fPIC -shared $(ENGINE_SOURCES) $(LDLIBS) -o $@
+
+$(BUILD)/libvdb-shared-faiss.so: $(ENGINE_SOURCES) $(ENGINE_HEADERS) tools/benchmark_faiss_graph.c Makefile
+	mkdir -p $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CHECKS) $(LDFLAGS) -Isrc -fPIC -shared $(ENGINE_SOURCES) tools/benchmark_faiss_graph.c $(LDLIBS) -o $@

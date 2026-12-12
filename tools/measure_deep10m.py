@@ -13,6 +13,7 @@ import platform
 import struct
 import sys
 import zlib
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -108,6 +109,48 @@ def build_faiss(path, corpus, threads):
         temporary = Path(directory) / path.name
         faiss.write_index(index, str(temporary))
         temporary.replace(path)
+
+
+def read_faiss(path, corpus):
+    graph = faiss.read_index(str(path))
+    if not isinstance(graph, faiss.IndexHNSWFlat) or (graph.ntotal, graph.d) != corpus.shape:
+        raise ValueError("Faiss index shape differs from the corpus")
+    flat = faiss.downcast_index(graph.storage)
+    for offset in range(0, len(corpus), 32768):
+        batch = corpus[offset:offset + 32768]
+        if not np.array_equal(flat.reconstruct_n(offset, len(batch)), batch):
+            raise ValueError("Faiss index vectors differ from the corpus")
+    release_mapped_pages(corpus)
+    return graph, flat
+
+
+@contextmanager
+def shared_graph(index, graph, flat):
+    """Give both search engines the same vectors and Faiss adjacency lists."""
+    loader = index.library.vdb_import_faiss_graph
+    integers = c.POINTER(c.c_int)
+    offsets = c.POINTER(c.c_uint64)
+    loader.argtypes = [c.POINTER(Data), integers, offsets, integers,
+                       c.c_uint64, c.c_size_t, c.c_uint]
+    loader.restype = c.c_void_p
+    hnsw = graph.hnsw
+    levels = faiss.rev_swig_ptr(hnsw.levels.data(), hnsw.levels.size())
+    locations = faiss.rev_swig_ptr(hnsw.offsets.data(), hnsw.offsets.size())
+    neighbors = faiss.rev_swig_ptr(hnsw.neighbors.data(), hnsw.neighbors.size())
+    tags = np.zeros(index.data.count, dtype=np.uint32)
+    index.data.vectors = c.cast(int(flat.get_xb()), FLOATS)
+    index.data.tags = tags.ctypes.data_as(c.POINTER(c.c_uint32))
+    try:
+        index.graph = loader(index.data_ref, levels.ctypes.data_as(integers),
+                             locations.ctypes.data_as(offsets), neighbors.ctypes.data_as(integers),
+                             len(neighbors), hnsw.entry_point, hnsw.max_level)
+        if not index.graph:
+            raise RuntimeError("Could not import the shared Faiss topology")
+        yield index.data
+    finally:
+        index.close()
+        index.data.vectors = index.corpus.ctypes.data_as(FLOATS)
+        index.data.tags = None
 
 
 def filter_ranks(count):
@@ -297,6 +340,17 @@ def planner(index, stored, queries, oracle, unfiltered_tune, unfiltered_test):
     return results
 
 
+def summarize_comparison(report, vdb_tune, vdb_test, faiss_tune, faiss_test):
+    report["calibration"] = {"vdb": vdb_tune, "faiss": faiss_tune}
+    report["evaluation"] = {"vdb": vdb_test, "faiss": faiss_test}
+    report["matched_recall_settings"] = matched_settings(report["calibration"], report["evaluation"])
+    report["interpolated_hnsw_p95"] = {
+        target: {engine: interpolated_p95(rows, target)
+                 for engine, rows in report["evaluation"].items()}
+        for target in RECALL_TARGETS
+    }
+
+
 def checksum(path):
     with path.open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
@@ -309,6 +363,8 @@ def main():
     parser.add_argument("--library", type=Path, default=Path("build/libvdb-benchmark.so"))
     parser.add_argument("--build-threads", type=int, default=6)
     parser.add_argument("--comparison", type=Path, help="Output of the compare action for the planner run")
+    parser.add_argument("--shared-faiss-graph", action="store_true",
+                        help="Use Faiss adjacency and vector storage in both engines with the benchmark adapter")
     args = parser.parse_args()
     root = args.directory
     corpus = base_vectors(root)
@@ -334,22 +390,37 @@ def main():
     report = {"rows": COUNTS[0], "dimensions": COUNTS[1], "threads": 1, "k": K,
               "python": platform.python_version(), "platform": platform.platform(),
               "faiss": faiss.__version__, "seed": SEED, "calibration_ids": query_ids[:split].tolist(),
-              "evaluation_ids": query_ids[split:].tolist(), "input_sha256": inputs}
+              "evaluation_ids": query_ids[split:].tolist(), "input_sha256": inputs,
+              "shared_faiss_graph": args.shared_faiss_graph}
     faiss.omp_set_num_threads(1)
     index = NativeIndex(args.library, corpus)
-    if args.action in ("compare", "planner"):
+    if args.action in ("compare", "planner") and not args.shared_faiss_graph:
         if not database.with_suffix(".vdb.hnsw").is_file():
             raise ValueError("Build the Vector DB HNSW cache before timing")
     if args.action == "planner":
         if args.comparison is None:
             parser.error("planner requires --comparison")
         prior = json.loads(args.comparison.read_text())
-        if any(prior[key] != report[key] for key in ("input_sha256", "calibration_ids", "evaluation_ids")):
+        provenance = ("input_sha256", "calibration_ids", "evaluation_ids", "shared_faiss_graph")
+        if any(prior[key] != report[key] for key in provenance):
             raise ValueError("Planner and unfiltered comparison must use the same data and query splits")
         tune = prior["calibration"]["vdb"]
         test = prior["evaluation"]["vdb"]
-        with open_graph(index, database, corpus) as stored, np.load(oracle) as filtered_truth:
+        if args.shared_faiss_graph:
+            graph, flat = read_faiss(faiss_path, corpus)
+            store = shared_graph(index, graph, flat)
+        else:
+            store = open_graph(index, database, corpus)
+        with store as stored, np.load(oracle) as filtered_truth:
             report["planner"] = planner(index, stored, queries, filtered_truth, tune, test)
+    elif args.action == "compare" and args.shared_faiss_graph:
+        graph, flat = read_faiss(faiss_path, corpus)
+        with shared_graph(index, graph, flat):
+            vdb_tune = native_unfiltered(index, queries[:split], truth[:split])
+            faiss_tune = faiss_unfiltered(flat, graph, queries[:split], truth[:split])
+            vdb_test = native_unfiltered(index, queries[split:], truth[split:])
+            faiss_test = faiss_unfiltered(flat, graph, queries[split:], truth[split:])
+        summarize_comparison(report, vdb_tune, vdb_test, faiss_tune, faiss_test)
     elif args.action == "compare":
         with open_graph(index, database, corpus) as stored:
             index.data_ref = c.byref(stored)
@@ -358,26 +429,11 @@ def main():
             vdb_tune = native_unfiltered(index, queries[:split], truth[:split])
             vdb_test = native_unfiltered(index, queries[split:], truth[split:])
         index.data_ref = c.byref(index.data)
-        graph = faiss.read_index(str(faiss_path))
-        if not isinstance(graph, faiss.IndexHNSWFlat) or (graph.ntotal, graph.d) != COUNTS:
-            raise ValueError("Faiss index shape differs from DEEP10M")
-        flat = faiss.downcast_index(graph.storage)
-        for offset in range(0, len(corpus), 32768):
-            batch = corpus[offset:offset + 32768]
-            if not np.array_equal(flat.reconstruct_n(offset, len(batch)), batch):
-                raise ValueError("Faiss index vectors differ from DEEP10M")
-        release_mapped_pages(corpus)
+        graph, flat = read_faiss(faiss_path, corpus)
         print("Measuring Faiss calibration and held-out queries", file=sys.stderr, flush=True)
         faiss_tune = faiss_unfiltered(flat, graph, queries[:split], truth[:split])
         faiss_test = faiss_unfiltered(flat, graph, queries[split:], truth[split:])
-        report["calibration"] = {"vdb": vdb_tune, "faiss": faiss_tune}
-        report["evaluation"] = {"vdb": vdb_test, "faiss": faiss_test}
-        report["matched_recall_settings"] = matched_settings(report["calibration"], report["evaluation"])
-        report["interpolated_hnsw_p95"] = {
-            target: {engine: interpolated_p95(rows, target)
-                     for engine, rows in report["evaluation"].items()}
-            for target in RECALL_TARGETS
-        }
+        summarize_comparison(report, vdb_tune, vdb_test, faiss_tune, faiss_test)
     else:
         native = native_unfiltered(index, queries[split:], truth[split:])
         flat = faiss.IndexFlatL2(corpus.shape[1])
