@@ -10,6 +10,7 @@
 | [HNSW cache startup benchmark](performance.md#hnsw-cache-startup-benchmark) | Fresh process startup before persistence, on a cache miss, and on a cache hit |
 | [Log-loading benchmark](performance.md#log-loading-on-a-graph-cache-hit) | File reads, checksum validation, and startup with an existing graph cache |
 | [Higher-dimensional cache-hit benchmark](performance.md#cache-hit-startup-on-100000-nytimes-vectors) | Graph loading and log fingerprinting on 100,000 NYTimes vectors |
+| [Wide-record CRC-32 benchmark](performance.md#crc-32-and-record-decoding-on-wide-logs) | Separate checksum and decode timings plus cache-hit startup with Arm CRC-32 |
 
 The recorded timings are specific to the host, corpus, query distribution, and
 timing boundaries of each experiment.

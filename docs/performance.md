@@ -211,15 +211,57 @@ python3 -m tools.measure_log_loading build/datasets/nytimes256-100000.vdbemb \
 [Raw benchmark and profiling samples](../results/nytimes256-cache-hit.json) ·
 [Benchmark source](../tools/measure_log_loading.py)
 
+## CRC-32 and record decoding on wide logs
+
+On the [100,000-vector NYTimes workload](#cache-hit-startup-on-100000-nytimes-vectors),
+phase timers separated the record checksum and decode loops on an Apple M4.
+Ten alternating cache-hit reopens per build followed a warmup. The phase
+times include timer overhead. The baseline was `b244236`.
+
+| Instrumented phase, median | Before | After |
+| --- | ---: | ---: |
+| Record CRC-32 validation | 38.85 ms | 9.25 ms |
+| Record decoding | 15.88 ms | 15.32 ms |
+
+CRC-32 took about 2.4× as long as decoding in the baseline. The optimized
+build uses the Arm IEEE CRC-32 instructions when the compiler target exposes
+them. Other targets use the existing slicing-by-eight algorithm, and both
+paths produce the same on-disk checksum. [Arm CRC-32 intrinsics](https://arm-software.github.io/acle/main/acle.html#crc32-intrinsics)
+
+| Operation | Before, p50 / p95 | After, p50 / p95 | Median speedup |
+| --- | ---: | ---: | ---: |
+| `info` with log validation | 63.51 / 65.31 ms | 34.81 / 36.50 ms | 1.82× |
+| Cache-hit startup | 93.86 / 118.54 ms | 63.98 / 72.34 ms | 1.47× |
+| First HNSW response | 95.05 / 121.41 ms | 64.97 / 74.30 ms | 1.46× |
+
+The end-to-end results are from 21 paired runs using Apple Clang 21 at
+`-O3` and `ef=64`, with fresh processes and warm filesystem caches. Both
+binaries read a byte-identical log and reused the same graph cache. The
+benchmark also compared 32 held-out queries and found identical IDs and
+distances in both builds.
+
+After [preparing the NYTimes sample](#cache-hit-startup-on-100000-nytimes-vectors),
+run from the repository root on an Arm target with CRC-32 support.
+
+```sh
+git worktree add --detach build/record-crc-before b244236
+make -C build/record-crc-before
+make
+python3 -m tools.measure_log_loading build/datasets/nytimes256-100000.vdbemb \
+  --baseline-binary build/record-crc-before/build/vector-db
+```
+
+[Raw profiles and benchmark samples](../results/nytimes256-record-crc.json) ·
+[Benchmark source](../tools/measure_log_loading.py)
+
 ## Optimization order
 
 | Priority | Proposed change | How to judge it |
 | --- | --- | --- |
-| 1 | Profile wide-record CRC-32 validation and decoding separately. | Compare first response and validation time on the 100k NYTimes workload and retain corruption and recovery coverage. |
-| 2 | Add bulk ingestion through one store handle. Index existing IDs to avoid a linear duplicate check on every row. Define per-record or explicit group durability semantics before changing sync behavior. | Compare rows/s and p95 at 1k, 25k, and 100k inserts. Record sync boundaries. Interrupt writers and verify the resulting file, duplicate handling, and old-format compatibility. |
-| 3 | Reuse HNSW visit markers and candidate heaps per read session or worker. Profile the distance loop at realistic dimensions, then try AVX2 on x86-64 and NEON on arm64 with a scalar fallback. Keep a float64 oracle for top-k correctness and near ties. | Compare warm p95/p99, allocations per query, peak RSS, and graph build time. Keep exact top-k, deterministic tie handling, and the same held-out ANN recall target. |
-| 4 | Build per-tag posting lists so a selective query can read the eligible rows directly. Compare a bounded HNSW expansion step with exact fallback, using eligible count, vector dimension, and measured candidate yield to choose. | Compare recall, latency, visited rows, and fallback rate per filter bucket on both independent tags and embedding-correlated tags. Calibrate on separate queries and report short results. |
-| 5 | After measuring memory bandwidth, test float16 or int8 candidate distances with float32 reranking, and cache-friendly batching or parallel query execution. | Compare recall–latency curves, queries/s, bytes per vector, build cost, and peak RSS. Report single-thread latency separately from batched and concurrent throughput. |
+| 1 | Add bulk ingestion through one store handle. Index existing IDs to avoid a linear duplicate check on every row. Define per-record or explicit group durability semantics before changing sync behavior. | Compare rows/s and p95 at 1k, 25k, and 100k inserts. Record sync boundaries. Interrupt writers and verify the resulting file, duplicate handling, and old-format compatibility. |
+| 2 | Reuse HNSW visit markers and candidate heaps per read session or worker. Profile the distance loop at realistic dimensions, then try AVX2 on x86-64 and NEON on arm64 with a scalar fallback. Keep a float64 oracle for top-k correctness and near ties. | Compare warm p95/p99, allocations per query, peak RSS, and graph build time. Keep exact top-k, deterministic tie handling, and the same held-out ANN recall target. |
+| 3 | Build per-tag posting lists so a selective query can read the eligible rows directly. Compare a bounded HNSW expansion step with exact fallback, using eligible count, vector dimension, and measured candidate yield to choose. | Compare recall, latency, visited rows, and fallback rate per filter bucket on both independent tags and embedding-correlated tags. Calibrate on separate queries and report short results. |
+| 4 | After measuring memory bandwidth, test float16 or int8 candidate distances with float32 reranking, and cache-friendly batching or parallel query execution. | Compare recall–latency curves, queries/s, bytes per vector, build cost, and peak RSS. Report single-thread latency separately from batched and concurrent throughput. |
 
 ### Read-session lifecycle
 

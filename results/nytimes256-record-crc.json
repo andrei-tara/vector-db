@@ -1,0 +1,359 @@
+{
+  "platform": "macOS-27.2.1-arm64-arm-64bit",
+  "python": "3.11.9",
+  "baseline_commit": "b244236",
+  "rows": 100000,
+  "dimensions": 256,
+  "passes": 21,
+  "dataset_sha256": "b7e9ec5c7c078a7c1e1cb4a75ca0ac80949e715d504efbe75a3003c0bcbf4875",
+  "queries_checked_per_pass": 4,
+  "additional_queries_checked": 32,
+  "k": 10,
+  "hnsw_ef": 64,
+  "database_bytes": 104000016,
+  "cache_bytes": 7914814,
+  "matching_results": true,
+  "verified_shared_cache_hit": true,
+  "profiles": {
+    "before": {
+      "medians": {
+        "crc_ms": 38.848,
+        "decode_ms": 15.881
+      },
+      "samples": [
+        {
+          "crc_ms": 39.389,
+          "decode_ms": 17.848
+        },
+        {
+          "crc_ms": 37.755,
+          "decode_ms": 14.607
+        },
+        {
+          "crc_ms": 38.265,
+          "decode_ms": 15.587
+        },
+        {
+          "crc_ms": 38.55,
+          "decode_ms": 15.245
+        },
+        {
+          "crc_ms": 39.146,
+          "decode_ms": 15.664
+        },
+        {
+          "crc_ms": 37.984,
+          "decode_ms": 14.673
+        },
+        {
+          "crc_ms": 42.287,
+          "decode_ms": 19.663
+        },
+        {
+          "crc_ms": 44.083,
+          "decode_ms": 19.978
+        },
+        {
+          "crc_ms": 38.23,
+          "decode_ms": 16.098
+        },
+        {
+          "crc_ms": 41.409,
+          "decode_ms": 18.384
+        }
+      ]
+    },
+    "after": {
+      "medians": {
+        "crc_ms": 9.246,
+        "decode_ms": 15.317
+      },
+      "samples": [
+        {
+          "crc_ms": 9.227,
+          "decode_ms": 14.988
+        },
+        {
+          "crc_ms": 9.149,
+          "decode_ms": 14.854
+        },
+        {
+          "crc_ms": 9.159,
+          "decode_ms": 15.446
+        },
+        {
+          "crc_ms": 9.092,
+          "decode_ms": 14.836
+        },
+        {
+          "crc_ms": 9.347,
+          "decode_ms": 14.911
+        },
+        {
+          "crc_ms": 9.195,
+          "decode_ms": 15.402
+        },
+        {
+          "crc_ms": 10.884,
+          "decode_ms": 22.803
+        },
+        {
+          "crc_ms": 10.102,
+          "decode_ms": 15.781
+        },
+        {
+          "crc_ms": 9.681,
+          "decode_ms": 15.435
+        },
+        {
+          "crc_ms": 9.265,
+          "decode_ms": 15.232
+        }
+      ]
+    }
+  },
+  "timings": {
+    "before": {
+      "samples": [
+        {
+          "info_ms": 63.031833,
+          "ready_ms": 95.318291,
+          "first_response_ms": 96.730416
+        },
+        {
+          "info_ms": 65.306083,
+          "ready_ms": 94.644125,
+          "first_response_ms": 96.004417
+        },
+        {
+          "info_ms": 64.645458,
+          "ready_ms": 159.537166,
+          "first_response_ms": 161.627875
+        },
+        {
+          "info_ms": 77.866542,
+          "ready_ms": 118.54075,
+          "first_response_ms": 121.408125
+        },
+        {
+          "info_ms": 61.966166,
+          "ready_ms": 99.312833,
+          "first_response_ms": 100.445666
+        },
+        {
+          "info_ms": 63.8515,
+          "ready_ms": 92.489792,
+          "first_response_ms": 93.659667
+        },
+        {
+          "info_ms": 63.512416,
+          "ready_ms": 92.77425,
+          "first_response_ms": 93.906209
+        },
+        {
+          "info_ms": 63.949,
+          "ready_ms": 92.508292,
+          "first_response_ms": 93.943708
+        },
+        {
+          "info_ms": 64.136333,
+          "ready_ms": 91.055917,
+          "first_response_ms": 92.157042
+        },
+        {
+          "info_ms": 61.3145,
+          "ready_ms": 91.044584,
+          "first_response_ms": 92.134625
+        },
+        {
+          "info_ms": 60.599875,
+          "ready_ms": 95.429791,
+          "first_response_ms": 97.081291
+        },
+        {
+          "info_ms": 64.169875,
+          "ready_ms": 92.479166,
+          "first_response_ms": 93.556583
+        },
+        {
+          "info_ms": 61.682375,
+          "ready_ms": 90.605417,
+          "first_response_ms": 91.711208
+        },
+        {
+          "info_ms": 61.698792,
+          "ready_ms": 91.683209,
+          "first_response_ms": 92.639292
+        },
+        {
+          "info_ms": 63.01325,
+          "ready_ms": 93.855833,
+          "first_response_ms": 95.048333
+        },
+        {
+          "info_ms": 63.494042,
+          "ready_ms": 95.664667,
+          "first_response_ms": 96.831958
+        },
+        {
+          "info_ms": 64.323333,
+          "ready_ms": 94.137291,
+          "first_response_ms": 95.700708
+        },
+        {
+          "info_ms": 65.276667,
+          "ready_ms": 92.603417,
+          "first_response_ms": 93.513375
+        },
+        {
+          "info_ms": 63.489542,
+          "ready_ms": 90.67425,
+          "first_response_ms": 91.716958
+        },
+        {
+          "info_ms": 62.498333,
+          "ready_ms": 93.856833,
+          "first_response_ms": 95.28925
+        },
+        {
+          "info_ms": 63.677584,
+          "ready_ms": 102.966958,
+          "first_response_ms": 104.106667
+        }
+      ],
+      "info_ms": {
+        "p50": 63.512416,
+        "p95": 65.306083
+      },
+      "ready_ms": {
+        "p50": 93.855833,
+        "p95": 118.54075
+      },
+      "first_response_ms": {
+        "p50": 95.048333,
+        "p95": 121.408125
+      }
+    },
+    "after": {
+      "samples": [
+        {
+          "info_ms": 34.498166,
+          "ready_ms": 65.88825,
+          "first_response_ms": 67.160875
+        },
+        {
+          "info_ms": 34.842583,
+          "ready_ms": 61.767708,
+          "first_response_ms": 62.665375
+        },
+        {
+          "info_ms": 34.233834,
+          "ready_ms": 61.405625,
+          "first_response_ms": 62.375791
+        },
+        {
+          "info_ms": 47.591375,
+          "ready_ms": 94.582583,
+          "first_response_ms": 95.865791
+        },
+        {
+          "info_ms": 35.822375,
+          "ready_ms": 72.336083,
+          "first_response_ms": 74.302958
+        },
+        {
+          "info_ms": 34.517,
+          "ready_ms": 65.245,
+          "first_response_ms": 66.292833
+        },
+        {
+          "info_ms": 33.691209,
+          "ready_ms": 63.391792,
+          "first_response_ms": 64.431375
+        },
+        {
+          "info_ms": 34.812041,
+          "ready_ms": 65.150584,
+          "first_response_ms": 66.266209
+        },
+        {
+          "info_ms": 34.837417,
+          "ready_ms": 64.964334,
+          "first_response_ms": 65.997625
+        },
+        {
+          "info_ms": 35.209791,
+          "ready_ms": 62.76775,
+          "first_response_ms": 63.908584
+        },
+        {
+          "info_ms": 34.612417,
+          "ready_ms": 61.4575,
+          "first_response_ms": 62.444834
+        },
+        {
+          "info_ms": 33.501708,
+          "ready_ms": 62.097667,
+          "first_response_ms": 63.417042
+        },
+        {
+          "info_ms": 34.347833,
+          "ready_ms": 64.394542,
+          "first_response_ms": 65.650667
+        },
+        {
+          "info_ms": 33.12175,
+          "ready_ms": 63.434125,
+          "first_response_ms": 64.440583
+        },
+        {
+          "info_ms": 33.720333,
+          "ready_ms": 63.571375,
+          "first_response_ms": 64.581917
+        },
+        {
+          "info_ms": 36.019,
+          "ready_ms": 63.9805,
+          "first_response_ms": 64.974667
+        },
+        {
+          "info_ms": 34.947541,
+          "ready_ms": 61.2155,
+          "first_response_ms": 62.009125
+        },
+        {
+          "info_ms": 34.042167,
+          "ready_ms": 63.729084,
+          "first_response_ms": 64.7845
+        },
+        {
+          "info_ms": 36.034,
+          "ready_ms": 64.804333,
+          "first_response_ms": 65.809375
+        },
+        {
+          "info_ms": 36.49525,
+          "ready_ms": 64.222458,
+          "first_response_ms": 65.289791
+        },
+        {
+          "info_ms": 34.973792,
+          "ready_ms": 68.75,
+          "first_response_ms": 69.94075
+        }
+      ],
+      "info_ms": {
+        "p50": 34.812041,
+        "p95": 36.49525
+      },
+      "ready_ms": {
+        "p50": 63.9805,
+        "p95": 72.336083
+      },
+      "first_response_ms": {
+        "p50": 64.974667,
+        "p95": 74.302958
+      }
+    }
+  }
+}
