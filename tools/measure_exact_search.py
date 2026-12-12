@@ -43,12 +43,16 @@ def open_graph(index, database, corpus):
             raise ValueError("Database shape differs from the embeddings")
         matrix = np.ctypeslib.as_array(stored.vectors, shape=(stored.count * stored.dimensions,))
         ids = np.ctypeslib.as_array(stored.ids, shape=(stored.count,))
-        if not np.array_equal(matrix.reshape(corpus.shape), corpus) or not np.array_equal(ids, index.ids):
+        matrix = matrix.reshape(corpus.shape)
+        if not np.array_equal(ids, index.ids) or any(
+            not np.array_equal(matrix[start:start + 32768], corpus[start:start + 32768])
+            for start in range(0, len(corpus), 32768)
+        ):
             raise ValueError("Database rows differ from the embeddings")
         index.graph = library.vdb_graph_cached(snapshot, path, True)
         if not index.graph:
             raise RuntimeError("Cannot open the HNSW graph")
-        yield
+        yield stored
     finally:
         index.close()
         library.vdb_store_close(snapshot)
