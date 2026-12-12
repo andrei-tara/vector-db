@@ -8,9 +8,10 @@ From the repository root:
     uv run --script tools/prepare_embeddings.py --download
 
 The default source is Stanford's pretrained Twitter GloVe vectors. Use
---dataset nytimes256 for the 256-dimensional NYTimes corpus. Both sources
-are distributed by ANN-Benchmarks with separate train/test arrays. Corpus
-rows come from train, and query splits come from disjoint samples of test.
+--dataset nytimes256 for the 256-dimensional NYTimes corpus or --dataset
+sift128 for 128-dimensional SIFT descriptors. The ANN-Benchmarks datasets
+provide separate train/test arrays. Corpus rows come from train, and query
+splits come from disjoint samples of test.
 NYTimes sampling skips zero rows and overlapping query vectors. Selected
 nonfinite vectors are rejected.
 
@@ -53,6 +54,7 @@ PROJECT_DIR = Path(__file__).resolve().parents[1]
 DATASETS = {
     "glove25": ("glove-25-angular.hdf5", "https://github.com/stanfordnlp/GloVe"),
     "nytimes256": ("nytimes-256-angular.hdf5", "https://archive.ics.uci.edu/dataset/164/bag+of+words"),
+    "sift128": ("sift-128-euclidean.hdf5", "https://corpus-texmex.irisa.fr/"),
 }
 MAGIC       = b"VDBEMB1\x00"
 HEADER      = struct.Struct("<8sIIII")

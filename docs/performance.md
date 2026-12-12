@@ -302,6 +302,63 @@ done
 [Raw profiles and benchmark samples](../results/nytimes256-cache-hit-scaling.json) ·
 [Benchmark source](../tools/measure_log_loading.py)
 
+## Exact search at larger scales
+
+Exact search keeps the best `k` rows in distance and ID order. Once the
+list is full, the scan uses vectorizable float32 accumulators to test
+64-coordinate prefixes against a conservatively padded cutoff. Rows that
+could still place in the top `k` use the original double-precision distance
+function. Direct tag-filtered scans and the planner's eligible-row scans
+use the same path.
+
+Measurements used one query thread on an Apple M4 with Apple Clang 21 at
+`-O3`, Faiss 1.13.2, and top 10 squared-L2 results. Indexes and vectors
+were resident before timing. Three passes used the same 128 held-out
+queries per build and corpus. Exact scans returned identical IDs and
+distances before and after and agreed with the independent float64 oracle.
+
+| Corpus | Exact before p50 / p95 | Exact after p50 / p95 | Faiss FlatL2 p50 / p95 | Exact p95 speedup |
+| --- | ---: | ---: | ---: | ---: |
+| NYTimes, 200,000 × 256 | 19.19 / 20.62 ms | 5.11 / 6.69 ms | 3.56 / 4.22 ms | 3.08× |
+| SIFT1M, 1,000,000 × 128 | 45.13 / 46.71 ms | 9.05 / 11.83 ms | 9.27 / 11.53 ms | 3.95× |
+
+For each corpus, an unfiltered calibration compared exact p95 with HNSW
+at a minimum mean recall@10 of 95%. The search breadth was frozen before
+evaluation. The NYTimes policy moved from HNSW at `ef=4096` to exact,
+improving held-out p95 from 14.22 to 6.69 ms and recall from 98.67% to 100%.
+On SIFT1M, both builds selected HNSW at `ef=64`, which achieved 95.00%
+held-out recall at 0.27 ms p95. At `ef=128` the same graph reached 98.28%
+recall at 0.46 ms p95. Corpus geometry and dimension affect these
+trade-offs along with row count.
+
+To reproduce, prepare both datasets and build the benchmark libraries
+from the repository root. The comparison creates the database and graph
+if the supplied files are missing and checks that reused indexes contain
+the same vectors. Index construction is outside the search timings.
+
+```sh
+uv run --script tools/prepare_embeddings.py --dataset nytimes256 --download \
+  --corpus-count 200000 --calibration-count 32 --evaluation-count 128 --seed 20261217 \
+  --expected-input-sha256 6ad5d2cde6d6a6f21528d541901304ebfd40885d6ce6afae37bccbe278254a93
+uv run --script tools/prepare_embeddings.py --dataset sift128 --download \
+  --corpus-count 1000000 --calibration-count 64 --evaluation-count 128 --seed 20261217 \
+  --expected-input-sha256 dd6f0a6ed6b7ebb8934680f861a33ed01ff33991eaee4fd60914d854a0ca5984
+git worktree add --detach build/exact-before 3ddf643
+make -C build/exact-before benchmark-lib
+make benchmark-lib
+for data in nytimes256-200000 sift128-1000000; do
+  PYTHONPATH="$PWD" uv run --script tools/measure_exact_search.py "build/datasets/$data.vdbemb" \
+    --baseline-library build/exact-before/build/libvdb-benchmark.so \
+    --library build/libvdb-benchmark.so --database "build/datasets/$data.vdb" \
+    --faiss-index "build/datasets/$data.faiss"
+done
+```
+
+[ANN-Benchmarks datasets](https://github.com/erikbern/ann-benchmarks#data-sets) ·
+[NYTimes results](../results/nytimes256-exact-search.json) ·
+[SIFT1M results](../results/sift1m-exact-search.json) ·
+[Benchmark source](../tools/measure_exact_search.py)
+
 ## Optimization order
 
 | Priority | Proposed change | How to judge it |

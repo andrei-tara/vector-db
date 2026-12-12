@@ -5,13 +5,15 @@ CHECKS = -std=c17 -Wall -Wextra -Wpedantic -Werror
 LDLIBS += -lm
 BUILD ?= build
 
-SOURCES = src/main.c src/store.c src/store_file_posix.c src/log_hash.c src/platform.c src/search.c src/hnsw.c src/graph_cache.c src/planner.c src/bench.c src/bench_real.c
+ENGINE_SOURCES = src/store.c src/store_file_posix.c src/log_hash.c src/platform.c src/search.c src/hnsw.c src/graph_cache.c
+ENGINE_HEADERS = src/vdb.h src/store_file.h src/log_hash.h src/platform.h src/encoding.h src/hnsw_internal.h
+SOURCES = src/main.c $(ENGINE_SOURCES) src/planner.c src/bench.c src/bench_real.c
 BIN     = $(BUILD)/vector-db
 
 .PHONY: all test benchmark-lib
 all: $(BIN)
 
-$(BIN): $(SOURCES) src/vdb.h src/store_file.h src/log_hash.h src/platform.h src/encoding.h src/hnsw_internal.h Makefile
+$(BIN): $(SOURCES) $(ENGINE_HEADERS) Makefile
 	mkdir -p $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CHECKS) $(LDFLAGS) $(SOURCES) $(LDLIBS) -o $@
 
@@ -20,6 +22,6 @@ test: $(BIN)
 
 benchmark-lib: $(BUILD)/libvdb-benchmark.so
 
-$(BUILD)/libvdb-benchmark.so: src/search.c src/hnsw.c src/vdb.h src/hnsw_internal.h Makefile
+$(BUILD)/libvdb-benchmark.so: $(ENGINE_SOURCES) $(ENGINE_HEADERS) Makefile
 	mkdir -p $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(CHECKS) $(LDFLAGS) -fPIC -shared src/search.c src/hnsw.c $(LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CHECKS) $(LDFLAGS) -fPIC -shared $(ENGINE_SOURCES) $(LDLIBS) -o $@

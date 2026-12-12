@@ -28,15 +28,15 @@ function(vdb_configure target)
     endif()
 endfunction()
 
-add_executable(vector-db
-    src/main.c src/store.c "${store_backend}" src/log_hash.c src/platform.c
-    src/search.c src/hnsw.c src/graph_cache.c src/planner.c src/bench.c src/bench_real.c)
+set(engine_sources src/store.c "${store_backend}" src/log_hash.c src/platform.c
+    src/search.c src/hnsw.c src/graph_cache.c)
+add_executable(vector-db src/main.c ${engine_sources} src/planner.c src/bench.c src/bench_real.c)
 vdb_configure(vector-db)
 if(MINGW)
     target_link_options(vector-db PRIVATE -municode)
 endif()
 
-add_library(vdb-benchmark SHARED EXCLUDE_FROM_ALL src/search.c src/hnsw.c)
+add_library(vdb-benchmark SHARED EXCLUDE_FROM_ALL ${engine_sources})
 set_target_properties(vdb-benchmark PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 vdb_configure(vdb-benchmark)
 

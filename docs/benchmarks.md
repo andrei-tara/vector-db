@@ -4,6 +4,7 @@
 | --- | --- |
 | [Filter-aware query planner](#filter-aware-query-planner) | Exact search, fixed HNSW, and adaptive routing over the same eligible sets |
 | [Unfiltered engine comparison](../results/engine-comparison.md) | Warm latency and recall against Faiss and sqlite-vec |
+| [Exact search at 200,000 and 1,000,000 vectors](performance.md#exact-search-at-larger-scales) | Exact-scan speedup and the HNSW crossover at a 95% recall target |
 | [Synthetic smoke benchmark](#synthetic-smoke-benchmark) | Fast local check of search, recall, and selective tags |
 | [End-to-end CLI baseline](performance.md#cli-baseline) | Process startup, checked file loading, and graph construction on the user path |
 | [Persistent read-session benchmark](performance.md#persistent-read-session-benchmark) | Repeated Python queries with a resident snapshot, a fresh process, or a single batch |
