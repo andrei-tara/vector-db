@@ -504,12 +504,87 @@ uv run --script tools/measure_deep10m.py build/deep10m planner --shared-faiss-gr
 [Shared-graph results](../results/deep10m-shared-graph.json) ·
 [Benchmark source](../tools/measure_deep10m.py)
 
+## HNSW workspaces on DEEP10M
+
+Read sessions and batch searches keep a workspace for each open HNSW
+snapshot. It holds the visit markers and both heaps. Each query advances
+the visit generation and resets the heap lengths. The 32-bit markers
+require 40 MB for 10 million rows. The workspace belongs to one search
+worker. Refresh creates a workspace for the replacement snapshot, and a
+failed refresh leaves the current session usable.
+
+The paired benchmark opens the existing graph once and alternates the
+previous engine and the workspace path on the same held-out queries. It
+compares top-10 IDs and distances for every timed pair. The Faiss
+comparison uses independently built indexes and the same query splits as
+the earlier DEEP10M run.
+
+Every paired search returned identical IDs and squared distances. The
+table gives median p95 across three alternating passes over 128 held-out
+queries on an Apple M4.
+
+| HNSW breadth | Previous p95 | Workspace p95 | Reduction |
+| ---: | ---: | ---: | ---: |
+| 192 | 1.95 ms | 0.80 ms | 59% |
+| 320 | 2.57 ms | 1.47 ms | 43% |
+| 768 | 5.09 ms | 3.37 ms | 34% |
+| 1024 | 4.45 ms | 3.18 ms | 29% |
+| 1536 | 6.14 ms | 5.07 ms | 18% |
+
+| Unfiltered HNSW recall@10 | Vector DB estimated p95 | Faiss estimated p95 |
+| ---: | ---: | ---: |
+| 95% | 1.05 ms | 0.55 ms |
+| 99% | 3.25 ms | 2.19 ms |
+
+The matched-recall estimates interpolate between measured points on the
+held-out frontier. Both engines used one search thread and reused their
+existing indexes.
+
+For the filtered comparison, both engines use the same eligible row sets
+and recall thresholds. Vector DB uses its planner search and exact
+fallback. Faiss uses an HNSW bitmap selector and an ID-array selector for
+exact search. The Faiss measurement also includes exact fallback when
+graph search returns fewer than ten hits.
+[Faiss search selectors](https://github.com/facebookresearch/faiss/wiki/Setting-search-parameters-for-one-query#searching-in-a-subset-of-elements)
+
+The filtered planner selected the lowest calibration p95 among exact
+search and HNSW breadths from 256 through 6144 that met a 99% recall
+target. These timings and recall values are from the separate holdout.
+
+| Eligibility | Vector DB route and recall | Vector DB p95 | Faiss route and recall | Faiss p95 |
+| ---: | --- | ---: | --- | ---: |
+| 1% | Exact, 100% | 8.55 ms | Exact, 100% | 10.26 ms |
+| 5% | HNSW `ef=4096`, 99.45% | 11.96 ms | HNSW `ef=6144`, 99.61% | 43.73 ms |
+| 10% | HNSW `ef=6144`, 99.84% | 17.16 ms | Exact, 100% | 93.18 ms |
+
+At 5% eligibility the Vector DB p95 was 3.66× faster at the shared
+recall target. At 10% the Faiss calibration selected exact search from
+the tested breadths. The results apply to the seeded synthetic tag sets.
+
+After preparing the [DEEP10M fixtures](#deep10m), run these commands from
+the repository root.
+
+```sh
+git worktree add --detach build/workspace-before e5fcbc3
+make -C build/workspace-before benchmark-lib
+make benchmark-lib
+export PYTHONPATH="$PWD"
+uv run --script tools/measure_deep10m.py build/deep10m compare
+uv run --script tools/measure_hnsw_workspace.py build/deep10m paired \
+  --baseline-library build/workspace-before/build/libvdb-benchmark.so
+uv run --script tools/measure_hnsw_workspace.py build/deep10m vdb-filter
+uv run --script tools/measure_hnsw_workspace.py build/deep10m faiss-filter
+```
+
+[Raw workspace results](../results/deep10m-hnsw-workspace.json) ·
+[Workspace benchmark source](../tools/measure_hnsw_workspace.py)
+
 ## Optimization order
 
 | Priority | Proposed change | How to judge it |
 | --- | --- | --- |
 | 1 | Add bulk ingestion through one store handle. Index existing IDs to avoid a linear duplicate check on every row. Define per-record or explicit group durability semantics before changing sync behavior. | Compare rows/s and p95 at 1k, 25k, and 100k inserts. Record sync boundaries. Interrupt writers and verify the resulting file, duplicate handling, and old-format compatibility. |
-| 2 | Reuse HNSW visit markers and candidate heaps per read session or worker. Profile the distance loop at realistic dimensions, then try AVX2 on x86-64 and NEON on arm64 with a scalar fallback. Keep a float64 oracle for top-k correctness and near ties. | Compare warm p95/p99, allocations per query, peak RSS, and graph build time. Keep exact top-k, deterministic tie handling, and the same held-out ANN recall target. |
+| 2 | Profile HNSW distances and memory access at realistic dimensions. Try AVX2 on x86-64 and NEON on arm64 with a scalar fallback. Keep a float64 oracle for top-k correctness and near ties. | Compare warm p95/p99, allocations per query, peak RSS, and graph build time. Keep exact top-k, deterministic tie handling, and the same held-out ANN recall target. |
 | 3 | Build per-tag posting lists so a selective query can read the eligible rows directly. Compare a bounded HNSW expansion step with exact fallback, using eligible count, vector dimension, and measured candidate yield to choose. | Compare recall, latency, visited rows, and fallback rate per filter bucket on both independent tags and embedding-correlated tags. Calibrate on separate queries and report short results. |
 | 4 | After measuring memory bandwidth, test float16 or int8 candidate distances with float32 reranking, and cache-friendly batching or parallel query execution. | Compare recall–latency curves, queries/s, bytes per vector, build cost, and peak RSS. Report single-thread latency separately from batched and concurrent throughput. |
 

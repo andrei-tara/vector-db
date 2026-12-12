@@ -255,6 +255,22 @@ def release_mapped_pages(corpus):
         corpus._mmap.madvise(mmap.MADV_DONTNEED)
 
 
+@contextmanager
+def native_workspace(index):
+    library = index.library
+    library.vdb_search_workspace_create.argtypes = [c.c_size_t]
+    library.vdb_search_workspace_create.restype = c.c_void_p
+    library.vdb_search_workspace_free.argtypes = [c.c_void_p]
+    library.vdb_search_workspace_free.restype = None
+    workspace = library.vdb_search_workspace_create(index.data.count)
+    if not workspace:
+        raise RuntimeError("Could not allocate HNSW query workspace")
+    try:
+        yield workspace
+    finally:
+        library.vdb_search_workspace_free(workspace)
+
+
 def native_unfiltered(index, queries, truth):
     pointers = [query.ctypes.data_as(FLOATS) for query in queries]
     result = {0: measure(lambda q: index.library.vdb_exact(index.data_ref, q, K, None, index.hits),
@@ -262,11 +278,15 @@ def native_unfiltered(index, queries, truth):
     if result[0]["recall_at_10"] != 1.0:
         raise RuntimeError(f"Vector DB exact did not match the DEEP10M truth: {result[0]}")
     if index.graph:
-        for ef in UNFILTERED_BREADTHS:
-            result[ef] = measure(
-                lambda q: index.library.vdb_graph_search(index.graph, q, K, ef, None, index.hits),
-                lambda n: native_ids(index, n), pointers, truth, index.data.count,
-            )
+        search = index.library.vdb_graph_search_with_workspace
+        search.argtypes = [c.c_void_p, *index.library.vdb_graph_search.argtypes]
+        search.restype = c.c_size_t
+        with native_workspace(index) as workspace:
+            for ef in UNFILTERED_BREADTHS:
+                result[ef] = measure(
+                    lambda q: search(index.graph, workspace, q, K, ef, None, index.hits),
+                    lambda n: native_ids(index, n), pointers, truth, index.data.count,
+                )
     return result
 
 
@@ -282,13 +302,13 @@ def faiss_unfiltered(flat, graph, queries, truth):
     return result
 
 
-def planner_case(index, stored, rows, queries, truth, breadths):
+def planner_case(index, stored, rows, queries, truth, breadths, workspace):
     pointers = [query.ctypes.data_as(FLOATS) for query in queries]
     selector = c.c_uint32(1)
     selected = rows.ctypes.data_as(ROW_POINTER)
     data = c.byref(stored)
-    run = index.library.vdb_plan_search
-    run.argtypes = [c.POINTER(Data), c.c_void_p, FLOATS, c.c_size_t, c.POINTER(c.c_uint32),
+    run = index.library.vdb_plan_search_with_workspace
+    run.argtypes = [c.POINTER(Data), c.c_void_p, c.c_void_p, FLOATS, c.c_size_t, c.POINTER(c.c_uint32),
                     ROW_POINTER, c.c_size_t, c.c_size_t, c.POINTER(Hit), c.POINTER(c.c_bool)]
     run.restype = c.c_size_t
     output = {}
@@ -297,7 +317,7 @@ def planner_case(index, stored, rows, queries, truth, breadths):
         fallback_queries = 0
 
         def search(query):
-            return run(data, index.graph, query, K, c.byref(selector), selected, len(rows), ef,
+            return run(data, index.graph, workspace, query, K, c.byref(selector), selected, len(rows), ef,
                        index.hits, c.byref(fallback))
 
         def decode(found):
@@ -310,7 +330,7 @@ def planner_case(index, stored, rows, queries, truth, breadths):
     return output
 
 
-def planner(index, stored, queries, oracle, unfiltered_tune, unfiltered_test):
+def planner(index, stored, queries, oracle, unfiltered_tune, unfiltered_test, workspace):
     results = {}
     ranks = filter_ranks(stored.count)
     tags = np.ctypeslib.as_array(stored.tags, shape=(stored.count,))
@@ -326,12 +346,12 @@ def planner(index, stored, queries, oracle, unfiltered_tune, unfiltered_test):
             rows = np.flatnonzero(mask).astype(np.uintp, copy=False)
             truth = boundary_sets(oracle[f"ids_{bucket}"], oracle[f"distances_{bucket}"])
             tune = planner_case(index, stored, rows, queries[:CALIBRATION_QUERIES],
-                                truth[:CALIBRATION_QUERIES], (0, *FILTERED_BREADTHS))
+                                truth[:CALIBRATION_QUERIES], (0, *FILTERED_BREADTHS), workspace)
             if tune[0]["recall_at_10"] != 1.0:
                 raise RuntimeError(f"Filtered calibration disagrees with float64 truth at {bucket}%")
             settings = {choose(tune, target) for target in RECALL_TARGETS}
             test = planner_case(index, stored, rows, queries[CALIBRATION_QUERIES:],
-                                truth[CALIBRATION_QUERIES:], sorted({0, *settings}))
+                                truth[CALIBRATION_QUERIES:], sorted({0, *settings}), workspace)
             if test[0]["recall_at_10"] != 1.0:
                 raise RuntimeError(f"Filtered holdout disagrees with float64 truth at {bucket}%")
         results[bucket] = {"eligible": eligible, "calibration": tune, "evaluation": test,
@@ -391,7 +411,8 @@ def main():
               "python": platform.python_version(), "platform": platform.platform(),
               "faiss": faiss.__version__, "seed": SEED, "calibration_ids": query_ids[:split].tolist(),
               "evaluation_ids": query_ids[split:].tolist(), "input_sha256": inputs,
-              "shared_faiss_graph": args.shared_faiss_graph}
+              "shared_faiss_graph": args.shared_faiss_graph,
+              "vdb_reuses_graph_workspace": args.action != "exact"}
     faiss.omp_set_num_threads(1)
     index = NativeIndex(args.library, corpus)
     if args.action in ("compare", "planner") and not args.shared_faiss_graph:
@@ -411,8 +432,8 @@ def main():
             store = shared_graph(index, graph, flat)
         else:
             store = open_graph(index, database, corpus)
-        with store as stored, np.load(oracle) as filtered_truth:
-            report["planner"] = planner(index, stored, queries, filtered_truth, tune, test)
+        with store as stored, np.load(oracle) as filtered_truth, native_workspace(index) as workspace:
+            report["planner"] = planner(index, stored, queries, filtered_truth, tune, test, workspace)
     elif args.action == "compare" and args.shared_faiss_graph:
         graph, flat = read_faiss(faiss_path, corpus)
         with shared_graph(index, graph, flat):
