@@ -8,15 +8,22 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { HEADER_SIZE = 16, FRAME_OVERHEAD = 16 };
+enum { HEADER_SIZE = 16, FRAME_OVERHEAD = 16, LOG_READ_BUFFER = 64 * 1024 };
 static const unsigned char MAGIC[8] = {'V', 'D', 'B', 'L', 'O', 'G', 1, 0};
 
 _Static_assert(sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 &&
                    FLT_MAX_EXP == 128,
                "The disk format requires IEEE 754 binary32 floats.");
+_Static_assert(LOG_READ_BUFFER >= FRAME_OVERHEAD + 4 * VDB_MAX_DIMENSIONS,
+               "A read block must hold at least one complete frame.");
+
+typedef struct {
+    uint32_t slices[8][256];
+} Crc32;
 
 struct VdbStore {
     VdbData data;
+    Crc32 crc32;
     VdbFile fd;
     size_t capacity;
     int64_t end;
@@ -34,15 +41,40 @@ static float unpack_float(const unsigned char *bytes)
     return value;
 }
 
-static uint32_t checksum(const unsigned char *bytes, size_t length)
+static void crc32_init(Crc32 *table)
 {
-    uint32_t crc = UINT32_MAX;
-    for (size_t i = 0; i < length; ++i) {
-        crc ^= bytes[i];
+    /* Reflected IEEE CRC-32, as used by existing VDBLOG records. */
+    for (uint32_t value = 0; value < 256; ++value) {
+        uint32_t crc = value;
         for (unsigned bit = 0; bit < 8; ++bit) {
             uint32_t mask = 0U - (crc & 1U);
             crc = (crc >> 1) ^ (UINT32_C(0xedb88320) & mask);
         }
+        table->slices[0][value] = crc;
+    }
+    for (size_t slice = 1; slice < 8; ++slice) {
+        for (size_t value = 0; value < 256; ++value) {
+            uint32_t crc = table->slices[slice - 1][value];
+            table->slices[slice][value] = (crc >> 8) ^ table->slices[0][(uint8_t)crc];
+        }
+    }
+}
+
+static uint32_t checksum(const Crc32 *table, const unsigned char *bytes, size_t length)
+{
+    uint32_t crc = UINT32_MAX;
+    while (length >= 8) {
+        uint32_t first = crc ^ (uint32_t)vdb_unpack_le(bytes, 4);
+        uint32_t second = (uint32_t)vdb_unpack_le(bytes + 4, 4);
+        crc = table->slices[7][(uint8_t)first] ^ table->slices[6][(uint8_t)(first >> 8)] ^
+              table->slices[5][(uint8_t)(first >> 16)] ^ table->slices[4][first >> 24] ^
+              table->slices[3][(uint8_t)second] ^ table->slices[2][(uint8_t)(second >> 8)] ^
+              table->slices[1][(uint8_t)(second >> 16)] ^ table->slices[0][second >> 24];
+        bytes += 8;
+        length -= 8;
+    }
+    for (size_t i = 0; i < length; ++i) {
+        crc = (crc >> 8) ^ table->slices[0][(uint8_t)(crc ^ bytes[i])];
     }
     return ~crc;
 }
@@ -78,9 +110,11 @@ bool vdb_store_init(const char *path, size_t dimensions)
     }
 
     unsigned char header[HEADER_SIZE];
+    Crc32 table;
+    crc32_init(&table);
     memcpy(header, MAGIC, sizeof(MAGIC));
     vdb_pack_le(header + 8, 4, dimensions);
-    vdb_pack_le(header + 12, 4, checksum(header, 12));
+    vdb_pack_le(header + 12, 4, checksum(&table, header, 12));
 
     bool ok = vdb_file_write_at(fd, header, sizeof(header), 0) && vdb_file_sync(fd);
     if (!ok) {
@@ -136,6 +170,26 @@ static size_t frame_size(const VdbStore *store)
     return FRAME_OVERHEAD + 4 * store->data.dimensions;
 }
 
+static bool decode_frame(VdbStore *store, const unsigned char *frame, size_t size, size_t row)
+{
+    if (vdb_unpack_le(frame + size - 4, 4) != checksum(&store->crc32, frame, size - 4)) {
+        fprintf(stderr, "Invalid checksum in vector record %zu.\n", row + 1);
+        return false;
+    }
+    store->data.ids[row] = vdb_unpack_le(frame, 8);
+    store->data.tags[row] = (uint32_t)vdb_unpack_le(frame + 8, 4);
+    float *vector = store->data.vectors + row * store->data.dimensions;
+    for (size_t axis = 0; axis < store->data.dimensions; ++axis) {
+        float value = unpack_float(frame + 12 + axis * 4);
+        if (!isfinite(value)) {
+            fprintf(stderr, "Non-finite component in vector record %zu.\n", row + 1);
+            return false;
+        }
+        vector[axis] = value;
+    }
+    return true;
+}
+
 static bool load_rows(VdbStore *store, size_t count, bool fingerprint)
 {
     if (count == 0) {
@@ -144,32 +198,28 @@ static bool load_rows(VdbStore *store, size_t count, bool fingerprint)
     if (!reserve_rows(store, count)) {
         return false;
     }
-    unsigned char frame[FRAME_OVERHEAD + 4 * VDB_MAX_DIMENSIONS];
-    size_t size = frame_size(store);
+    unsigned char block[LOG_READ_BUFFER];
+    size_t frame_bytes = frame_size(store);
+    size_t frames_per_block = sizeof(block) / frame_bytes;
     int64_t offset = HEADER_SIZE;
 
-    for (size_t row = 0; row < count; ++row) {
-        if (!vdb_file_read_at(store->fd, frame, size, offset)) {
-            return sys_error("Read vector frame");
-        }
-        if (vdb_unpack_le(frame + size - 4, 4) != checksum(frame, size - 4)) {
-            fprintf(stderr, "Invalid checksum in vector record %zu.\n", row + 1);
-            return false;
+    for (size_t row = 0; row < count;) {
+        size_t remaining = count - row;
+        size_t frames = remaining < frames_per_block ? remaining : frames_per_block;
+        size_t bytes = frames * frame_bytes;
+        if (!vdb_file_read_at(store->fd, block, bytes, offset)) {
+            return sys_error("Read vector frames");
         }
         if (fingerprint) {
-            store->fingerprint = vdb_digest(store->fingerprint, frame, size);
+            store->fingerprint = vdb_digest(store->fingerprint, block, bytes);
         }
-        store->data.ids[row] = vdb_unpack_le(frame, 8);
-        store->data.tags[row] = (uint32_t)vdb_unpack_le(frame + 8, 4);
-        for (size_t axis = 0; axis < store->data.dimensions; ++axis) {
-            float value = unpack_float(frame + 12 + axis * 4);
-            if (!isfinite(value)) {
-                fprintf(stderr, "Non-finite component in vector record %zu.\n", row + 1);
+        for (size_t i = 0; i < frames; ++i) {
+            if (!decode_frame(store, block + i * frame_bytes, frame_bytes, row + i)) {
                 return false;
             }
-            store->data.vectors[row * store->data.dimensions + axis] = value;
         }
-        offset += (int64_t)size;
+        row += frames;
+        offset += (int64_t)bytes;
     }
     store->data.count = count;
     store->end = offset;
@@ -193,7 +243,7 @@ static bool read_database(VdbStore *store, bool fingerprint)
     }
     uint64_t dimensions = vdb_unpack_le(header + 8, 4);
     if (memcmp(header, MAGIC, sizeof(MAGIC)) != 0 ||
-        vdb_unpack_le(header + 12, 4) != checksum(header, 12) ||
+        vdb_unpack_le(header + 12, 4) != checksum(&store->crc32, header, 12) ||
         dimensions == 0 || dimensions > VDB_MAX_DIMENSIONS) {
         fputs("Invalid vector database header.\n", stderr);
         return false;
@@ -233,6 +283,7 @@ static VdbStore *open_store(const char *path, bool writable, bool fingerprint)
     }
     store->fd = fd;
     store->writable = writable;
+    crc32_init(&store->crc32);
     if (!read_database(store, fingerprint)) {
         vdb_store_close(store);
         return NULL;
@@ -332,7 +383,7 @@ bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vect
         memcpy(&bits, &vector[axis], sizeof(bits));
         vdb_pack_le(frame + 12 + axis * 4, 4, bits);
     }
-    vdb_pack_le(frame + size - 4, 4, checksum(frame, size - 4));
+    vdb_pack_le(frame + size - 4, 4, checksum(&store->crc32, frame, size - 4));
 
     if (row > (SIZE_MAX - 16) / 2) {
         fputs("Database has too many records.\n", stderr);

@@ -12,6 +12,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -673,6 +674,32 @@ class VectorDatabaseCLI(unittest.TestCase):
         self.assertEqual(self.database.stat().st_size, clean_database.stat().st_size)
         self._assert_info(2)
         self.assertEqual(self._search(2, "0,0"), [(1, 1.0), (2, 1.0)])
+
+    def test_block_reads_validate_late_frames_and_keep_log_compatible(self) -> None:
+        dimensions = 4096
+
+        def checked(payload: bytes) -> bytes:
+            return payload + struct.pack("<I", zlib.crc32(payload))
+
+        def frame(id: int) -> bytes:
+            return checked(struct.pack("<QIf", id, 7, float(id)) + bytes(4 * (dimensions - 1)))
+
+        header = checked(struct.pack("<8sI", b"VDBLOG\x01\x00", dimensions))
+        prefix = header + b"".join(frame(id) for id in range(1, 14))
+        self.database.write_bytes(prefix + b"\x19\x27\x3a")
+        info = self._run("info", str(self.database))
+        self.assertEqual(info.stdout, f"dimensions={dimensions}\nrecords=13\n")
+
+        query = "14" + ",0" * (dimensions - 1)
+        self._add(14, query, tag=7)
+        self.assertEqual(self.database.read_bytes(), prefix + frame(14))
+        self.assertEqual(self._search(2, query, "--tag", "7"), [(14, 0.0), (13, 1.0)])
+
+        damaged = bytearray(self.database.read_bytes())
+        damaged[len(header) + 12 * len(frame(13)) + 12] ^= 1
+        self.database.write_bytes(damaged)
+        failed = self._run("search", str(self.database), "1", query, succeeds=False)
+        self.assertIn("Invalid checksum in vector record 13.", failed.stderr)
 
     def test_complete_record_corruption_fails_without_partial_output(self) -> None:
         self._add(1, "1,0")
