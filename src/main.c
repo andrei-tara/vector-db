@@ -292,6 +292,12 @@ static int read_query_line(char **line, size_t *capacity)
 static bool run_batch(const VdbData *data, const VdbGraph *graph,
                       const SearchOptions *options, VdbHit *out)
 {
+#ifdef _WIN32
+    if (_setmode(_fileno(stdin), _O_BINARY) == -1) {
+        perror("Set binary query input");
+        return false;
+    }
+#endif
     char *line = NULL;
     size_t capacity = 0;
     int status;
@@ -441,8 +447,6 @@ int wmain(int argc, wchar_t **wide_argv)
     int status = 1;
     if (converted != argc) {
         fputs("Unable to convert command arguments to UTF-8.\n", stderr);
-    } else if (_setmode(_fileno(stdin), _O_BINARY) == -1) {
-        perror("Set binary query input");
     } else {
         status = run_command(argc, argv);
     }

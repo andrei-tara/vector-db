@@ -2,7 +2,6 @@
 #include "platform.h"
 
 #include <errno.h>
-#include <float.h>
 #include <inttypes.h>
 #include <math.h>
 #include <stdio.h>
@@ -84,10 +83,6 @@ static bool load_embeddings(const char *path, EmbeddingInput *input)
         return false;
     }
     bool success = false;
-    if (sizeof(float) != 4 || FLT_RADIX != 2 || FLT_MANT_DIG != 24 || FLT_MAX_EXP != 128) {
-        fprintf(stderr, "embedding benchmark: IEEE binary32 float support is required\n");
-        goto cleanup;
-    }
     if (fread(magic, 1, sizeof(magic), file) != sizeof(magic) ||
         memcmp(magic, expected_magic, sizeof(magic)) != 0 ||
         !read_u32(file, &dimensions) || !read_u32(file, &count) ||

@@ -395,12 +395,18 @@ class VectorDatabaseCLI(unittest.TestCase):
                     "2",
                     "-",
                     *flags,
-                    input_text = "0,0\n3,0\n",
+                    input_text = "0,0\n3,0",
                 )
                 self.assertEqual(
                     batch.stdout.strip(),
                     expected,
                 )
+
+    def test_batch_rejects_embedded_nul_and_control_z(self) -> None:
+        self._add(1, "1,0")
+        for query in ("1,0\0garbage\n", "1,0\x1agarbage\n"):
+            with self.subTest(query=query):
+                self._run("search", str(self.database), "1", "-", input_text=query, succeeds=False)
 
     def test_concurrent_unique_writers_preserve_every_record(self) -> None:
         with ThreadPoolExecutor(max_workers=4) as workers:
