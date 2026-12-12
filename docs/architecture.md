@@ -32,9 +32,12 @@ remains available. During a refresh, both snapshots can occupy memory.
 
 The optional `FILE.hnsw` sidecar stores little-endian adjacency lists. Its
 header identifies the cache format, construction parameters, dimensions,
-record count, and a fingerprint of the complete log prefix. Loading checks
+record count, and an XXH64 fingerprint of the complete log prefix. Loading checks
 that identity, the adjacency bounds, and a digest over the cache bytes. The
 database log remains the source of vectors and tags.
+
+A valid version 1 sidecar is verified against the log and rewritten as version
+2 using the existing graph. Both versions open the same `.vdb` files.
 
 A successful append changes the next snapshot's cache identity. An incomplete
 tail leaves the identity of the complete prefix intact. When rebuilding, the

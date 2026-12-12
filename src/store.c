@@ -1,6 +1,7 @@
 #include "vdb.h"
 #include "store_file.h"
 #include "encoding.h"
+#include "log_hash.h"
 
 #include <float.h>
 #include <math.h>
@@ -190,7 +191,7 @@ static bool decode_frame(VdbStore *store, const unsigned char *frame, size_t siz
     return true;
 }
 
-static bool load_rows(VdbStore *store, size_t count, bool fingerprint)
+static bool load_rows(VdbStore *store, size_t count, VdbLogHash *fingerprint)
 {
     if (count == 0) {
         return true;
@@ -210,8 +211,8 @@ static bool load_rows(VdbStore *store, size_t count, bool fingerprint)
         if (!vdb_file_read_at(store->fd, block, bytes, offset)) {
             return sys_error("Read vector frames");
         }
-        if (fingerprint) {
-            store->fingerprint = vdb_digest(store->fingerprint, block, bytes);
+        if (fingerprint != NULL) {
+            vdb_log_hash_update(fingerprint, block, bytes);
         }
         for (size_t i = 0; i < frames; ++i) {
             if (!decode_frame(store, block + i * frame_bytes, frame_bytes, row + i)) {
@@ -257,10 +258,17 @@ static bool read_database(VdbStore *store, bool fingerprint)
     }
     store->end = HEADER_SIZE;
     store->incomplete_tail = payload % frame_size(store) != 0;
+    VdbLogHash hash = vdb_log_hash_start();
     if (fingerprint) {
-        store->fingerprint = vdb_digest(VDB_FNV_OFFSET, header, sizeof(header));
+        vdb_log_hash_update(&hash, header, sizeof(header));
     }
-    return load_rows(store, (size_t)count, fingerprint);
+    if (!load_rows(store, (size_t)count, fingerprint ? &hash : NULL)) {
+        return false;
+    }
+    if (fingerprint) {
+        store->fingerprint = vdb_log_hash_value(&hash);
+    }
+    return true;
 }
 
 static VdbStore *open_store(const char *path, bool writable, bool fingerprint)
@@ -322,7 +330,7 @@ uint64_t vdb_store_fingerprint(const VdbStore *store)
     return store->fingerprint;
 }
 
-static bool snapshot_is_current(const VdbStore *snapshot, VdbFile file)
+static bool snapshot_is_current(const VdbStore *snapshot, VdbFile file, uint64_t *legacy)
 {
     int64_t length;
     bool regular;
@@ -331,17 +339,37 @@ static bool snapshot_is_current(const VdbStore *snapshot, VdbFile file)
         return false;
     }
     unsigned char bytes[16384];
-    uint64_t hash = VDB_FNV_OFFSET;
+    VdbLogHash hash = vdb_log_hash_start();
+    uint64_t fnv = VDB_FNV_OFFSET;
     for (int64_t offset = 0; offset < snapshot->end;) {
         int64_t remaining = snapshot->end - offset;
         size_t count = remaining < (int64_t)sizeof(bytes) ? (size_t)remaining : sizeof(bytes);
         if (!vdb_file_read_at(file, bytes, count, offset)) {
             return false;
         }
-        hash = vdb_digest(hash, bytes, count);
+        vdb_log_hash_update(&hash, bytes, count);
+        if (legacy != NULL) {
+            fnv = vdb_digest(fnv, bytes, count);
+        }
         offset += (int64_t)count;
     }
-    return hash == snapshot->fingerprint;
+    if (legacy != NULL) {
+        *legacy = fnv;
+    }
+    return vdb_log_hash_value(&hash) == snapshot->fingerprint;
+}
+
+bool vdb_store_matches_legacy(const VdbStore *snapshot, const char *path, uint64_t fingerprint)
+{
+    VdbFile file = vdb_file_open(path, false);
+    if (file == VDB_FILE_INVALID) {
+        return false;
+    }
+    uint64_t legacy = 0;
+    bool matches = vdb_file_lock(file, false) && snapshot_is_current(snapshot, file, &legacy) &&
+                   legacy == fingerprint;
+    vdb_file_close(file);
+    return matches;
 }
 
 bool vdb_store_publish_cache(const VdbStore *snapshot, const char *path,
@@ -351,7 +379,7 @@ bool vdb_store_publish_cache(const VdbStore *snapshot, const char *path,
     if (file == VDB_FILE_INVALID) {
         return false;
     }
-    bool ok = vdb_file_lock(file, false) && snapshot_is_current(snapshot, file) &&
+    bool ok = vdb_file_lock(file, false) && snapshot_is_current(snapshot, file, NULL) &&
               vdb_file_replace(temporary, cache_path);
     vdb_file_close(file);
     return ok;

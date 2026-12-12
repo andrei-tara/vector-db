@@ -7,8 +7,8 @@
 #include <string.h>
 
 enum { CACHE_HEADER_SIZE = 36, CACHE_BUFFER_SIZE = 16384 };
-/* Bump the format byte if the graph construction or seeded levels change. */
-static const unsigned char CACHE_MAGIC[8] = {'V', 'D', 'B', 'G', 'R', 'A', 'F', 1};
+/* Bump the format byte when either graph construction or log fingerprinting changes. */
+static const unsigned char CACHE_MAGIC[8] = {'V', 'D', 'B', 'G', 'R', 'A', 'F', 2};
 
 typedef struct {
     VdbFile file;
@@ -93,8 +93,19 @@ static bool read_links(CacheReader *reader, VdbGraph *graph)
     return reader->position == reader->length && reader->offset == reader->end;
 }
 
-static VdbGraph *load_graph(VdbFile file, const VdbStore *snapshot,
-                            const unsigned char header[CACHE_HEADER_SIZE])
+static bool matches_legacy_header(const VdbStore *snapshot, const char *path,
+                                  const unsigned char *stored, const unsigned char *header)
+{
+    unsigned char legacy[CACHE_HEADER_SIZE];
+    memcpy(legacy, header, sizeof(legacy));
+    legacy[7] = 1;
+    memcpy(legacy + 16, stored + 16, 8);
+    return memcmp(stored, legacy, sizeof(legacy)) == 0 &&
+           vdb_store_matches_legacy(snapshot, path, vdb_unpack_le(stored + 16, 8));
+}
+
+static VdbGraph *load_graph(VdbFile file, const VdbStore *snapshot, const char *path,
+                            const unsigned char header[CACHE_HEADER_SIZE], bool *legacy)
 {
     const VdbData *data = vdb_store_data(snapshot);
     unsigned char stored_header[CACHE_HEADER_SIZE];
@@ -104,14 +115,17 @@ static VdbGraph *load_graph(VdbFile file, const VdbStore *snapshot,
     if (!vdb_file_info(file, &length, &regular) || !regular ||
         length < CACHE_HEADER_SIZE + (int64_t)sizeof(footer) + (int64_t)data->count ||
         !vdb_file_read_at(file, stored_header, sizeof(stored_header), 0) ||
-        memcmp(stored_header, header, sizeof(stored_header)) != 0 ||
         !vdb_file_read_at(file, footer, sizeof(footer), length - (int64_t)sizeof(footer))) {
+        return NULL;
+    }
+    *legacy = memcmp(stored_header, header, sizeof(stored_header)) != 0;
+    if (*legacy && !matches_legacy_header(snapshot, path, stored_header, header)) {
         return NULL;
     }
 
     CacheReader reader = {
         .file = file, .offset = CACHE_HEADER_SIZE, .end = length - (int64_t)sizeof(footer),
-        .digest = vdb_digest(VDB_FNV_OFFSET, header, CACHE_HEADER_SIZE),
+        .digest = vdb_digest(VDB_FNV_OFFSET, stored_header, sizeof(stored_header)),
     };
     VdbGraph *graph = vdb_graph_allocate(data);
     if (graph != NULL &&
@@ -220,12 +234,18 @@ VdbGraph *vdb_graph_cached(const VdbStore *snapshot, const char *path, bool expl
     cache_header(header, snapshot);
     VdbFile file = vdb_file_open(cache_path, false);
     VdbGraph *graph = NULL;
+    bool legacy = false;
     if (file != VDB_FILE_INVALID) {
-        graph = load_graph(file, snapshot, header);
+        graph = load_graph(file, snapshot, path, header, &legacy);
         vdb_file_close(file);
     }
     if (graph != NULL) {
-        if (explain) {
+        if (legacy) {
+            bool saved = save_graph(path, cache_path, snapshot, graph, header);
+            if (explain) {
+                fprintf(stderr, "graph_cache=legacy_hit saved=%s\n", saved ? "yes" : "no");
+            }
+        } else if (explain) {
             fputs("graph_cache=hit\n", stderr);
         }
     } else {

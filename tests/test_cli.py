@@ -186,6 +186,46 @@ class VectorDatabaseCLI(unittest.TestCase):
         self.assertEqual(rebuilt.stdout.splitlines()[0], "20\t0")
         self.assertNotEqual(rebuilt.stdout, original.stdout)
 
+    def test_graph_cache_fingerprints_the_complete_log_and_migrates_v1(self) -> None:
+        dimensions = 4095
+        records = 5
+
+        def checked(payload: bytes) -> bytes:
+            return payload + struct.pack("<I", zlib.crc32(payload))
+
+        log = checked(struct.pack("<8sI", b"VDBLOG\x01\x00", dimensions))
+        for record in range(1, records + 1):
+            log += checked(struct.pack("<QIf", record, 0, float(record)) + bytes(4 * (dimensions - 1)))
+        self.database.write_bytes(log + b"\x01\x02\x03")
+        policy = self._write_policy((records,) * 8, count=records, dimensions=dimensions, k=2)
+        args = ("search", str(self.database), "2", "1" + ",0" * (dimensions - 1),
+                "--policy", str(policy), "--explain")
+        cold = self._run(*args)
+        self.assertIn("graph_cache=miss saved=yes", cold.stderr)
+        cache = self.database.with_suffix(".vdb.hnsw")
+        sidecar = cache.read_bytes()
+        self.assertEqual(sidecar[:8], b"VDBGRAF\x02")
+        # Reference digest from xxhash.xxh64(log) over the complete CRC-32 frames.
+        self.assertEqual(struct.unpack_from("<Q", sidecar, 16)[0], 0xCF30786713738103)
+        warm = self._run(*args)
+        self.assertIn("graph_cache=hit", warm.stderr)
+        self.assertEqual(warm.stdout, cold.stdout)
+
+        def fnv1a(data: bytes | bytearray) -> int:
+            digest = 14695981039346656037
+            for byte in data:
+                digest = ((digest ^ byte) * 1099511628211) & ((1 << 64) - 1)
+            return digest
+
+        legacy = bytearray(sidecar[:-8])
+        legacy[7] = 1
+        struct.pack_into("<Q", legacy, 16, fnv1a(log))
+        cache.write_bytes(legacy + struct.pack("<Q", fnv1a(legacy)))
+        migrated = self._run(*args)
+        self.assertIn("graph_cache=legacy_hit saved=yes", migrated.stderr)
+        self.assertEqual(migrated.stdout, cold.stdout)
+        self.assertEqual(cache.read_bytes(), sidecar)
+
     def test_graph_cache_recovers_from_a_bad_digest_or_truncated_file(self) -> None:
         self.database = self.database.with_name("vectors-é-検索.vdb")
         self._run("init", str(self.database), "2")

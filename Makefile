@@ -5,13 +5,13 @@ CHECKS = -std=c17 -Wall -Wextra -Wpedantic -Werror
 LDLIBS += -lm
 BUILD ?= build
 
-SOURCES = src/main.c src/store.c src/store_file_posix.c src/platform.c src/search.c src/hnsw.c src/graph_cache.c src/planner.c src/bench.c src/bench_real.c
+SOURCES = src/main.c src/store.c src/store_file_posix.c src/log_hash.c src/platform.c src/search.c src/hnsw.c src/graph_cache.c src/planner.c src/bench.c src/bench_real.c
 BIN     = $(BUILD)/vector-db
 
 .PHONY: all test benchmark-lib
 all: $(BIN)
 
-$(BIN): $(SOURCES) src/vdb.h src/store_file.h src/platform.h src/encoding.h src/hnsw_internal.h Makefile
+$(BIN): $(SOURCES) src/vdb.h src/store_file.h src/log_hash.h src/platform.h src/encoding.h src/hnsw_internal.h Makefile
 	mkdir -p $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CHECKS) $(LDFLAGS) $(SOURCES) $(LDLIBS) -o $@
 

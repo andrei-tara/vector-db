@@ -115,4 +115,5 @@ session refresh rebuilds the cache for the updated snapshot. You can delete
 the sidecar to force a rebuild. Exact search needs only the database file.
 
 With a calibrated `--policy` that selects HNSW, `--explain` prints the cache
-hit or miss on stderr. See [measured startup times](performance.md#hnsw-cache-startup-benchmark).
+result on stderr, including when it reuses and upgrades a version 1 sidecar.
+See [measured startup times](performance.md#hnsw-cache-startup-benchmark).

@@ -69,6 +69,7 @@ VdbStore *vdb_store_open(const char *path, bool writable);
 VdbStore *vdb_store_snapshot(const char *path, bool fingerprint);
 const VdbData *vdb_store_data(const VdbStore *store);
 uint64_t vdb_store_fingerprint(const VdbStore *store);
+bool vdb_store_matches_legacy(const VdbStore *snapshot, const char *path, uint64_t fingerprint);
 /* Publish a cache only while a fingerprinted snapshot still matches the log. */
 bool vdb_store_publish_cache(const VdbStore *snapshot, const char *path,
                              const char *temporary, const char *cache_path);
