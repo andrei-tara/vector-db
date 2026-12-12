@@ -379,6 +379,49 @@ Filtered ground truth is independently computed with float64 scores for
 the eligible rows. The planner comparison includes the engine's exact
 fallback when graph search produces fewer than ten eligible hits.
 
+#### Independently built graphs
+
+The Apple M4 run used Apple Clang 21 at `-O3` and Faiss 1.13.2.
+Both indexes used `M=12` and `efConstruction=96`. Vector DB built
+serially and Faiss built with six threads. Each search used one thread.
+Both exact scans matched the reference top ten for all 128 held-out
+queries. Vector DB exact was 206.64 ms p50 and 361.47 ms p95. Faiss FlatL2
+was 145.09 ms p50 and 205.84 ms p95.
+
+| Held-out HNSW recall@10 | Vector DB p95 | Faiss p95 |
+| ---: | ---: | ---: |
+| 95%, interpolated | 4.26 ms | 0.90 ms |
+| 99%, interpolated | 7.73 ms | 2.73 ms |
+| 99.69%, measured | 15.57 ms | 10.46 ms |
+
+The 99.69% point used `ef=2048` in both engines. On the held-out set,
+`ef=1024` gave Vector DB 99.22% recall at 8.37 ms p95, and
+`ef=768` gave Faiss 99.06% recall at 2.77 ms. The 64-query calibration
+selected `ef=1536` and `ef=4096` respectively for the 99% target.
+The saved results include both frozen settings and the full
+held-out recall and latency curves.
+
+#### Planner on the Vector DB graph
+
+| Eligible rows | 95% target route | Held-out recall / p95 | 99% target route | Held-out recall / p95 |
+| ---: | --- | ---: | --- | ---: |
+| 100,000 (1%) | Exact fallback | 100% / 23.12 ms | Exact fallback | 100% / 23.12 ms |
+| 500,000 (5%) | HNSW, `ef=1024` | 97.89% / 8.79 ms | HNSW, `ef=4096` | 99.45% / 21.25 ms |
+| 1,000,000 (10%) | HNSW, `ef=1024` | 98.59% / 10.28 ms | Exact fallback | 100% / 116.38 ms |
+| 2,000,000 (20%) | HNSW, `ef=1024` | 98.67% / 13.45 ms | HNSW, `ef=4096` | 99.69% / 32.42 ms |
+| 3,500,000 (35%) | HNSW, `ef=384` | 96.95% / 6.41 ms | HNSW, `ef=4096` | 99.69% / 36.22 ms |
+| 5,000,000 (50%) | HNSW, `ef=256` | 95.47% / 4.63 ms | HNSW, `ef=2048` | 99.69% / 19.00 ms |
+| 7,500,000 (75%) | HNSW, `ef=384` | 98.05% / 6.46 ms | HNSW, `ef=1536` | 99.84% / 20.03 ms |
+| 10,000,000 (100%) | HNSW, `ef=320` | 96.88% / 7.04 ms | HNSW, `ef=1536` | 99.61% / 9.94 ms |
+
+Both targets first used HNSW alone at 5% eligible. At 1%, the selected
+`ef=64` returned too few eligible candidates on every query and the
+engine completed each search with exact fallback. Direct exact search
+at 1% took 14.35 ms p95. At the 99% target, the selected `ef=32` at 10%
+also fell back on every query. Both targets used HNSW throughout the
+tested 20% to 100% buckets. These choices depend on the corpus and the
+synthetic tag distribution.
+
 Download only the first 3,840,000,008 bytes of the base file. It retains
 the original one-billion-row header and the first ten million rows.
 
@@ -457,6 +500,7 @@ uv run --script tools/measure_deep10m.py build/deep10m planner --shared-faiss-gr
 ```
 
 [Big ANN dataset definition](https://github.com/harsha-simhadri/big-ann-benchmarks/blob/main/benchmark/datasets.py#L313-L338) ·
+[Independent graph results](../results/deep10m-independent-graphs.json) ·
 [Shared-graph results](../results/deep10m-shared-graph.json) ·
 [Benchmark source](../tools/measure_deep10m.py)
 
