@@ -1,13 +1,13 @@
 # Performance roadmap
 
 [Read sessions](usage.md#repeated-queries-in-a-read-session) keep a validated
-snapshot and its graph open across queries. The one-shot CLI still loads and
-validates every record per invocation and builds the graph again when HNSW is
-selected. Session startup and warm query latency are measured separately below.
+snapshot and its graph open across queries. A fresh HNSW process can reuse
+the persisted graph after validating the database log. The measurements below
+separate process startup from query latency.
 
 ## CLI baseline
 
-A release build on an Apple M4 with macOS arm64 and Apple Clang 21 measured
+Before graph persistence, a release build on an Apple M4 with macOS arm64 and Apple Clang 21 measured
 the following wall-clock times on 25,000 GloVe vectors. This is the process
 boundary that a CLI user or the current Python adapter pays.
 
@@ -33,16 +33,18 @@ when applicable, and output serialization. Batch totals cover 128 queries.
 The totals represent time to finish the batch.
 
 ```sh
-python3 tools/measure_cli.py build/datasets/glove25-25000-fresh-holdout.vdbemb
+python3 tools/measure_cli.py build/datasets/glove25-25000-fresh-holdout.vdbemb \
+  --binary build/graph-cache-before/build/vector-db
 ```
 
+Build the earlier executable using the [startup benchmark commands](#hnsw-cache-startup-benchmark).
 Prepare the input using the [GloVe reproduction steps](../results/engine-comparison.md#reproduce).
 See [all CLI timing samples](../results/glove25-cli-baseline.json) and the
 [measurement source](../tools/measure_cli.py).
 
 ## Persistent read-session benchmark
 
-A release build on an Apple M4 with macOS arm64 and Apple Clang 21 compared
+Before graph persistence, a release build on an Apple M4 with macOS arm64 and Apple Clang 21 compared
 three Python paths on the same 25,000 GloVe vectors. Each pass used 24
 held-out queries, with three timed passes and identical query order within
 each pass. HNSW used `ef=64` and reached 98.33% recall@10 against exact
@@ -62,26 +64,61 @@ distances across all three paths for every query.
 The fresh measurements call `VectorDB.search` once per query. Session
 per-query latencies begin after the worker reports ready and include the
 Python call, pipe exchange, and response parsing. The total includes opening
-the session. A first HNSW response still took about 1.57 s. `search_many` also
+the session. A first HNSW response in that build took about 1.57 s. `search_many` also
 amortizes startup when all queries are available at once. The session supports
 the same reuse for queries that arrive over time.
 
 After [preparing the GloVe holdout](../results/engine-comparison.md#reproduce),
-build the release executable and run from the repository root.
+build the earlier executable as shown in the [startup benchmark](#hnsw-cache-startup-benchmark) and run from the repository root.
 
 ```sh
-python3 -m tools.measure_read_session build/datasets/glove25-25000-fresh-holdout.vdbemb
+python3 -m tools.measure_read_session build/datasets/glove25-25000-fresh-holdout.vdbemb \
+  --binary build/graph-cache-before/build/vector-db
 ```
 
 [Raw latency samples and environment](../results/glove25-read-session.json) ·
 [Benchmark source](../tools/measure_read_session.py)
 
+## HNSW cache startup benchmark
+
+This comparison used the same 25,000 GloVe vectors, `ef=64`, and two Apple
+Clang 21 release builds on an Apple M4. Every sample started a new Python
+read session with warm filesystem caches. It timed from opening the session
+to the ready response and then to the first query result. Seven timed passes
+followed an untimed warmup. The older executable was built from `2825d40`.
+
+| Path | Median startup | Median first response |
+| --- | ---: | ---: |
+| Before graph persistence | 1,208.85 ms | 1,209.01 ms |
+| Cache miss, including rebuild and save | 1,223.59 ms | 1,223.76 ms |
+| Cache hit, including log and cache validation | 35.99 ms | 36.20 ms |
+
+A cache hit made median startup **33.6× faster**. The sidecar occupied
+1.96 MiB. Four held-out queries returned identical IDs and distances in
+all three paths on every pass. After appending a 25,001st vector, the first
+reopen took 1,218.71 ms and returned that vector as the nearest hit. A
+subsequent open reported a cache hit.
+
+After [preparing the GloVe holdout](../results/engine-comparison.md#reproduce),
+run from the repository root.
+
+```sh
+git worktree add --detach build/graph-cache-before 2825d40
+make -C build/graph-cache-before
+make
+python3 -m tools.measure_graph_cache build/datasets/glove25-25000-fresh-holdout.vdbemb \
+  --baseline-binary build/graph-cache-before/build/vector-db
+```
+
+[Raw timings](../results/glove25-graph-cache.json) ·
+[Benchmark source](../tools/measure_graph_cache.py)
+
 ## Optimization order
 
 | Priority | Proposed change | How to judge it |
 | --- | --- | --- |
-| 1 | Reuse the in-memory snapshot and graph across requests. For applications that frequently restart, evaluate a versioned on-disk graph cache tied to the store’s committed contents and index parameters. Rebuild a missing, stale, or corrupt cache. | Compare first response and warm latency separately. For a disk cache measure load, validation, and rebuild cost, and test invalidation and recovery. |
-| 2 | Add bulk ingestion through one store handle. Index existing IDs to avoid a linear duplicate check on every row. Define per-record or explicit group durability semantics before changing sync behavior. Profile checked file loading before choosing buffered reads and a compatible faster CRC32 implementation. | Compare rows/s and p95 at 1k, 25k, and 100k inserts. Record sync boundaries. Interrupt writers and verify the resulting file, duplicate handling, and old-format compatibility. |
+| 1 | Profile checked file loading after a cache hit. Test buffered log reads and a faster compatible CRC32 implementation. | Compare open and first-response latency at several corpus sizes and verify corruption and partial-tail behavior. |
+| 2 | Add bulk ingestion through one store handle. Index existing IDs to avoid a linear duplicate check on every row. Define per-record or explicit group durability semantics before changing sync behavior. | Compare rows/s and p95 at 1k, 25k, and 100k inserts. Record sync boundaries. Interrupt writers and verify the resulting file, duplicate handling, and old-format compatibility. |
 | 3 | Reuse HNSW visit markers and candidate heaps per read session or worker. Profile the distance loop at realistic dimensions, then try AVX2 on x86-64 and NEON on arm64 with a scalar fallback. Keep a float64 oracle for top-k correctness and near ties. | Compare warm p95/p99, allocations per query, peak RSS, and graph build time. Keep exact top-k, deterministic tie handling, and the same held-out ANN recall target. |
 | 4 | Build per-tag posting lists so a selective query can read the eligible rows directly. Compare a bounded HNSW expansion step with exact fallback, using eligible count, vector dimension, and measured candidate yield to choose. | Compare recall, latency, visited rows, and fallback rate per filter bucket on both independent tags and embedding-correlated tags. Calibrate on separate queries and report short results. |
 | 5 | After measuring memory bandwidth, test float16 or int8 candidate distances with float32 reranking, and cache-friendly batching or parallel query execution. | Compare recall–latency curves, queries/s, bytes per vector, build cost, and peak RSS. Report single-thread latency separately from batched and concurrent throughput. |
@@ -89,7 +126,7 @@ python3 -m tools.measure_read_session build/datasets/glove25-25000-fresh-holdout
 ### Read-session lifecycle
 
 The engine copies validated records into a snapshot while holding the read
-lock, then releases it before building the graph. The session can search this
+lock, then releases it before loading or building the graph. The session can search this
 snapshot while other processes append. `refresh()` replaces the snapshot and
 reports its record count once the replacement is ready.
 
