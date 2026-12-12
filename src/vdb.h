@@ -22,6 +22,7 @@ typedef struct {
 } VdbHit;
 
 typedef struct VdbGraph VdbGraph;
+typedef struct VdbSearchWorkspace VdbSearchWorkspace;
 typedef struct VdbStore VdbStore;
 
 typedef struct {
@@ -45,6 +46,13 @@ VdbGraph *vdb_graph_cached(const VdbStore *snapshot, const char *path, bool expl
 void vdb_graph_free(VdbGraph *graph);
 size_t vdb_graph_search(const VdbGraph *graph, const float *query, size_t k,
                         size_t ef, const uint32_t *tag, VdbHit *out);
+/* A workspace supports graphs with up to the given row capacity.
+ * Give concurrent searches separate workspaces. NULL selects one-shot search. */
+VdbSearchWorkspace *vdb_search_workspace_create(size_t capacity);
+void vdb_search_workspace_free(VdbSearchWorkspace *workspace);
+size_t vdb_graph_search_with_workspace(const VdbGraph *graph, VdbSearchWorkspace *workspace,
+                                       const float *query, size_t k, size_t ef,
+                                       const uint32_t *tag, VdbHit *out);
 
 extern const unsigned vdb_plan_percentages[VDB_PLAN_BUCKETS];
 size_t vdb_plan_min_eligible(size_t bucket, size_t count);
@@ -61,6 +69,10 @@ size_t vdb_plan_search(const VdbData *data, const VdbGraph *graph,
                        const float *query, size_t k, const uint32_t *tag,
                        const size_t *rows, size_t eligible, size_t ef,
                        VdbHit *out, bool *fallback);
+size_t vdb_plan_search_with_workspace(const VdbData *data, const VdbGraph *graph,
+                                     VdbSearchWorkspace *workspace, const float *query, size_t k,
+                                     const uint32_t *tag, const size_t *rows, size_t eligible,
+                                     size_t ef, VdbHit *out, bool *fallback);
 
 /* Error details are written to stderr. A store owns its file lock and data. */
 bool vdb_store_init(const char *path, size_t dimensions);

@@ -17,12 +17,13 @@ typedef struct {
     bool       farthest_first;
 } Heap;
 
-typedef struct {
-    size_t *visited;
-    size_t  generation;
-    Heap    frontier;
-    Heap    nearest;
-} Search;
+struct VdbSearchWorkspace {
+    uint32_t *visited;
+    size_t capacity;
+    uint32_t generation;
+    Heap frontier;
+    Heap nearest;
+};
 
 static bool closer(Candidate a, Candidate b)
 {
@@ -102,22 +103,41 @@ static Candidate heap_pop(Heap *heap)
     return first;
 }
 
-static bool search_init(Search *search, size_t count)
+static bool search_init(VdbSearchWorkspace *search, size_t count)
 {
-    *search = (Search){0};
+    *search = (VdbSearchWorkspace){.capacity = count, .nearest = {.farthest_first = true}};
     if (count > SIZE_MAX / sizeof(*search->visited)) {
         return false;
     }
-    search->visited                = calloc(count, sizeof(*search->visited));
-    search->nearest.farthest_first = true;
-    return search->visited != NULL;
+    if (count != 0) {
+        search->visited = calloc(count, sizeof(*search->visited));
+    }
+    return count == 0 || search->visited != NULL;
 }
 
-static void search_free(Search *search)
+static void search_free(VdbSearchWorkspace *search)
 {
     free(search->visited);
     free(search->frontier.items);
     free(search->nearest.items);
+}
+
+VdbSearchWorkspace *vdb_search_workspace_create(size_t capacity)
+{
+    VdbSearchWorkspace *workspace = malloc(sizeof(*workspace));
+    if (workspace == NULL || !search_init(workspace, capacity)) {
+        free(workspace);
+        return NULL;
+    }
+    return workspace;
+}
+
+void vdb_search_workspace_free(VdbSearchWorkspace *workspace)
+{
+    if (workspace != NULL) {
+        search_free(workspace);
+        free(workspace);
+    }
 }
 
 static const float *vector_at(const VdbGraph *graph, size_t row)
@@ -160,7 +180,7 @@ static size_t greedy_descent(
 
 static bool search_layer(
     const VdbGraph *graph,
-    Search *search,
+    VdbSearchWorkspace *search,
     const float *query,
     size_t entry,
     unsigned level,
@@ -170,7 +190,7 @@ static bool search_layer(
     search->frontier.count = 0;
     search->nearest.count  = 0;
     if (++search->generation == 0) {
-        memset(search->visited, 0, graph->data->count * sizeof(*search->visited));
+        memset(search->visited, 0, search->capacity * sizeof(*search->visited));
         search->generation = 1;
     }
 
@@ -270,7 +290,7 @@ static void connect_back(VdbGraph *graph, size_t owner, size_t row, unsigned lev
     *degree = (uint8_t)select_neighbors(graph, ranked, limit + 1, limit, links);
 }
 
-static bool insert_node(VdbGraph *graph, Search *search, size_t row)
+static bool insert_node(VdbGraph *graph, VdbSearchWorkspace *search, size_t row)
 {
     const float *query = vector_at(graph, row);
     unsigned level = graph->top;
@@ -376,7 +396,7 @@ VdbGraph *vdb_graph_build(const VdbData *data)
     if (graph == NULL || data->count == 0) {
         return graph;
     }
-    Search search;
+    VdbSearchWorkspace search;
     if (!search_init(&search, data->count)) {
         vdb_graph_free(graph);
         return NULL;
@@ -404,8 +424,9 @@ void vdb_graph_free(VdbGraph *graph)
     free(graph);
 }
 
-size_t vdb_graph_search(
+size_t vdb_graph_search_with_workspace(
     const VdbGraph *graph,
+    VdbSearchWorkspace *workspace,
     const float *query,
     size_t k,
     size_t ef,
@@ -416,6 +437,12 @@ size_t vdb_graph_search(
     size_t count = graph->data->count;
     if (count == 0 || k == 0) {
         return 0;
+    }
+    if (workspace == NULL) {
+        return vdb_graph_search(graph, query, k, ef, tag, out);
+    }
+    if (count > workspace->capacity) {
+        return SIZE_MAX;
     }
     if (ef < k) {
         ef = k;
@@ -428,18 +455,13 @@ size_t vdb_graph_search(
     for (unsigned level = graph->top; level > 0; --level) {
         entry = greedy_descent(graph, query, entry, level);
     }
-    Search search;
-    if (!search_init(&search, count)) {
-        return SIZE_MAX;
-    }
-    if (!search_layer(graph, &search, query, entry, 0, ef)) {
-        search_free(&search);
+    if (!search_layer(graph, workspace, query, entry, 0, ef)) {
         return SIZE_MAX;
     }
 
     size_t found = 0;
-    for (size_t i = 0; i < search.nearest.count && found < k; ++i) {
-        Candidate hit = search.nearest.items[i];
+    for (size_t i = 0; i < workspace->nearest.count && found < k; ++i) {
+        Candidate hit = workspace->nearest.items[i];
         if (tag != NULL && graph->data->tags[hit.row] != *tag) {
             continue;
         }
@@ -448,6 +470,21 @@ size_t vdb_graph_search(
             .distance = hit.distance,
         };
     }
-    search_free(&search);
+    return found;
+}
+
+size_t vdb_graph_search(const VdbGraph *graph, const float *query, size_t k,
+                        size_t ef, const uint32_t *tag, VdbHit *out)
+{
+    size_t count = graph->data->count;
+    if (count == 0 || k == 0) {
+        return 0;
+    }
+    VdbSearchWorkspace workspace;
+    if (!search_init(&workspace, count)) {
+        return SIZE_MAX;
+    }
+    size_t found = vdb_graph_search_with_workspace(graph, &workspace, query, k, ef, tag, out);
+    search_free(&workspace);
     return found;
 }

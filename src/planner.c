@@ -45,12 +45,21 @@ size_t vdb_plan_search(const VdbData *data, const VdbGraph *graph,
                        const size_t *rows, size_t eligible, size_t ef,
                        VdbHit *out, bool *fallback)
 {
+    return vdb_plan_search_with_workspace(data, graph, NULL, query, k, tag, rows,
+                                          eligible, ef, out, fallback);
+}
+
+size_t vdb_plan_search_with_workspace(const VdbData *data, const VdbGraph *graph,
+                                     VdbSearchWorkspace *workspace, const float *query, size_t k,
+                                     const uint32_t *tag, const size_t *rows, size_t eligible,
+                                     size_t ef, VdbHit *out, bool *fallback)
+{
     if (fallback != NULL) {
         *fallback = false;
     }
     if (ef != 0) {
         size_t expected = k < eligible ? k : eligible;
-        size_t found = vdb_graph_search(graph, query, k, ef, tag, out);
+        size_t found = vdb_graph_search_with_workspace(graph, workspace, query, k, ef, tag, out);
         if (found == SIZE_MAX || found == expected) {
             return found;
         }

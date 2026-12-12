@@ -535,13 +535,18 @@ class VectorDatabaseCLI(unittest.TestCase):
 
     def test_batch_queries_match_individual_queries_and_have_blank_separators(self) -> None:
         self._seed_search_corpus()
+        policy = self.database.with_suffix(".policy")
+        policy.write_text("VDBPLAN1\n5 2 2 0.95\n0 0 0 2 2 2 2 2\n", encoding="ascii")
         graph_flags = ("--ef", "64")
         tag_flags   = ("--tag", "1")
+        policy_flags = ("--policy", str(policy))
         for flags in (
             (),
             graph_flags,
             tag_flags,
             graph_flags + tag_flags,
+            policy_flags,
+            policy_flags + tag_flags,
         ):
             with self.subTest(flags=flags):
                 expected = "\n\n".join(

@@ -30,6 +30,7 @@ typedef struct {
     SearchOptions options;
     VdbHit *hits;
     VdbGraph *graph;
+    VdbSearchWorkspace *workspace;
 } SearchState;
 
 static int usage(FILE *stream)
@@ -238,13 +239,15 @@ static size_t run_query(const SearchState *state, const char *text)
     size_t count;
     if (options->policy_path != NULL) {
         bool fallback;
-        count = vdb_plan_search(data, state->graph, query, options->k, tag, options->rows,
-                                options->eligible, options->ef, state->hits, &fallback);
+        count = vdb_plan_search_with_workspace(data, state->graph, state->workspace, query,
+                                               options->k, tag, options->rows, options->eligible,
+                                               options->ef, state->hits, &fallback);
         if (fallback && options->explain) {
             fputs("fallback=exact reason=insufficient_hnsw_hits\n", stderr);
         }
     } else if (state->graph != NULL) {
-        count = vdb_graph_search(state->graph, query, options->k, options->ef, tag, state->hits);
+        count = vdb_graph_search_with_workspace(state->graph, state->workspace, query,
+                                                options->k, options->ef, tag, state->hits);
     } else {
         count = vdb_exact(data, query, options->k, tag, state->hits);
     }
@@ -335,6 +338,7 @@ static bool run_batch(const SearchState *state)
 
 static void close_search(SearchState *state)
 {
+    vdb_search_workspace_free(state->workspace);
     vdb_graph_free(state->graph);
     free(state->hits);
     free(state->options.rows);
@@ -342,7 +346,7 @@ static void close_search(SearchState *state)
 }
 
 static bool open_search(SearchState *state, const char *path,
-                        const SearchOptions *requested)
+                        const SearchOptions *requested, bool reuse_workspace)
 {
     *state = (SearchState){.options = *requested};
     bool may_use_graph = requested->ef != 0 || requested->policy_path != NULL;
@@ -374,6 +378,14 @@ static bool open_search(SearchState *state, const char *path,
         close_search(state);
         return false;
     }
+    if (state->graph != NULL && reuse_workspace) {
+        state->workspace = vdb_search_workspace_create(data->count);
+        if (state->workspace == NULL) {
+            fputs("Unable to allocate query workspace.\n", stderr);
+            close_search(state);
+            return false;
+        }
+    }
     return true;
 }
 
@@ -384,11 +396,12 @@ static int search(int argc, char **argv)
         return 2;
     }
     SearchState state;
-    if (!open_search(&state, argv[2], &options)) {
+    bool batch = strcmp(argv[4], "-") == 0;
+    if (!open_search(&state, argv[2], &options, batch)) {
         return 1;
     }
     bool ok;
-    if (strcmp(argv[4], "-") == 0) {
+    if (batch) {
         ok = run_batch(&state);
     } else {
         size_t count = run_query(&state, argv[4]);
@@ -423,7 +436,7 @@ static int session(int argc, char **argv)
         return 2;
     }
     SearchState state;
-    if (!binary_input() || !open_search(&state, argv[2], &options)) {
+    if (!binary_input() || !open_search(&state, argv[2], &options, true)) {
         return 1;
     }
     print_ready(&state);
@@ -434,7 +447,7 @@ static int session(int argc, char **argv)
         if (strcmp(line, "refresh\n") == 0 || strcmp(line, "refresh\r\n") == 0 ||
             strcmp(line, "refresh") == 0) {
             SearchState replacement;
-            if (open_search(&replacement, argv[2], &options)) {
+            if (open_search(&replacement, argv[2], &options, true)) {
                 close_search(&state);
                 state = replacement;
                 print_ready(&state);
