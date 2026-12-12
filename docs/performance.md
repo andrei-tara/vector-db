@@ -254,6 +254,54 @@ python3 -m tools.measure_log_loading build/datasets/nytimes256-100000.vdbemb \
 [Raw profiles and benchmark samples](../results/nytimes256-record-crc.json) ·
 [Benchmark source](../tools/measure_log_loading.py)
 
+## Cache-hit startup scaling
+
+Three seeded samples from the NYTimes corpus held vector width at 256
+dimensions. Each size used 21 paired fresh-process reopens with warm
+filesystem caches, a prebuilt HNSW sidecar shared by both builds, and
+`k=10`, `ef=64`. Both builds used Apple Clang 21 at `-O3` on an Apple M4.
+The baseline was `6c8f6fa`, which already used Arm CRC-32.
+
+| Vectors | Log + graph (MB) | Ready, before p50 / p95 | Ready, after p50 / p95 | First response p50, before → after |
+| ---: | ---: | ---: | ---: | ---: |
+| 50,000 | 52.0 + 4.0 | 31.74 / 47.70 ms | 25.93 / 32.05 ms | 32.71 → 26.87 ms |
+| 100,000 | 104.0 + 7.9 | 61.35 / 66.27 ms | 49.23 / 51.64 ms | 62.41 → 50.29 ms |
+| 200,000 | 208.0 + 15.7 | 120.82 / 136.35 ms | 98.10 / 105.53 ms | 121.89 → 99.36 ms |
+
+The optimized build reduced median startup by 18–20% across the three sizes.
+Doubling from 100,000 to 200,000 rows nearly doubled median startup. The
+engine still reads and validates the entire log and graph on every reopen.
+At each size, both builds reused a byte-identical sidecar and returned the
+same IDs and distances for 32 held-out queries.
+
+Separate instrumentation measured nine reopens per build and size. At
+200,000 vectors, median log snapshot loading fell from 79.39 to 65.65 ms
+after vectorizing finite-value checks and copying each validated row in
+bulk on little-endian systems. Graph loading fell from 44.13 to 30.36 ms
+after parsing directly from buffered reads and checking duplicate links
+with a bitmap. Within graph loading, parsing and allocation fell from
+24.94 to 12.30 ms, while the graph digest took about 16 ms in both builds.
+These phase medians were measured separately from the end-to-end results.
+
+From the repository root, build both versions and run the same startup
+benchmark for each corpus size.
+
+```sh
+git worktree add --detach build/cache-scale-before 6c8f6fa
+make -C build/cache-scale-before
+make
+for rows in 50000 100000 200000; do
+  uv run --script tools/prepare_embeddings.py --dataset nytimes256 --download \
+    --corpus-count "$rows" --calibration-count 32 --evaluation-count 128 --seed 20261217 \
+    --expected-input-sha256 6ad5d2cde6d6a6f21528d541901304ebfd40885d6ce6afae37bccbe278254a93
+  python3 -m tools.measure_log_loading "build/datasets/nytimes256-$rows.vdbemb" \
+    --baseline-binary build/cache-scale-before/build/vector-db --passes 21
+done
+```
+
+[Raw profiles and benchmark samples](../results/nytimes256-cache-hit-scaling.json) ·
+[Benchmark source](../tools/measure_log_loading.py)
+
 ## Optimization order
 
 | Priority | Proposed change | How to judge it |

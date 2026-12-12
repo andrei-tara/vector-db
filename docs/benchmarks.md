@@ -11,6 +11,7 @@
 | [Log-loading benchmark](performance.md#log-loading-on-a-graph-cache-hit) | File reads, checksum validation, and startup with an existing graph cache |
 | [Higher-dimensional cache-hit benchmark](performance.md#cache-hit-startup-on-100000-nytimes-vectors) | Graph loading and log fingerprinting on 100,000 NYTimes vectors |
 | [Wide-record CRC-32 benchmark](performance.md#crc-32-and-record-decoding-on-wide-logs) | Separate checksum and decode timings plus cache-hit startup with Arm CRC-32 |
+| [Cache-hit startup scaling](performance.md#cache-hit-startup-scaling) | Startup and first-response latency from 50,000 to 200,000 NYTimes vectors |
 
 The recorded timings are specific to the host, corpus, query distribution, and
 timing boundaries of each experiment.
