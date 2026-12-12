@@ -29,6 +29,13 @@ CLI_TIMEOUT_SECONDS = 5
 
 # region CLI Contract Tests
 
+def _fnv1a(data: bytes | bytearray) -> int:
+    digest = 14695981039346656037
+    for byte in data:
+        digest = ((digest ^ byte) * 1099511628211) & ((1 << 64) - 1)
+    return digest
+
+
 class VectorDatabaseCLI(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -211,16 +218,10 @@ class VectorDatabaseCLI(unittest.TestCase):
         self.assertIn("graph_cache=hit", warm.stderr)
         self.assertEqual(warm.stdout, cold.stdout)
 
-        def fnv1a(data: bytes | bytearray) -> int:
-            digest = 14695981039346656037
-            for byte in data:
-                digest = ((digest ^ byte) * 1099511628211) & ((1 << 64) - 1)
-            return digest
-
         legacy = bytearray(sidecar[:-8])
         legacy[7] = 1
-        struct.pack_into("<Q", legacy, 16, fnv1a(log))
-        cache.write_bytes(legacy + struct.pack("<Q", fnv1a(legacy)))
+        struct.pack_into("<Q", legacy, 16, _fnv1a(log))
+        cache.write_bytes(legacy + struct.pack("<Q", _fnv1a(legacy)))
         migrated = self._run(*args)
         self.assertIn("graph_cache=legacy_hit saved=yes", migrated.stderr)
         self.assertEqual(migrated.stdout, cold.stdout)
@@ -240,6 +241,23 @@ class VectorDatabaseCLI(unittest.TestCase):
                 self.assertIn("graph_cache=miss saved=yes", rebuilt.stderr)
                 self.assertEqual(rebuilt.stdout, original.stdout)
                 self.assertEqual(cache.read_bytes(), valid)
+
+    def test_graph_cache_rejects_duplicate_neighbors_with_valid_digest(self) -> None:
+        self._seed_search_corpus()
+        original = self._cached_search("0,0", 5)
+        cache = self.database.with_suffix(".vdb.hnsw")
+        valid = cache.read_bytes()
+        body = bytearray(valid[:-8])
+        first_list = struct.calcsize("<8sIIQIII")
+        self.assertGreaterEqual(body[first_list], 2)
+        second_neighbor = first_list + 1 + 4
+        body[second_neighbor:second_neighbor + 4] = body[first_list + 1:second_neighbor]
+        cache.write_bytes(body + struct.pack("<Q", _fnv1a(body)))
+
+        rebuilt = self._cached_search("0,0", 5)
+        self.assertIn("graph_cache=miss saved=yes", rebuilt.stderr)
+        self.assertEqual(rebuilt.stdout, original.stdout)
+        self.assertEqual(cache.read_bytes(), valid)
 
     def test_graph_search_works_when_cache_cannot_be_published(self) -> None:
         self._seed_search_corpus()
@@ -768,6 +786,15 @@ class VectorDatabaseCLI(unittest.TestCase):
             succeeds = False,
         )
         self.assertEqual(self.database.read_bytes(), bytes(corrupted))
+
+    def test_log_rejects_nonfinite_components_with_valid_crc(self) -> None:
+        header = self.database.read_bytes()
+        for encoded in (0x7F800000, 0xFF800000, 0x7FC00001):
+            with self.subTest(encoded=encoded):
+                frame = struct.pack("<QIII", 1, 0, 0, encoded)
+                self.database.write_bytes(header + frame + struct.pack("<I", zlib.crc32(frame)))
+                result = self._run("info", str(self.database), succeeds=False)
+                self.assertIn("Non-finite component in vector record 1.", result.stderr)
 
 # endregion CLI Contract Tests
 

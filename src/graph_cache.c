@@ -7,6 +7,8 @@
 #include <string.h>
 
 enum { CACHE_HEADER_SIZE = 36, CACHE_BUFFER_SIZE = 16384 };
+_Static_assert(CACHE_BUFFER_SIZE >= 4 * BASE_DEGREE,
+               "The cache buffer must hold a full adjacency list.");
 /* Bump the format byte when either graph construction or log fingerprinting changes. */
 static const unsigned char CACHE_MAGIC[8] = {'V', 'D', 'B', 'G', 'R', 'A', 'F', 2};
 
@@ -32,33 +34,35 @@ static void cache_header(unsigned char header[CACHE_HEADER_SIZE], const VdbStore
     vdb_pack_le(header + 32, 4, MAX_LAYER);
 }
 
-static bool read_bytes(CacheReader *reader, unsigned char *out, size_t count)
+/* The returned view is valid until the next read. Retain only a split field
+ * when refilling so ordinary fields can be decoded directly in the buffer. */
+static const unsigned char *read_bytes(CacheReader *reader, size_t count)
 {
-    while (count != 0) {
-        if (reader->position == reader->length) {
-            int64_t remaining = reader->end - reader->offset;
-            if (remaining == 0) {
-                return false;
-            }
-            reader->length = remaining < CACHE_BUFFER_SIZE ? (size_t)remaining : CACHE_BUFFER_SIZE;
-            reader->position = 0;
-            if (!vdb_file_read_at(reader->file, reader->buffer, reader->length, reader->offset)) {
-                return false;
-            }
-            reader->offset += (int64_t)reader->length;
-            reader->digest = vdb_digest(reader->digest, reader->buffer, reader->length);
+    size_t available = reader->length - reader->position;
+    if (count > available) {
+        int64_t remaining = reader->end - reader->offset;
+        if (remaining < (int64_t)(count - available)) {
+            return NULL;
         }
-        size_t available = reader->length - reader->position;
-        size_t take = count < available ? count : available;
-        memcpy(out, reader->buffer + reader->position, take);
-        reader->position += take;
-        out += take;
-        count -= take;
+        size_t capacity = sizeof(reader->buffer) - available;
+        size_t refill = remaining < (int64_t)capacity ? (size_t)remaining : capacity;
+        if (available != 0) {
+            memmove(reader->buffer, reader->buffer + reader->position, available);
+        }
+        if (!vdb_file_read_at(reader->file, reader->buffer + available, refill, reader->offset)) {
+            return NULL;
+        }
+        reader->offset += (int64_t)refill;
+        reader->digest = vdb_digest(reader->digest, reader->buffer + available, refill);
+        reader->position = 0;
+        reader->length = available + refill;
     }
-    return true;
+    const unsigned char *bytes = reader->buffer + reader->position;
+    reader->position += count;
+    return bytes;
 }
 
-static bool read_links(CacheReader *reader, VdbGraph *graph)
+static bool read_links(CacheReader *reader, VdbGraph *graph, unsigned char *seen)
 {
     size_t count = graph->data->count;
     for (size_t row = 0; row < count; ++row) {
@@ -68,10 +72,13 @@ static bool read_links(CacheReader *reader, VdbGraph *graph)
             graph->entry = row;
         }
         for (unsigned level = 0; level <= top; ++level) {
-            unsigned char degree;
-            unsigned char encoded[4 * BASE_DEGREE];
-            if (!read_bytes(reader, &degree, 1) || degree > (level == 0 ? BASE_DEGREE : M) ||
-                !read_bytes(reader, encoded, (size_t)degree * 4)) {
+            const unsigned char *degree_bytes = read_bytes(reader, 1);
+            if (degree_bytes == NULL || *degree_bytes > (level == 0 ? BASE_DEGREE : M)) {
+                return false;
+            }
+            unsigned char degree = *degree_bytes;
+            const unsigned char *encoded = read_bytes(reader, (size_t)degree * 4);
+            if (encoded == NULL) {
                 return false;
             }
             size_t *links = neighbors_at(graph, row, level);
@@ -80,12 +87,16 @@ static bool read_links(CacheReader *reader, VdbGraph *graph)
                 if (neighbor >= count || neighbor == row || graph->nodes[neighbor].level < level) {
                     return false;
                 }
-                for (size_t previous = 0; previous < i; ++previous) {
-                    if (links[previous] == neighbor) {
-                        return false;
-                    }
+                unsigned char bit = (unsigned char)(1U << (neighbor % 8));
+                if ((seen[neighbor / 8] & bit) != 0) {
+                    return false;
                 }
+                seen[neighbor / 8] |= bit;
                 links[i] = (size_t)neighbor;
+            }
+            /* Only this list owns marks. Clear its touched bytes for reuse. */
+            for (size_t i = 0; i < degree; ++i) {
+                seen[links[i] / 8] = 0;
             }
             graph->nodes[row].degrees[level] = degree;
         }
@@ -128,8 +139,15 @@ static VdbGraph *load_graph(VdbFile file, const VdbStore *snapshot, const char *
         .digest = vdb_digest(VDB_FNV_OFFSET, stored_header, sizeof(stored_header)),
     };
     VdbGraph *graph = vdb_graph_allocate(data);
-    if (graph != NULL &&
-        (!read_links(&reader, graph) || reader.digest != vdb_unpack_le(footer, sizeof(footer)))) {
+    if (graph == NULL) {
+        return NULL;
+    }
+    size_t seen_bytes = data->count / 8 + (data->count % 8 != 0);
+    unsigned char *seen = calloc(seen_bytes, sizeof(*seen));
+    bool valid = seen != NULL && read_links(&reader, graph, seen) &&
+                 reader.digest == vdb_unpack_le(footer, sizeof(footer));
+    free(seen);
+    if (!valid) {
         vdb_graph_free(graph);
         return NULL;
     }

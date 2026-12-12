@@ -16,6 +16,12 @@
 #define VDB_NATIVE_CRC32 0
 #endif
 
+#if defined(_WIN32) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+#define VDB_NATIVE_FLOAT_ORDER 1
+#else
+#define VDB_NATIVE_FLOAT_ORDER 0
+#endif
+
 enum { HEADER_SIZE = 16, FRAME_OVERHEAD = 16, LOG_READ_BUFFER = 64 * 1024 };
 static const unsigned char MAGIC[8] = {'V', 'D', 'B', 'L', 'O', 'G', 1, 0};
 
@@ -210,14 +216,27 @@ static bool decode_frame(VdbStore *store, const unsigned char *frame, size_t siz
     store->data.ids[row] = vdb_unpack_le(frame, 8);
     store->data.tags[row] = (uint32_t)vdb_unpack_le(frame + 8, 4);
     float *vector = store->data.vectors + row * store->data.dimensions;
+    const unsigned char *encoded = frame + 12;
+    const uint32_t exponent = UINT32_C(0x7f800000);
+    uint32_t nonfinite = 0;
+    /* Accumulate the check so the compiler can decode several floats at once. */
     for (size_t axis = 0; axis < store->data.dimensions; ++axis) {
-        float value = unpack_float(frame + 12 + axis * 4);
-        if (!isfinite(value)) {
-            fprintf(stderr, "Non-finite component in vector record %zu.\n", row + 1);
-            return false;
-        }
-        vector[axis] = value;
+        uint32_t bits;
+#if VDB_NATIVE_FLOAT_ORDER
+        memcpy(&bits, encoded + axis * 4, sizeof(bits));
+#else
+        bits = (uint32_t)vdb_unpack_le(encoded + axis * 4, 4);
+        memcpy(vector + axis, &bits, sizeof(bits));
+#endif
+        nonfinite |= (bits & exponent) == exponent;
     }
+    if (nonfinite != 0) {
+        fprintf(stderr, "Non-finite component in vector record %zu.\n", row + 1);
+        return false;
+    }
+#if VDB_NATIVE_FLOAT_ORDER
+    memcpy(vector, encoded, store->data.dimensions * sizeof(*vector));
+#endif
     return true;
 }
 
