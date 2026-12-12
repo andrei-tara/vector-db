@@ -7,10 +7,12 @@
 From the repository root:
     uv run --script tools/prepare_embeddings.py --download
 
-The default source is Stanford's pretrained Twitter GloVe vectors, distributed
-by ANN-Benchmarks with separate train/test arrays. Corpus rows come from train;
-calibration and evaluation rows come from disjoint samples of test. Selected
-zero/nonfinite vectors and exact cross-split duplicates are rejected.
+The default source is Stanford's pretrained Twitter GloVe vectors. Use
+--dataset nytimes256 for the 256-dimensional NYTimes corpus. Both sources
+are distributed by ANN-Benchmarks with separate train/test arrays. Corpus
+rows come from train, and query splits come from disjoint samples of test.
+NYTimes sampling skips zero rows and overlapping query vectors. Selected
+nonfinite vectors are rejected.
 
 Use --prior-manifest PATH to retain its corpus and calibration rows in order
 and sample fresh evaluation rows. The source checksum and split provenance
@@ -48,7 +50,10 @@ except ImportError as error:
     ) from error
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
-SOURCE_URL  = "https://ann-benchmarks.com/glove-25-angular.hdf5"
+DATASETS = {
+    "glove25": ("glove-25-angular.hdf5", "https://github.com/stanfordnlp/GloVe"),
+    "nytimes256": ("nytimes-256-angular.hdf5", "https://archive.ics.uci.edu/dataset/164/bag+of+words"),
+}
 MAGIC       = b"VDBEMB1\x00"
 HEADER      = struct.Struct("<8sIIII")
 CHUNK_ROWS  = 32_768
@@ -70,7 +75,7 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def download_source(path: Path) -> None:
+def download_source(path: Path, source_url: str) -> None:
     """Fetch the public source without exposing a partial download as input."""
     path.parent.mkdir(
         parents  = True,
@@ -78,7 +83,7 @@ def download_source(path: Path) -> None:
     )
     temporary = path.with_name(path.name + ".part")
     request = Request(
-        SOURCE_URL,
+        source_url,
         headers = {"User-Agent": "Mozilla/5.0 vector-db-embedding-preparation"},
     )
     try:
@@ -97,20 +102,29 @@ def download_source(path: Path) -> None:
 
 
 def sample_indices(
-    total     : int,
+    pool      : int | RowIndices,
     count     : int,
     generator : np.random.Generator,
 ) -> RowIndices:
+    total = pool if isinstance(pool, int) else len(pool)
     if count > total:
         raise ValueError(f"Requested {count} rows from a split containing {total}")
     return np.asarray(
         generator.choice(
-            total,
+            pool,
             size    = count,
             replace = False,
         ),
         dtype = np.int64,
     )
+
+
+def nonzero_indices(source: h5py.Dataset) -> RowIndices:
+    chunks = []
+    for start in range(0, len(source), CHUNK_ROWS):
+        values = source[start:start + CHUNK_ROWS]
+        chunks.append(start + np.flatnonzero(np.any(values != 0, axis=1)))
+    return np.concatenate(chunks).astype(np.int64, copy=False)
 
 
 def prior_indices(
@@ -137,8 +151,7 @@ def reuse_prior_split(
     input_sha256     : str,
     source_shapes    : dict,
     metric           : str,
-    evaluation_rng   : np.random.Generator,
-    evaluation_count : int,
+    query_pool       : int | RowIndices,
 ) -> tuple[RowIndices, RowIndices, RowIndices, list[int]]:
     """Retain the fitted data and draw a holdout from unused test identities."""
     expected = {
@@ -178,12 +191,11 @@ def reuse_prior_split(
         prior_evaluation_indices.tolist(),
     ))
     eligible = np.setdiff1d(
-        np.arange(source_shapes["test"][0], dtype=np.int64),
+        np.arange(query_pool, dtype=np.int64) if isinstance(query_pool, int) else query_pool,
         np.asarray(excluded, dtype=np.int64),
         assume_unique=True,
     )
-    positions = sample_indices(len(eligible), evaluation_count, evaluation_rng)
-    return corpus_indices, calibration_indices, eligible[positions], excluded
+    return corpus_indices, calibration_indices, eligible, excluded
 
 
 def read_rows(
@@ -239,6 +251,30 @@ def require_disjoint_vectors(
         raise ValueError("Selected corpus and query vectors overlap; choose another seed")
 
 
+def sample_query_rows(
+    source: h5py.Dataset, pool: int | RowIndices, count: int, rng: np.random.Generator,
+    normalize: bool, seen: set[bytes] | None,
+) -> tuple[RowIndices, FloatRows]:
+    if seen is None:
+        indices = sample_indices(pool, count, rng)
+        return indices, read_rows(source, indices, normalize)
+
+    # NYTimes contains equal float32 vectors across and within source splits.
+    # Walk a deterministic shuffled pool until both query splits can be unique.
+    total = pool if isinstance(pool, int) else len(pool)
+    indices = sample_indices(pool, total, rng)
+    candidates = read_rows(source, indices, normalize)
+    selected = []
+    for position, vector in enumerate(candidates):
+        key = vector.tobytes()
+        if key not in seen:
+            selected.append(position)
+            seen.add(key)
+            if len(selected) == count:
+                return indices[selected], candidates[selected]
+    raise ValueError("Too few distinct eligible query vectors")
+
+
 def write_binary(
     path        : Path,
     corpus      : FloatRows,
@@ -276,16 +312,9 @@ def write_binary(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--input",
-        type    = Path,
-        default = PROJECT_DIR / "build" / "datasets" / "glove-25-angular.hdf5",
-    )
-    parser.add_argument(
-        "--output",
-        type    = Path,
-        default = PROJECT_DIR / "build" / "datasets" / "glove25-25000.vdbemb",
-    )
+    parser.add_argument("--dataset", choices=DATASETS, default="glove25")
+    parser.add_argument("--input", type=Path)
+    parser.add_argument("--output", type=Path)
     parser.add_argument(
         "--download",
         action = "store_true",
@@ -317,6 +346,10 @@ def main() -> int:
         help = "Preserve corpus/calibration rows and exclude all prior query IDs from evaluation",
     )
     args = parser.parse_args()
+    source_name, upstream = DATASETS[args.dataset]
+    source_url = f"https://ann-benchmarks.com/{source_name}"
+    directory = PROJECT_DIR / "build" / "datasets"
+    args.input = args.input or directory / source_name
     prior_manifest = None
     if args.prior_manifest:
         prior_manifest = json.loads(args.prior_manifest.read_text(encoding="utf-8"))
@@ -331,6 +364,8 @@ def main() -> int:
     for count in (args.corpus_count, args.calibration_count, args.evaluation_count):
         if type(count) is not int or not 0 < count <= UINT32_MAX:
             parser.error("Row counts must be positive uint32 values")
+    default_rows = 25_000 if args.dataset == "glove25" else args.corpus_count
+    args.output = args.output or directory / f"{args.dataset}-{default_rows}.vdbemb"
     if args.seed < 0:
         parser.error("Seed must be nonnegative")
     if args.input.resolve() == args.output.resolve():
@@ -343,7 +378,7 @@ def main() -> int:
     if not args.input.exists():
         if not args.download:
             parser.error("Input does not exist; use --download to fetch the public source")
-        download_source(args.input)
+        download_source(args.input, source_url)
 
     input_sha256 = sha256_file(args.input)
     if args.expected_input_sha256 and input_sha256 != args.expected_input_sha256.lower():
@@ -368,43 +403,46 @@ def main() -> int:
             "train" : list(train.shape),
             "test"  : list(test.shape),
         }
+        corpus_pool = nonzero_indices(train) if args.dataset == "nytimes256" else len(train)
+        query_pool = nonzero_indices(test) if args.dataset == "nytimes256" else len(test)
+        nonzero_query_count = query_pool if isinstance(query_pool, int) else len(query_pool)
         excluded_indices = None
         if prior_manifest is None:
             corpus_indices = sample_indices(
-                len(train),
+                corpus_pool,
                 args.corpus_count,
                 corpus_rng,
             )
-            query_indices = sample_indices(
-                len(test),
-                args.calibration_count + args.evaluation_count,
-                query_rng,
-            )
-            calibration_indices = query_indices[:args.calibration_count]
-            evaluation_indices  = query_indices[args.calibration_count:]
         else:
-            corpus_indices, calibration_indices, evaluation_indices, excluded_indices = reuse_prior_split(
+            corpus_indices, calibration_indices, query_pool, excluded_indices = reuse_prior_split(
                 prior_manifest,
                 input_sha256,
                 source_shapes,
                 metric,
-                query_rng,
-                args.evaluation_count,
+                query_pool,
             )
-            query_indices = np.concatenate((calibration_indices, evaluation_indices))
         corpus = read_rows(
             train,
             corpus_indices,
             normalize = metric == "angular",
         )
-        queries = read_rows(
-            test,
-            query_indices,
-            normalize = metric == "angular",
-        )
-
-    calibration = queries[:args.calibration_count]
-    evaluation  = queries[args.calibration_count:]
+        seen = {row.tobytes() for row in corpus} if args.dataset == "nytimes256" else None
+        if prior_manifest is None:
+            query_indices, queries = sample_query_rows(
+                test, query_pool, args.calibration_count + args.evaluation_count,
+                query_rng, metric == "angular", seen,
+            )
+            calibration_indices = query_indices[:args.calibration_count]
+            evaluation_indices = query_indices[args.calibration_count:]
+            calibration = queries[:args.calibration_count]
+            evaluation = queries[args.calibration_count:]
+        else:
+            calibration = read_rows(test, calibration_indices, normalize=metric == "angular")
+            if seen is not None:
+                seen.update(row.tobytes() for row in calibration)
+            evaluation_indices, evaluation = sample_query_rows(
+                test, query_pool, args.evaluation_count, query_rng, metric == "angular", seen,
+            )
     require_disjoint_vectors(
         corpus,
         calibration,
@@ -424,9 +462,15 @@ def main() -> int:
         "evaluation_source_indices"  : evaluation_indices.tolist(),
         "source_ground_truth_used"   : False,
     }
+    if args.dataset == "nytimes256":
+        sampling_provenance["excluded_zero_rows"] = {
+            "train": source_shapes["train"][0] - len(corpus_pool),
+            "test": source_shapes["test"][0] - nonzero_query_count,
+        }
+        sampling_provenance["query_sampling"] = "Seeded order skipping duplicate normalized vectors"
     manifest = {
-        "source_url"             : SOURCE_URL,
-        "upstream_vectors"       : "https://github.com/stanfordnlp/GloVe",
+        "source_url"             : source_url,
+        "upstream_vectors"       : upstream,
         "input_sha256"           : input_sha256,
         "output_sha256"          : output_sha256,
         "script_sha256"          : sha256_file(Path(__file__)),

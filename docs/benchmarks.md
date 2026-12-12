@@ -9,6 +9,7 @@
 | [Persistent read-session benchmark](performance.md#persistent-read-session-benchmark) | Repeated Python queries with a resident snapshot, a fresh process, or a single batch |
 | [HNSW cache startup benchmark](performance.md#hnsw-cache-startup-benchmark) | Fresh process startup before persistence, on a cache miss, and on a cache hit |
 | [Log-loading benchmark](performance.md#log-loading-on-a-graph-cache-hit) | File reads, checksum validation, and startup with an existing graph cache |
+| [Higher-dimensional cache-hit benchmark](performance.md#cache-hit-startup-on-100000-nytimes-vectors) | Graph loading and log fingerprinting on 100,000 NYTimes vectors |
 
 The recorded timings are specific to the host, corpus, query distribution, and
 timing boundaries of each experiment.

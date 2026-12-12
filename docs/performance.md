@@ -151,20 +151,71 @@ run the benchmark from the repository root.
 
 ```sh
 git worktree add --detach build/log-loading-before 6a27d08
+git worktree add --detach build/log-loading-after 3614d53
 make -C build/log-loading-before
-make
+make -C build/log-loading-after
 python3 -m tools.measure_log_loading build/datasets/glove25-25000-fresh-holdout.vdbemb \
-  --baseline-binary build/log-loading-before/build/vector-db
+  --baseline-binary build/log-loading-before/build/vector-db \
+  --binary build/log-loading-after/build/vector-db
 ```
 
 [Raw benchmark and profiling samples](../results/glove25-log-loading.json) ·
+[Benchmark source](../tools/measure_log_loading.py)
+
+## Cache-hit startup on 100000 NYTimes vectors
+
+This run used 100,000 normalized 256-dimensional NYTimes vectors, four times
+as many vectors and over ten times as many dimensions as the GloVe-25 run.
+The seeded sample skips zero rows and selects disjoint query vectors.
+[ANN-Benchmarks dataset table](https://github.com/erikbern/ann-benchmarks#data-sets)
+
+Phase timers in a separate build measured nine cache-hit reopens per version
+on an Apple M4. The baseline was commit `3614d53`.
+
+| Instrumented phase, median | Before | After |
+| --- | ---: | ---: |
+| Log fingerprint | 182.84 ms | 19.66 ms |
+| Graph loading and validation | 34.74 ms | 39.55 ms |
+| Log reads | 10.65 ms | 12.39 ms |
+| Record checksums and decoding | 87.02 ms | 95.74 ms |
+
+Fingerprinting took 5.26× as long as graph loading in the baseline. The
+engine now uses streaming XXH64 for the complete log prefix, with the same
+per-frame CRC-32 checks. Both builds produced identical graph edges and
+returned the same IDs and distances for the measured queries and an
+additional check of 32 held-out queries. [XXH64 specification](https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md#xxh64-algorithm-description)
+
+| Operation | Before, p50 / p95 | After, p50 / p95 | Median speedup |
+| --- | ---: | ---: | ---: |
+| Cache-hit startup | 350.14 / 400.12 ms | 171.56 / 185.58 ms | 2.04× |
+| First HNSW response | 352.30 / 403.36 ms | 173.51 / 187.86 ms | 2.03× |
+| `info` with log validation | 115.23 / 132.83 ms | 115.44 / 125.80 ms | 1.00× |
+
+The end-to-end results are from 21 paired runs using Apple Clang 21 at
+`-O3`, `ef=64`, fresh processes, warm filesystem caches, and prebuilt
+sidecars for each version. A separate upgrade check opened a valid version 1
+sidecar and migrated its existing graph in about 0.78 s. Upgrade time is
+outside the cache-hit measurements.
+
+```sh
+uv run --script tools/prepare_embeddings.py --dataset nytimes256 --download \
+  --corpus-count 100000 --calibration-count 32 --evaluation-count 128 --seed 20261217 \
+  --expected-input-sha256 6ad5d2cde6d6a6f21528d541901304ebfd40885d6ce6afae37bccbe278254a93
+git worktree add --detach build/large-cache-before 3614d53
+make -C build/large-cache-before
+make
+python3 -m tools.measure_log_loading build/datasets/nytimes256-100000.vdbemb \
+  --baseline-binary build/large-cache-before/build/vector-db --separate-caches
+```
+
+[Raw benchmark and profiling samples](../results/nytimes256-cache-hit.json) ·
 [Benchmark source](../tools/measure_log_loading.py)
 
 ## Optimization order
 
 | Priority | Proposed change | How to judge it |
 | --- | --- | --- |
-| 1 | Profile cache-hit startup at larger corpus sizes and dimensions, including graph decoding and log fingerprinting. | Report first response and memory use alongside phase timings. Keep cache validation and recovery coverage. |
+| 1 | Profile wide-record CRC-32 validation and decoding separately. | Compare first response and validation time on the 100k NYTimes workload and retain corruption and recovery coverage. |
 | 2 | Add bulk ingestion through one store handle. Index existing IDs to avoid a linear duplicate check on every row. Define per-record or explicit group durability semantics before changing sync behavior. | Compare rows/s and p95 at 1k, 25k, and 100k inserts. Record sync boundaries. Interrupt writers and verify the resulting file, duplicate handling, and old-format compatibility. |
 | 3 | Reuse HNSW visit markers and candidate heaps per read session or worker. Profile the distance loop at realistic dimensions, then try AVX2 on x86-64 and NEON on arm64 with a scalar fallback. Keep a float64 oracle for top-k correctness and near ties. | Compare warm p95/p99, allocations per query, peak RSS, and graph build time. Keep exact top-k, deterministic tie handling, and the same held-out ANN recall target. |
 | 4 | Build per-tag posting lists so a selective query can read the eligible rows directly. Compare a bounded HNSW expansion step with exact fallback, using eligible count, vector dimension, and measured candidate yield to choose. | Compare recall, latency, visited rows, and fallback rate per filter bucket on both independent tags and embedding-correlated tags. Calibrate on separate queries and report short results. |
