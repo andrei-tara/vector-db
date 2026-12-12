@@ -358,6 +358,42 @@ class VectorDatabaseCLI(unittest.TestCase):
         )
         self._assert_info(5)
 
+    def test_wide_exact_scan_preserves_tail_distances_ties_and_extreme_values(self) -> None:
+        self.database = self.database.with_name("wide.vdb")
+        dimensions = 129
+        self._run("init", str(self.database), str(dimensions))
+
+        def vector(*coordinates: tuple[int, float]) -> str:
+            values = [0.0] * dimensions
+            for axis, value in coordinates:
+                values[axis] = value
+            return ",".join(map(str, values))
+
+        for record_id, coordinates in (
+            (40, ((0, 1.0), (128, 2.0 ** -23))),
+            (90, ((0, 2.0 ** 64),)),
+            (20, ((128, 1.0),)),
+            (10, ((128, -1.0),)),
+            (30, ((0, 2.0 ** -126),)),
+        ):
+            self._add(record_id, vector(*coordinates), tag=7)
+        self._add(1, vector(), tag=8)
+        self._add(6, vector((1, 2.0 ** 100)), tag=9)
+        self._add(4, vector((1, 2.0 ** 99)), tag=9)
+        self._add(12, vector((0, 1.6)), tag=10)
+        self._add(11, vector((0, -1.6)), tag=10)
+        query = vector()
+        self.assertEqual(self._search(3, query), [(1, 0.0), (30, 2.0 ** -252), (10, 1.0)])
+        expected = [(30, 2.0 ** -252), (10, 1.0), (20, 1.0)]
+        self.assertEqual(self._search(3, query, "--tag", "7"), expected)
+        self.assertEqual(self._search(1, query, "--tag", "9"), [(4, 2.0 ** 198)])
+        rounded = struct.unpack("<f", struct.pack("<f", 1.6))[0]
+        self.assertEqual(self._search(1, query, "--tag", "10"), [(11, rounded * rounded)])
+
+        policy = self.database.with_suffix(".policy")
+        policy.write_text("VDBPLAN1\n10 129 3 0.95\n0 0 0 0 0 0 0 0\n", encoding="ascii")
+        self.assertEqual(self._search(3, query, "--tag", "7", "--policy", str(policy)), expected)
+
     def test_tag_filter_limits_eligibility_before_top_k(self) -> None:
         self._seed_search_corpus()
         self.assertEqual(
