@@ -1,0 +1,76 @@
+#ifndef VDB_H
+#define VDB_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define VDB_MAX_DIMENSIONS 4096U
+#define VDB_PLAN_BUCKETS 8
+
+typedef struct {
+    size_t dimensions;
+    size_t count;
+    uint64_t *ids;
+    uint32_t *tags;
+    float *vectors;
+} VdbData;
+
+typedef struct {
+    uint64_t id;
+    double distance;
+} VdbHit;
+
+typedef struct VdbGraph VdbGraph;
+typedef struct VdbStore VdbStore;
+
+typedef struct {
+    size_t k;
+    size_t count;
+    size_t dimensions;
+    double target_recall;
+    size_t ef_by_bucket[VDB_PLAN_BUCKETS];
+} VdbPlanPolicy;
+
+double vdb_distance(const float *left, const float *right, size_t dimensions);
+size_t vdb_exact(const VdbData *data, const float *query, size_t k,
+                 const uint32_t *tag, VdbHit *out);
+size_t vdb_exact_rows(const VdbData *data, const float *query, size_t k,
+                      const size_t *rows, size_t eligible, VdbHit *out);
+
+/* The graph borrows immutable data for its lifetime. Searches return SIZE_MAX
+ * on allocation failure. An optional tag filters the discovered candidates. */
+VdbGraph *vdb_graph_build(const VdbData *data);
+void vdb_graph_free(VdbGraph *graph);
+size_t vdb_graph_search(const VdbGraph *graph, const float *query, size_t k,
+                        size_t ef, const uint32_t *tag, VdbHit *out);
+
+extern const unsigned vdb_plan_percentages[VDB_PLAN_BUCKETS];
+size_t vdb_plan_min_eligible(size_t bucket, size_t count);
+size_t vdb_plan_bucket(size_t eligible, size_t count);
+size_t vdb_plan_ef(const VdbPlanPolicy *policy, const VdbData *data,
+                   size_t k, size_t eligible);
+bool vdb_plan_load(const char *path, VdbPlanPolicy *policy);
+bool vdb_plan_save(const char *path, const VdbPlanPolicy *policy);
+
+/* Tag and rows describe the same filter. NULL tag means the full corpus.
+ * Returns SIZE_MAX on a search error and flags an exact fallback for short
+ * HNSW results when the filter has more eligible rows. */
+size_t vdb_plan_search(const VdbData *data, const VdbGraph *graph,
+                       const float *query, size_t k, const uint32_t *tag,
+                       const size_t *rows, size_t eligible, size_t ef,
+                       VdbHit *out, bool *fallback);
+
+/* Error details are written to stderr. A store owns its file lock and data. */
+bool vdb_store_init(const char *path, size_t dimensions);
+VdbStore *vdb_store_open(const char *path, bool writable);
+const VdbData *vdb_store_data(const VdbStore *store);
+bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vector);
+void vdb_store_close(VdbStore *store);
+
+int vdb_benchmark(size_t count, size_t query_count, size_t dimensions);
+int vdb_benchmark_embeddings(const char *embeddings, const char *policy_out);
+int vdb_benchmark_embeddings_guarded(const char *embeddings, const char *policy_out,
+                                     const char *baseline_policy);
+
+#endif

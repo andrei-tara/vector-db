@@ -1,0 +1,621 @@
+"""Exercise the vector database through fresh CLI processes and real files."""
+
+from __future__ import annotations
+
+# region Imports And Paths
+
+import csv
+import math
+import os
+import resource
+import signal
+import struct
+import subprocess
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+PROJECT_DIR         = Path(__file__).resolve().parents[1]
+CLI_PATH            = Path(os.environ.get("VECTOR_DB_BIN", PROJECT_DIR / "build" / "vector-db"))
+CLI_TIMEOUT_SECONDS = 5
+
+# endregion Imports And Paths
+
+
+# region CLI Contract Tests
+
+class VectorDatabaseCLI(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not CLI_PATH.is_file():
+            raise FileNotFoundError(f"Build the CLI before running tests: {CLI_PATH}")
+
+    def setUp(self) -> None:
+        workspace = tempfile.TemporaryDirectory(prefix="vector-db-cli-")
+        self.addCleanup(workspace.cleanup)
+        self.database = Path(workspace.name) / "vectors.vdb"
+        self._run(
+            "init",
+            str(self.database),
+            "2",
+        )
+
+    def _run(
+        self,
+        *arguments : str,
+        succeeds   : bool | None = True,
+        input_text : str | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        result = subprocess.run(
+            [str(CLI_PATH), *arguments],
+            cwd            = PROJECT_DIR,
+            capture_output = True,
+            text           = True,
+            input          = input_text,
+            timeout        = CLI_TIMEOUT_SECONDS,
+            check          = False,
+        )
+        if succeeds is True:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        elif succeeds is False:
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(result.stdout, "")
+            self.assertTrue(result.stderr.strip(), "A failed command should explain the error")
+        return result
+
+    def _add(
+        self,
+        record_id : int,
+        vector    : str,
+        *,
+        tag       : int = 0,
+        database  : Path | None = None,
+    ) -> None:
+        self._run(
+            "add",
+            str(database if database is not None else self.database),
+            str(record_id),
+            str(tag),
+            vector,
+        )
+
+    def _search(
+        self,
+        count   : int,
+        query   : str,
+        *flags  : str,
+    ) -> list[tuple[int, float]]:
+        result = self._run(
+            "search",
+            str(self.database),
+            str(count),
+            query,
+            *flags,
+        )
+        rows: list[tuple[int, float]] = []
+        for line in result.stdout.splitlines():
+            fields = line.split("\t")
+            self.assertEqual(len(fields), 2, f"Expected ID and distance: {line!r}")
+            distance = float(fields[1])
+            self.assertTrue(math.isfinite(distance), line)
+            rows.append((int(fields[0]), distance))
+        return rows
+
+    def _assert_info(self, records: int) -> None:
+        result = self._run("info", str(self.database))
+        self.assertEqual(result.stdout, f"dimensions=2\nrecords={records}\n")
+
+    def _seed_search_corpus(self) -> None:
+        records = {
+            20 : (1, "1,0"),
+            10 : (1, "-1,0"),
+            30 : (2, "0,2"),
+            40 : (1, "3,0"),
+            5  : (2, "0,0"),
+        }
+        for record_id, (tag, vector) in records.items():
+            self._add(
+                record_id,
+                vector,
+                tag = tag,
+            )
+
+    def _write_policy(
+        self,
+        breadths   : tuple[int, ...],
+        *,
+        count      : int = 5,
+        dimensions : int = 2,
+        k          : int = 2,
+    ) -> Path:
+        path = self.database.with_suffix(".plan")
+        entries = " ".join(map(str, breadths))
+        path.write_text(
+            f"VDBPLAN1\n{count} {dimensions} {k} 0.95\n{entries}\n",
+            encoding="ascii",
+        )
+        return path
+
+    def test_guarded_benchmark_compares_the_frozen_baseline(self) -> None:
+        embeddings = self.database.with_suffix(".vdbemb")
+        count = 100
+        points = [(index / 100, (index % 7) / 7) for index in range(count)]
+        calibration = [(0.15, 0.11), (0.84, 0.43)]
+        evaluation = [(0.28, 0.09), (0.62, 0.68)]
+        header = struct.pack("<8sIIII", b"VDBEMB1\x00", 2, count, 2, 2)
+        vectors = b"".join(struct.pack("<ff", *row) for row in points + calibration + evaluation)
+        embeddings.write_bytes(header + vectors)
+        baseline = self._write_policy((count,) * 8, count=count, k=10)
+        frozen = baseline.read_bytes()
+        output = self.database.with_suffix(".guarded.plan")
+        result = self._run(
+            "bench-real-guarded", str(embeddings), str(output), "--baseline", str(baseline)
+        )
+        rows = list(csv.DictReader(result.stdout.splitlines()))
+        selected = [row for row in rows if row["method"] == "selected"]
+        self.assertEqual(len(selected), 8)
+        self.assertTrue(all(float(row["recall_at_10"]) >= 0.97 for row in selected))
+        evaluated = [row for row in rows if row["split"] == "evaluation"]
+        self.assertEqual(
+            {row["method"] for row in evaluated},
+            {"exact", "fixed_graph", "planner", "baseline_planner"},
+        )
+        unfiltered = next(
+            row for row in evaluated
+            if row["method"] == "baseline_planner" and row["requested_percent"] == "100"
+        )
+        self.assertEqual(unfiltered["ef"], str(count))
+        self.assertEqual(baseline.read_bytes(), frozen)
+        self.assertTrue(output.read_text(encoding="ascii").startswith("VDBPLAN1\n"))
+
+    def test_process_exit_during_append_leaves_readable_prefix(self) -> None:
+        self._add(1, "1,0")
+        committed_end = self.database.stat().st_size
+        limit = committed_end + 3
+
+        def limit_output_size() -> None:
+            signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+        interrupted = subprocess.run(
+            [str(CLI_PATH), "add", str(self.database), "2", "0", "0,1"],
+            capture_output = True,
+            timeout        = CLI_TIMEOUT_SECONDS,
+            preexec_fn     = limit_output_size,
+            check          = False,
+        )
+        self.assertEqual(interrupted.returncode, -signal.SIGXFSZ, interrupted.stderr)
+        self.assertEqual(self.database.stat().st_size, limit)
+        self._assert_info(1)
+        self.assertEqual(self._search(2, "0,1"), [(1, 2.0)])
+
+        self._add(2, "0,1")
+        self._assert_info(2)
+        self.assertEqual(self._search(2, "0,1"), [(2, 0.0), (1, 2.0)])
+
+    def test_init_is_exclusive_and_does_not_truncate_existing_records(self) -> None:
+        self._assert_info(0)
+        self._add(7, "1,2")
+        stored = self.database.read_bytes()
+        self._run(
+            "init",
+            str(self.database),
+            "3",
+            succeeds = False,
+        )
+        self.assertEqual(self.database.read_bytes(), stored)
+        self._assert_info(1)
+        self.assertEqual(self._search(1, "1,2"), [(7, 0.0)])
+
+    def test_exact_search_uses_squared_l2_and_breaks_ties_by_id(self) -> None:
+        self._seed_search_corpus()
+        self.assertEqual(self._search(3, "0,0"), [(5, 0.0), (10, 1.0), (20, 1.0)])
+        self.assertEqual(
+            self._search(99, "0,0"),
+            [(5, 0.0), (10, 1.0), (20, 1.0), (30, 4.0), (40, 9.0)],
+        )
+        self._assert_info(5)
+
+    def test_tag_filter_limits_eligibility_before_top_k(self) -> None:
+        self._seed_search_corpus()
+        self.assertEqual(
+            self._search(
+                3,
+                "0,0",
+                "--tag",
+                "1",
+            ),
+            [(10, 1.0), (20, 1.0), (40, 9.0)],
+        )
+        self.assertEqual(
+            self._search(
+                3,
+                "0,0",
+                "--tag",
+                "999",
+            ),
+            [],
+        )
+
+    def test_graph_search_matches_exact_on_small_corpus_with_sufficient_breadth(self) -> None:
+        self._seed_search_corpus()
+        for tag in (None, "1", "2", "999"):
+            flags = [] if tag is None else ["--tag", tag]
+            with self.subTest(tag=tag):
+                exact = self._search(
+                    5,
+                    "0,0",
+                    *flags,
+                )
+                graph = self._search(
+                    5,
+                    "0,0",
+                    "--ef",
+                    "64",
+                    *flags,
+                )
+                self.assertEqual(graph, exact)
+
+    def test_policy_selects_exact_or_hnsw_and_explains_the_decision(self) -> None:
+        self._seed_search_corpus()
+        policy = self._write_policy((0, 0, 0, 0, 0, 0, 0, 5))
+        cases = (
+            ("exact", ("--tag", "1"), 3, 50, 0),
+            ("hnsw", (), 5, 100, 5),
+        )
+        for mode, tag_flags, eligible, bucket, ef in cases:
+            with self.subTest(mode=mode):
+                query    = ("search", str(self.database), "2", "0,0", *tag_flags)
+                expected = self._run(*query)
+                planned  = self._run(*query, "--policy", str(policy), "--explain")
+
+                self.assertEqual(planned.stdout, expected.stdout)
+                self.assertTrue(planned.stderr.startswith(f"plan={mode} "), planned.stderr)
+                fields = dict(token.split("=", 1) for token in planned.stderr.splitlines()[0].split())
+                self.assertEqual(fields["eligible"], str(eligible))
+                self.assertEqual(fields["total"], "5")
+                self.assertEqual(fields["bucket_min_pct"], str(bucket))
+                self.assertEqual(fields["ef"], str(ef))
+                self.assertAlmostEqual(float(fields["target_recall"]), 0.95)
+
+    def test_policy_routes_mismatches_and_undersized_eligible_sets_to_exact(self) -> None:
+        self._seed_search_corpus()
+        cases = (
+            ("count", {"count": 6}, 2, "1"),
+            ("dimensions", {"dimensions": 3}, 2, "1"),
+            ("requested K", {"k": 1}, 2, "1"),
+            ("K above corpus", {"k": 5}, 99, None),
+            ("eligible less than K", {"k": 3}, 3, "2"),
+        )
+        for mismatch, policy_arguments, k, tag in cases:
+            with self.subTest(mismatch=mismatch):
+                policy   = self._write_policy((5,) * 8, **policy_arguments)
+                flags    = () if tag is None else ("--tag", tag)
+                query    = ("search", str(self.database), str(k), "0,0", *flags)
+                expected = self._run(*query)
+                planned  = self._run(*query, "--policy", str(policy), "--explain")
+
+                self.assertTrue(planned.stderr.startswith("plan=exact "), planned.stderr)
+                self.assertEqual(planned.stdout, expected.stdout)
+
+    def test_policy_falls_back_when_filtered_hnsw_returns_too_few_hits(self) -> None:
+        self._seed_search_corpus()
+        policy   = self._write_policy((2,) * 8)
+        query    = ("search", str(self.database), "2", "0,0", "--tag", "1")
+        expected = self._run(*query)
+        planned  = self._run(*query, "--policy", str(policy), "--explain")
+
+        self.assertTrue(planned.stderr.startswith("plan=hnsw "), planned.stderr)
+        self.assertIn("fallback=exact reason=insufficient_hnsw_hits", planned.stderr)
+        self.assertEqual(planned.stdout, expected.stdout)
+
+    def test_malformed_policy_is_rejected(self) -> None:
+        self._seed_search_corpus()
+        valid = self._write_policy((5,) * 8)
+        contents = valid.read_text(encoding="ascii")
+        invalid_policies = (
+            contents.replace("VDBPLAN1", "VDBPLAN2"),
+            "VDBPLAN1\n5 2 2 0.95\n5 5 5\n",
+            contents.replace("0.95", "nan"),
+            f"VDBPLAN1\n5 2 2 0.95{'0' * 60}\n5 5 5 5 5 5 5\n",
+            "VDBPLAN1\n5 2 2 0.95\n5 5 5 5 5 5 5 1\n",
+            "VDBPLAN1\n5 2 2 0.95\n5 5 5 5 5 5 5 6\n",
+            contents + "trailing\n",
+        )
+        for malformed in invalid_policies:
+            with self.subTest(policy=malformed):
+                valid.write_text(malformed, encoding="ascii")
+                result = self._run(
+                    "search",
+                    str(self.database),
+                    "2",
+                    "0,0",
+                    "--policy",
+                    str(valid),
+                    succeeds = False,
+                )
+                self.assertIn("policy", result.stderr.lower())
+
+    def test_policy_flags_reject_conflicting_arguments(self) -> None:
+        self._seed_search_corpus()
+        policy = self._write_policy((5,) * 8)
+        invalid_flags = (
+            ("--explain",),
+            ("--policy", str(policy), "--ef", "5"),
+            ("--ef", "5", "--policy", str(policy)),
+        )
+        for flags in invalid_flags:
+            with self.subTest(flags=flags):
+                self._run(
+                    "search",
+                    str(self.database),
+                    "2",
+                    "0,0",
+                    *flags,
+                    succeeds = False,
+                )
+
+    def test_batch_queries_match_individual_queries_and_have_blank_separators(self) -> None:
+        self._seed_search_corpus()
+        graph_flags = ("--ef", "64")
+        tag_flags   = ("--tag", "1")
+        for flags in (
+            (),
+            graph_flags,
+            tag_flags,
+            graph_flags + tag_flags,
+        ):
+            with self.subTest(flags=flags):
+                expected = "\n\n".join(
+                    self._run(
+                        "search",
+                        str(self.database),
+                        "2",
+                        query,
+                        *flags,
+                    ).stdout.strip()
+                    for query in ("0,0", "3,0")
+                )
+                batch = self._run(
+                    "search",
+                    str(self.database),
+                    "2",
+                    "-",
+                    *flags,
+                    input_text = "0,0\n3,0\n",
+                )
+                self.assertEqual(
+                    batch.stdout.strip(),
+                    expected,
+                )
+
+    def test_concurrent_unique_writers_preserve_every_record(self) -> None:
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            futures = [
+                workers.submit(
+                    self._add,
+                    101 + offset,
+                    f"{offset},0",
+                    tag = offset % 2,
+                )
+                for offset in range(4)
+            ]
+            for future in futures:
+                future.result(timeout=CLI_TIMEOUT_SECONDS + 1)
+
+        self._assert_info(4)
+        self.assertEqual(
+            self._search(4, "0,0"),
+            [
+                (101, 0.0),
+                (102, 1.0),
+                (103, 4.0),
+                (104, 9.0),
+            ],
+        )
+
+    def test_concurrent_duplicate_writers_have_one_winner(self) -> None:
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            futures = [
+                workers.submit(
+                    self._run,
+                    "add",
+                    str(self.database),
+                    "99",
+                    "7",
+                    vector,
+                    succeeds = None,
+                )
+                for vector in ("1,0", "2,0")
+            ]
+            results = [
+                future.result(timeout=CLI_TIMEOUT_SECONDS + 1)
+                for future in futures
+            ]
+
+        self.assertEqual(
+            sum(result.returncode == 0 for result in results),
+            1,
+        )
+        failed = next(result for result in results if result.returncode != 0)
+        self.assertEqual(
+            failed.stdout,
+            "",
+        )
+        self.assertTrue(failed.stderr.strip())
+        self._assert_info(1)
+        self.assertIn(
+            self._search(
+                1,
+                "0,0",
+            ),
+            (
+                [(99, 1.0)],
+                [(99, 4.0)],
+            ),
+        )
+
+    def test_wrong_vector_dimensions_do_not_append(self) -> None:
+        self._add(1, "1,0")
+        stored = self.database.read_bytes()
+        for vector in ("1", "1,2,3"):
+            with self.subTest(vector=vector):
+                self._run(
+                    "add",
+                    str(self.database),
+                    "2",
+                    "0",
+                    vector,
+                    succeeds = False,
+                )
+                self._run(
+                    "search",
+                    str(self.database),
+                    "1",
+                    vector,
+                    succeeds = False,
+                )
+        self.assertEqual(self.database.read_bytes(), stored)
+        self._assert_info(1)
+
+    def test_duplicate_id_is_rejected_without_changing_the_original(self) -> None:
+        self._add(9, "1,2")
+        stored = self.database.read_bytes()
+        self._run(
+            "add",
+            str(self.database),
+            "9",
+            "17",
+            "8,8",
+            succeeds = False,
+        )
+        self.assertEqual(self.database.read_bytes(), stored)
+        self._assert_info(1)
+        self.assertEqual(self._search(1, "1,2"), [(9, 0.0)])
+
+    def test_unsigned_id_and_tag_limits(self) -> None:
+        maximum_id  = (1 << 64) - 1
+        maximum_tag = (1 << 32) - 1
+        self._add(
+            maximum_id,
+            "2,3",
+            tag = maximum_tag,
+        )
+        self.assertEqual(
+            self._search(
+                1,
+                "2,3",
+                "--tag",
+                str(maximum_tag),
+            ),
+            [(maximum_id, 0.0)],
+        )
+        invalid_records = {
+            "negative ID"  : ("-1", "0"),
+            "overflow ID"  : (str(1 << 64), "0"),
+            "invalid ID"   : ("12x", "0"),
+            "negative tag" : ("1", "-1"),
+            "overflow tag" : ("1", str(1 << 32)),
+            "invalid tag"  : ("1", "tag"),
+        }
+        for label, (record_id, tag) in invalid_records.items():
+            with self.subTest(case=label):
+                self._run(
+                    "add",
+                    str(self.database),
+                    record_id,
+                    tag,
+                    "0,0",
+                    succeeds = False,
+                )
+        self._assert_info(1)
+
+    def test_invalid_search_flags_are_rejected(self) -> None:
+        self._add(1, "0,0")
+        invalid_flags = (
+            ["--unknown"],
+            ["--ef"],
+            ["--ef", "breadth"],
+            ["--tag"],
+            ["--tag", "-1"],
+            ["--tag", str(1 << 32)],
+        )
+        for flags in invalid_flags:
+            with self.subTest(flags=flags):
+                self._run(
+                    "search",
+                    str(self.database),
+                    "1",
+                    "0,0",
+                    *flags,
+                    succeeds = False,
+                )
+        self._assert_info(1)
+
+    def test_incomplete_tail_is_ignored_by_readers_and_removed_on_append(self) -> None:
+        self._add(1, "1,0")
+        valid_prefix = self.database.read_bytes()
+        garbage      = b"\xd3\x19\xa7"
+        with self.database.open("ab") as handle:
+            handle.write(garbage)
+
+        self._assert_info(1)
+        self.assertEqual(self._search(1, "1,0"), [(1, 0.0)])
+        self.assertEqual(self.database.read_bytes(), valid_prefix + garbage)
+
+        clean_database = self.database.with_name("clean.vdb")
+        self._run(
+            "init",
+            str(clean_database),
+            "2",
+        )
+        self._add(
+            1,
+            "1,0",
+            database = clean_database,
+        )
+        for database in (self.database, clean_database):
+            self._add(
+                2,
+                "0,1",
+                database = database,
+            )
+
+        self.assertEqual(self.database.stat().st_size, clean_database.stat().st_size)
+        self._assert_info(2)
+        self.assertEqual(self._search(2, "0,0"), [(1, 1.0), (2, 1.0)])
+
+    def test_complete_record_corruption_fails_without_partial_output(self) -> None:
+        self._add(1, "1,0")
+        corrupted      = bytearray(self.database.read_bytes())
+        corrupted[-1] ^= 0x01
+        self.database.write_bytes(corrupted)
+
+        self._run(
+            "info",
+            str(self.database),
+            succeeds = False,
+        )
+        self._run(
+            "search",
+            str(self.database),
+            "1",
+            "0,0",
+            succeeds = False,
+        )
+        self._run(
+            "add",
+            str(self.database),
+            "2",
+            "0",
+            "0,1",
+            succeeds = False,
+        )
+        self.assertEqual(self.database.read_bytes(), bytes(corrupted))
+
+# endregion CLI Contract Tests
+
+
+if __name__ == "__main__":
+    unittest.main()
