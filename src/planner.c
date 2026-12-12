@@ -1,4 +1,5 @@
 #include "vdb.h"
+#include "platform.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -120,7 +121,7 @@ static bool read_size(FILE *file, size_t *out)
 
 bool vdb_plan_load(const char *path, VdbPlanPolicy *policy)
 {
-    FILE *file = fopen(path, "r");
+    FILE *file = vdb_fopen(path, "r");
     if (file == NULL) {
         perror("Open planner policy");
         return false;
@@ -157,7 +158,7 @@ bool vdb_plan_save(const char *path, const VdbPlanPolicy *policy)
         fputs("Invalid planner policy.\n", stderr);
         return false;
     }
-    FILE *file = fopen(path, "wx");
+    FILE *file = vdb_fopen(path, "wx");
     if (file == NULL) {
         perror("Create planner policy");
         return false;

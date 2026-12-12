@@ -7,7 +7,6 @@ from __future__ import annotations
 import csv
 import math
 import os
-import resource
 import signal
 import struct
 import subprocess
@@ -16,8 +15,12 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+if os.name == "posix":
+    import resource
+
 PROJECT_DIR         = Path(__file__).resolve().parents[1]
-CLI_PATH            = Path(os.environ.get("VECTOR_DB_BIN", PROJECT_DIR / "build" / "vector-db"))
+CLI_NAME            = "vector-db.exe" if os.name == "nt" else "vector-db"
+CLI_PATH            = Path(os.environ.get("VECTOR_DB_BIN", PROJECT_DIR / "build" / CLI_NAME))
 CLI_TIMEOUT_SECONDS = 5
 
 # endregion Imports And Paths
@@ -169,6 +172,7 @@ class VectorDatabaseCLI(unittest.TestCase):
         self.assertEqual(baseline.read_bytes(), frozen)
         self.assertTrue(output.read_text(encoding="ascii").startswith("VDBPLAN1\n"))
 
+    @unittest.skipUnless(os.name == "posix" and hasattr(signal, "SIGXFSZ"), "requires POSIX file size limits")
     def test_process_exit_during_append_leaves_readable_prefix(self) -> None:
         self._add(1, "1,0")
         committed_end = self.database.stat().st_size
@@ -207,6 +211,14 @@ class VectorDatabaseCLI(unittest.TestCase):
         self.assertEqual(self.database.read_bytes(), stored)
         self._assert_info(1)
         self.assertEqual(self._search(1, "1,2"), [(7, 0.0)])
+
+    def test_unicode_paths_work_with_search_and_policy(self) -> None:
+        self.database = self.database.with_name("vec-émbeddings-検索.vdb")
+        self._run("init", str(self.database), "2")
+        self._add(12, "1,2")
+        policy = self.database.with_suffix(".política")
+        policy.write_text("VDBPLAN1\n1 2 1 0.95\n0 0 0 0 0 0 0 0\n", encoding="ascii")
+        self.assertEqual(self._search(1, "1,2", "--policy", str(policy)), [(12, 0.0)])
 
     def test_exact_search_uses_squared_l2_and_breaks_ties_by_id(self) -> None:
         self._seed_search_corpus()

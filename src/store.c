@@ -1,14 +1,11 @@
 #include "vdb.h"
+#include "store_file.h"
 
-#include <errno.h>
-#include <fcntl.h>
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 enum { HEADER_SIZE = 16, FRAME_OVERHEAD = 16 };
 static const unsigned char MAGIC[8] = {'V', 'D', 'B', 'L', 'O', 'G', 1, 0};
@@ -19,9 +16,9 @@ _Static_assert(sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 &&
 
 struct VdbStore {
     VdbData data;
-    int fd;
+    VdbFile fd;
     size_t capacity;
-    off_t end;
+    int64_t end;
     bool writable;
     bool failed;
     bool incomplete_tail;
@@ -64,54 +61,6 @@ static uint32_t checksum(const unsigned char *bytes, size_t length)
     return ~crc;
 }
 
-static bool lock_file(int fd, short type)
-{
-    struct flock lock = {.l_type = type, .l_whence = SEEK_SET};
-    int status;
-    do {
-        status = fcntl(fd, F_SETLKW, &lock);
-    } while (status == -1 && errno == EINTR);
-    return status == 0;
-}
-
-static bool read_at(int fd, unsigned char *bytes, size_t size, off_t offset)
-{
-    size_t done = 0;
-    while (done < size) {
-        ssize_t count = pread(fd, bytes + done, size - done, offset + (off_t)done);
-        if (count < 0 && errno == EINTR) {
-            continue;
-        }
-        if (count <= 0) {
-            if (count == 0) {
-                errno = EIO;
-            }
-            return false;
-        }
-        done += (size_t)count;
-    }
-    return true;
-}
-
-static bool write_at(int fd, const unsigned char *bytes, size_t size, off_t offset)
-{
-    size_t done = 0;
-    while (done < size) {
-        ssize_t count = pwrite(fd, bytes + done, size - done, offset + (off_t)done);
-        if (count < 0 && errno == EINTR) {
-            continue;
-        }
-        if (count <= 0) {
-            if (count == 0) {
-                errno = EIO;
-            }
-            return false;
-        }
-        done += (size_t)count;
-    }
-    return true;
-}
-
 static bool sys_error(const char *action)
 {
     perror(action);
@@ -136,8 +85,8 @@ bool vdb_store_init(const char *path, size_t dimensions)
     }
     memcpy(temporary, path, length);
     memcpy(temporary + length, suffix, sizeof(suffix));
-    int fd = mkstemp(temporary);
-    if (fd == -1) {
+    VdbFile fd = vdb_file_temporary(temporary);
+    if (fd == VDB_FILE_INVALID) {
         free(temporary);
         return sys_error("Create database header");
     }
@@ -147,17 +96,17 @@ bool vdb_store_init(const char *path, size_t dimensions)
     pack(header + 8, 4, dimensions);
     pack(header + 12, 4, checksum(header, 12));
 
-    bool ok = write_at(fd, header, sizeof(header), 0) && fsync(fd) == 0;
+    bool ok = vdb_file_write_at(fd, header, sizeof(header), 0) && vdb_file_sync(fd);
     if (!ok) {
         sys_error("Write database header");
     }
-    if (close(fd) == -1) {
+    if (!vdb_file_close(fd)) {
         ok = sys_error("Close database header");
     }
-    if (ok && link(temporary, path) == -1) {
+    if (ok && !vdb_file_publish(temporary, path)) {
         ok = sys_error("Create database");
     }
-    if (unlink(temporary) == -1) {
+    if (!vdb_file_remove_temp(temporary)) {
         sys_error("Remove temporary header");
     }
     free(temporary);
@@ -211,10 +160,10 @@ static bool load_rows(VdbStore *store, size_t count)
     }
     unsigned char frame[FRAME_OVERHEAD + 4 * VDB_MAX_DIMENSIONS];
     size_t size = frame_size(store);
-    off_t offset = HEADER_SIZE;
+    int64_t offset = HEADER_SIZE;
 
     for (size_t row = 0; row < count; ++row) {
-        if (!read_at(store->fd, frame, size, offset)) {
+        if (!vdb_file_read_at(store->fd, frame, size, offset)) {
             return sys_error("Read vector frame");
         }
         if (unpack(frame + size - 4, 4) != checksum(frame, size - 4)) {
@@ -231,7 +180,7 @@ static bool load_rows(VdbStore *store, size_t count)
             }
             store->data.vectors[row * store->data.dimensions + axis] = value;
         }
-        offset += (off_t)size;
+        offset += (int64_t)size;
     }
     store->data.count = count;
     store->end = offset;
@@ -240,16 +189,17 @@ static bool load_rows(VdbStore *store, size_t count)
 
 static bool read_database(VdbStore *store)
 {
-    struct stat info;
-    if (fstat(store->fd, &info) == -1) {
+    int64_t length;
+    bool regular;
+    if (!vdb_file_info(store->fd, &length, &regular)) {
         return sys_error("Inspect database");
     }
-    if (!S_ISREG(info.st_mode) || info.st_size < HEADER_SIZE) {
+    if (!regular || length < HEADER_SIZE) {
         fputs("Expected a vector database file with a complete header.\n", stderr);
         return false;
     }
     unsigned char header[HEADER_SIZE];
-    if (!read_at(store->fd, header, sizeof(header), 0)) {
+    if (!vdb_file_read_at(store->fd, header, sizeof(header), 0)) {
         return sys_error("Read database header");
     }
     uint64_t dimensions = unpack(header + 8, 4);
@@ -260,7 +210,7 @@ static bool read_database(VdbStore *store)
         return false;
     }
     store->data.dimensions = (size_t)dimensions;
-    uintmax_t payload = (uintmax_t)(info.st_size - HEADER_SIZE);
+    uintmax_t payload = (uintmax_t)(length - HEADER_SIZE);
     uintmax_t count = payload / frame_size(store);
     if (count > SIZE_MAX) {
         fputs("Database has too many records.\n", stderr);
@@ -273,20 +223,20 @@ static bool read_database(VdbStore *store)
 
 VdbStore *vdb_store_open(const char *path, bool writable)
 {
-    int fd = open(path, (writable ? O_RDWR : O_RDONLY) | O_NONBLOCK);
-    if (fd == -1) {
+    VdbFile fd = vdb_file_open(path, writable);
+    if (fd == VDB_FILE_INVALID) {
         sys_error("Open vector database");
         return NULL;
     }
-    if (!lock_file(fd, writable ? F_WRLCK : F_RDLCK)) {
+    if (!vdb_file_lock(fd, writable)) {
         sys_error("Lock vector database");
-        close(fd);
+        vdb_file_close(fd);
         return NULL;
     }
     VdbStore *store = calloc(1, sizeof(*store));
     if (store == NULL) {
         sys_error("Allocate store");
-        close(fd);
+        vdb_file_close(fd);
         return NULL;
     }
     store->fd = fd;
@@ -342,9 +292,9 @@ bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vect
         fputs("Database exceeds the file size limit.\n", stderr);
         return false;
     }
-    if ((store->incomplete_tail && ftruncate(store->fd, store->end) == -1) ||
-        !write_at(store->fd, frame, size, store->end) ||
-        fsync(store->fd) == -1) {
+    if ((store->incomplete_tail && !vdb_file_truncate(store->fd, store->end)) ||
+        !vdb_file_write_at(store->fd, frame, size, store->end) ||
+        !vdb_file_sync(store->fd)) {
         store->failed = true;
         return sys_error("Append vector record");
     }
@@ -355,14 +305,14 @@ bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vect
             unpack_float(frame + 12 + axis * 4);
     }
     store->data.count++;
-    store->end += (off_t)size;
+    store->end += (int64_t)size;
     store->incomplete_tail = false;
     return true;
 }
 
 void vdb_store_close(VdbStore *store)
 {
-    close(store->fd);
+    vdb_file_close(store->fd);
     free(store->data.ids);
     free(store->data.tags);
     free(store->data.vectors);

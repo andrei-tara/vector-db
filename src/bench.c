@@ -1,4 +1,5 @@
 #include "vdb.h"
+#include "platform.h"
 
 #include <errno.h>
 #include <inttypes.h>
@@ -6,7 +7,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 enum {
     BENCH_K           = 10,
@@ -84,12 +84,10 @@ static int make_data(VdbData *data, float **queries, size_t query_count)
 
 static int monotonic_time(double *seconds)
 {
-    struct timespec now;
-    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+    if (!vdb_monotonic_seconds(seconds)) {
         fprintf(stderr, "benchmark: monotonic clock failed: %s\n", strerror(errno));
         return 1;
     }
-    *seconds = (double)now.tv_sec + (double)now.tv_nsec / 1000000000.0;
     return 0;
 }
 

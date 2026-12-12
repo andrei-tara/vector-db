@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import SupportsFloat
 
 
-_DEFAULT_BINARY = Path(__file__).resolve().parent / "build" / "vector-db"
+_BINARY_NAME = "vector-db.exe" if os.name == "nt" else "vector-db"
+_DEFAULT_BINARY = Path(__file__).resolve().parent / "build" / _BINARY_NAME
 
 
 class VectorDBError(RuntimeError):

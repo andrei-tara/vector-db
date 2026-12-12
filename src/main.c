@@ -8,6 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#endif
+
 typedef struct {
     size_t k;
     size_t ef;
@@ -243,31 +249,61 @@ static bool run_query(const VdbData *data, const VdbGraph *graph, const char *te
     return true;
 }
 
+/* Read one query, including a final line without a terminating newline. */
+static int read_query_line(char **line, size_t *capacity)
+{
+    size_t length = 0;
+    int next;
+    while ((next = getchar()) != EOF) {
+        if (next == 0) {
+            fputs("Unexpected NUL byte in query input.\n", stderr);
+            return -1;
+        }
+        if (length + 1 >= *capacity) {
+            if (*capacity > SIZE_MAX / 2) {
+                fputs("Query input is too long.\n", stderr);
+                return -1;
+            }
+            size_t larger = *capacity == 0 ? 256 : *capacity * 2;
+            char *replacement = realloc(*line, larger);
+            if (replacement == NULL) {
+                perror("Allocate query input");
+                return -1;
+            }
+            *line = replacement;
+            *capacity = larger;
+        }
+        (*line)[length++] = (char)next;
+        if (next == '\n') {
+            break;
+        }
+    }
+    if (ferror(stdin)) {
+        perror("Read query input");
+        return -1;
+    }
+    if (length == 0) {
+        return 0;
+    }
+    (*line)[length] = '\0';
+    return 1;
+}
+
 static bool run_batch(const VdbData *data, const VdbGraph *graph,
                       const SearchOptions *options, VdbHit *out)
 {
     char *line = NULL;
     size_t capacity = 0;
-    ssize_t length;
-    bool ok = true;
-    while ((length = getline(&line, &capacity, stdin)) >= 0) {
-        if (memchr(line, '\0', (size_t)length) != NULL) {
-            fputs("Unexpected NUL byte in query input.\n", stderr);
-            ok = false;
-            break;
-        }
+    int status;
+    while ((status = read_query_line(&line, &capacity)) > 0) {
         if (!run_query(data, graph, line, options, out)) {
-            ok = false;
+            status = -1;
             break;
         }
         putchar('\n');
     }
-    if (ok && !feof(stdin)) {
-        perror("Read query input");
-        ok = false;
-    }
     free(line);
-    return ok;
+    return status == 0;
 }
 
 static int search(int argc, char **argv)
@@ -367,7 +403,7 @@ static int run_cli(int argc, char **argv)
     return usage(stderr);
 }
 
-int main(int argc, char **argv)
+static int run_command(int argc, char **argv)
 {
     int status = run_cli(argc, argv);
     if ((fflush(stdout) == EOF || ferror(stdout)) && status == 0) {
@@ -376,3 +412,49 @@ int main(int argc, char **argv)
     }
     return status;
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t **wide_argv)
+{
+    char **argv = calloc((size_t)argc + 1, sizeof(*argv));
+    if (argv == NULL) {
+        perror("Allocate command arguments");
+        return 1;
+    }
+    int converted = 0;
+    for (; converted < argc; ++converted) {
+        const wchar_t *argument = wide_argv[converted];
+        int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, argument, -1, NULL, 0, NULL, NULL);
+        if (size == 0) {
+            break;
+        }
+        argv[converted] = malloc((size_t)size);
+        if (argv[converted] == NULL) {
+            break;
+        }
+        if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, argument, -1,
+                                argv[converted], size, NULL, NULL) == 0) {
+            free(argv[converted]);
+            break;
+        }
+    }
+    int status = 1;
+    if (converted != argc) {
+        fputs("Unable to convert command arguments to UTF-8.\n", stderr);
+    } else if (_setmode(_fileno(stdin), _O_BINARY) == -1) {
+        perror("Set binary query input");
+    } else {
+        status = run_command(argc, argv);
+    }
+    for (int index = 0; index < converted; ++index) {
+        free(argv[index]);
+    }
+    free(argv);
+    return status;
+}
+#else
+int main(int argc, char **argv)
+{
+    return run_command(argc, argv);
+}
+#endif

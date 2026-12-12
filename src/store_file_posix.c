@@ -1,0 +1,104 @@
+#include "store_file.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+_Static_assert(sizeof(off_t) >= sizeof(int64_t), "64-bit file offsets are required.");
+
+VdbFile vdb_file_open(const char *path, bool writable)
+{
+    return open(path, (writable ? O_RDWR : O_RDONLY) | O_NONBLOCK);
+}
+
+VdbFile vdb_file_temporary(char *path_template)
+{
+    return mkstemp(path_template);
+}
+
+bool vdb_file_info(VdbFile fd, int64_t *length, bool *regular)
+{
+    struct stat info;
+    if (fstat(fd, &info) != 0) {
+        return false;
+    }
+    *length = (int64_t)info.st_size;
+    *regular = S_ISREG(info.st_mode);
+    return true;
+}
+
+bool vdb_file_lock(VdbFile fd, bool exclusive)
+{
+    struct flock lock = {.l_type = exclusive ? F_WRLCK : F_RDLCK, .l_whence = SEEK_SET};
+    int status;
+    do {
+        status = fcntl(fd, F_SETLKW, &lock);
+    } while (status == -1 && errno == EINTR);
+    return status == 0;
+}
+
+bool vdb_file_read_at(VdbFile fd, unsigned char *bytes, size_t size, int64_t offset)
+{
+    size_t done = 0;
+    while (done < size) {
+        ssize_t count = pread(fd, bytes + done, size - done, (off_t)(offset + (int64_t)done));
+        if (count < 0 && errno == EINTR) {
+            continue;
+        }
+        if (count <= 0) {
+            if (count == 0) {
+                errno = EIO;
+            }
+            return false;
+        }
+        done += (size_t)count;
+    }
+    return true;
+}
+
+bool vdb_file_write_at(VdbFile fd, const unsigned char *bytes, size_t size, int64_t offset)
+{
+    size_t done = 0;
+    while (done < size) {
+        ssize_t count = pwrite(fd, bytes + done, size - done, (off_t)(offset + (int64_t)done));
+        if (count < 0 && errno == EINTR) {
+            continue;
+        }
+        if (count <= 0) {
+            if (count == 0) {
+                errno = EIO;
+            }
+            return false;
+        }
+        done += (size_t)count;
+    }
+    return true;
+}
+
+bool vdb_file_truncate(VdbFile fd, int64_t length)
+{
+    return ftruncate(fd, (off_t)length) == 0;
+}
+
+bool vdb_file_sync(VdbFile fd)
+{
+    return fsync(fd) == 0;
+}
+
+bool vdb_file_close(VdbFile fd)
+{
+    return close(fd) == 0;
+}
+
+bool vdb_file_publish(const char *temporary, const char *path)
+{
+    return link(temporary, path) == 0;
+}
+
+bool vdb_file_remove_temp(const char *path)
+{
+    return unlink(path) == 0;
+}

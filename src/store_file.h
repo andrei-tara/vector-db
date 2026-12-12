@@ -1,0 +1,30 @@
+#ifndef VDB_STORE_FILE_H
+#define VDB_STORE_FILE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef _WIN32
+typedef void *VdbFile;
+#define VDB_FILE_INVALID ((VdbFile)(intptr_t)-1)
+#else
+typedef int VdbFile;
+#define VDB_FILE_INVALID (-1)
+#endif
+
+/* Handles belong to one store and are used sequentially. Closing releases the lock. */
+VdbFile vdb_file_open(const char *path, bool writable);
+VdbFile vdb_file_temporary(char *path_template);
+bool vdb_file_lock(VdbFile file, bool exclusive);
+bool vdb_file_info(VdbFile file, int64_t *length, bool *regular);
+bool vdb_file_read_at(VdbFile file, unsigned char *bytes, size_t size, int64_t offset);
+bool vdb_file_write_at(VdbFile file, const unsigned char *bytes, size_t size, int64_t offset);
+bool vdb_file_truncate(VdbFile file, int64_t length);
+bool vdb_file_sync(VdbFile file);
+bool vdb_file_close(VdbFile file);
+/* Publish the initialized header without replacing an existing database. */
+bool vdb_file_publish(const char *temporary, const char *path);
+bool vdb_file_remove_temp(const char *path);
+
+#endif

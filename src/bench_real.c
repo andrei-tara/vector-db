@@ -1,4 +1,5 @@
 #include "vdb.h"
+#include "platform.h"
 
 #include <errno.h>
 #include <float.h>
@@ -7,8 +8,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <time.h>
 
 enum {
     REAL_K           = 10,
@@ -79,7 +78,7 @@ static bool load_embeddings(const char *path, EmbeddingInput *input)
     uint32_t count;
     uint32_t calibration_count;
     uint32_t evaluation_count;
-    FILE *file = fopen(path, "rb");
+    FILE *file = vdb_fopen(path, "rb");
     if (!file) {
         fprintf(stderr, "embedding benchmark: cannot open %s: %s\n", path, strerror(errno));
         return false;
@@ -208,29 +207,12 @@ static const uint32_t *set_filter(
     return eligible == data->count ? NULL : &selected_tag;
 }
 
-static bool policy_path_is_available(const char *embeddings, const char *policy_out)
+static bool policy_path_is_available(const char *path)
 {
-    if (!policy_out) {
+    if (!path) {
         return true;
     }
-    struct stat input;
-    struct stat output;
-    if (stat(embeddings, &input) != 0) {
-        fprintf(stderr, "embedding benchmark: cannot stat input: %s\n", strerror(errno));
-        return false;
-    }
-    if (stat(policy_out, &output) == 0) {
-        if (input.st_dev == output.st_dev && input.st_ino == output.st_ino) {
-            fprintf(stderr, "embedding benchmark: policy output must not overwrite embedding input\n");
-            return false;
-        }
-        fprintf(stderr, "embedding benchmark: policy output already exists; choose a new path\n");
-        return false;
-    } else if (errno != ENOENT) {
-        fprintf(stderr, "embedding benchmark: cannot inspect policy output: %s\n", strerror(errno));
-        return false;
-    }
-    if (lstat(policy_out, &output) == 0) {
+    if (vdb_path_exists(path)) {
         fprintf(stderr, "embedding benchmark: policy output already exists; choose a new path\n");
         return false;
     }
@@ -246,12 +228,10 @@ static bool policy_path_is_available(const char *embeddings, const char *policy_
 
 static bool clock_seconds(double *seconds)
 {
-    struct timespec now;
-    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+    if (!vdb_monotonic_seconds(seconds)) {
         fprintf(stderr, "embedding benchmark: monotonic clock failed: %s\n", strerror(errno));
         return false;
     }
-    *seconds = (double)now.tv_sec + (double)now.tv_nsec / 1000000000.0;
     return true;
 }
 
@@ -586,7 +566,7 @@ static int benchmark_embeddings(
     size_t *rows         = NULL;
     VdbHit *truth        = NULL;
     int result           = 1;
-    if (!embeddings || !policy_path_is_available(embeddings, policy_out) ||
+    if (!embeddings || !policy_path_is_available(policy_out) ||
         !load_embeddings(embeddings, &input)) {
         if (!embeddings) {
             fprintf(stderr, "embedding benchmark: an embedding input path is required\n");

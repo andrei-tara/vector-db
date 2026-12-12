@@ -3,15 +3,28 @@
 When does a metadata filter make an approximate vector index slower and less
 accurate than an exact scan? This embedded C17 prototype makes that trade-off
 measurable. It implements its vector file format, exact search, and multilayer
-HNSW index using the C and POSIX libraries.
+HNSW index in C17, with native file handling on Linux, macOS, and Windows.
 
 ## Run it
 
-Build from this directory with Clang and Make on macOS or another POSIX system.
-Python 3 runs the integration tests and the standard-library adapter.
+Use CMake 3.20+ and a C17 compiler. On Linux and macOS, use GCC or Clang.
+On Windows, install Visual Studio 2022 with the Desktop development with C++
+workload. Python 3.10+ runs the integration tests and the adapter.
 
 ```sh
-make
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+These commands work in PowerShell as well. The executable is
+`build/vector-db.exe` on Windows and `build/vector-db` elsewhere. For a C-only
+build, configure with `-DBUILD_TESTING=OFF`. The POSIX Makefile also supports
+`make` and `make test`.
+
+### CLI example on Linux or macOS
+
+```sh
 vector_db_dir="$(mktemp -d)"
 db="$vector_db_dir/vectors.vdb"
 ./build/vector-db init "$db" 3
@@ -20,7 +33,6 @@ db="$vector_db_dir/vectors.vdb"
 ./build/vector-db add "$db" 103 7 '2,0,0'
 ./build/vector-db search "$db" 2 '1,0,0' --tag 7
 ./build/vector-db search "$db" 2 '1,0,0' --tag 7 --ef 32
-make test
 ```
 
 Both searches return IDs 101 and 103 at squared L2 distances 0 and 1, one
@@ -31,10 +43,10 @@ graph once, and separate the result sets with blank lines.
 
 ## Use it from Python
 
-Build the C executable and run the help-center example from this directory.
+After building the C executable, run the help-center example from this
+directory. Use `python` on Windows.
 
 ```sh
-make
 python3 -B -m examples.document_search
 ```
 
@@ -80,7 +92,6 @@ from the best paragraph in the highest-ranked passage. The script prints raw
 database ranks, the top two reranked passages, and the answer context. [MPNet](https://huggingface.co/sentence-transformers/all-mpnet-base-v2) · [MiniLM reranker](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2) · [Qwen](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct)
 
 ```sh
-make
 uv run --no-project --python 3.12 --with 'sentence-transformers==5.1.2' \
   --with 'transformers==4.57.1' --with 'torch==2.9.1' \
   python -B -m examples.local_rag --download
@@ -219,16 +230,17 @@ timing on this corpus. The buffer is a heuristic for held-out recall.
 
 - The append-only file stores a versioned header and fixed-size, checksummed
   records with unsigned IDs, tags, and little-endian float32 vectors. A writer
-  takes an exclusive advisory lock and syncs each append. Reads recover the
+  takes an exclusive file lock and syncs each append. Linux and macOS use
+  POSIX locks. Windows uses a Win32 byte-range lock. Reads recover the
   complete prefix of a short final frame. The next append drops the incomplete
   bytes. A checksum failure in a full frame stops the read.
 - Exact search checks the tag before computing distance. HNSW builds a
   deterministic multilayer graph over the stored vectors. It traverses graph
   neighbors irrespective of tag, then filters the retained candidates. Each
   query process rebuilds its in-memory index from the file. [HNSW paper](https://arxiv.org/abs/1603.09320)
-- A recovery test sets a file-size limit that stops the writer with
-  `SIGXFSZ` three bytes into a new record. A new process reads the prior
-  records and repairs the tail on append. A failed sync can leave the outcome
+- A recovery test stops the writer on Linux and macOS with `SIGXFSZ` three
+  bytes into a new record. All three platforms test that a reader recovers
+  from a partial tail and the next writer repairs it. A failed sync can leave the outcome
   uncertain, so reopen and look for the ID before retrying. The prototype uses
   insert-only records and one file on a local filesystem.
 
