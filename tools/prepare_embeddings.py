@@ -4,7 +4,7 @@
 # ///
 """Prepare a seeded, disjoint subset of public ANN-Benchmarks embeddings.
 
-From projects/vector-db:
+From the repository root:
     uv run --script tools/prepare_embeddings.py --download
 
 The default source is Stanford's pretrained Twitter GloVe vectors, distributed

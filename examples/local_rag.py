@@ -115,8 +115,12 @@ def chunk(source: str, reference: str, text: str) -> list[Passage]:
 
 
 def load_passages(*, download: bool) -> list[Passage]:
-    readme = ROOT / "README.md"
-    passages = chunk("Vector DB README", "README.md", readme.read_text(encoding="utf-8"))
+    passages = []
+    for source, reference in (
+        ("Vector DB README", "README.md"),
+        ("Vector DB benchmarks", "docs/benchmarks.md"),
+    ):
+        passages.extend(chunk(source, reference, (ROOT / reference).read_text(encoding="utf-8")))
     docs = ASSETS / "docs"
     docs.mkdir(parents=True, exist_ok=True)
     for module in MODULES:

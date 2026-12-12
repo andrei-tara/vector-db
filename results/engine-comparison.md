@@ -15,10 +15,10 @@ ranking under L2, float32 embeddings, one CPU thread, and top 10 results.
 | Faiss HNSW, calibrated `ef=32` | 95.08% | 22.2 µs | 61.4 µs | 53.4–67.1 µs |
 | Faiss HNSW, `ef=64` | 98.75% | 35.2 µs | 84.3 µs | 76.2–126.7 µs |
 
-Exact Vector DB used **2.66× less p95 latency than sqlite-vec** on this run.
-Faiss FlatL2 led Vector DB exact by **1.48×** at p95. Vector DB HNSW cut its
-own exact p95 by **2.21×** at 98.38% recall. At comparable recall, Faiss HNSW
-at `ef=64` had **1.90× lower p95**. The single-threaded graph build took
+The p95 latency of sqlite-vec exact search was **2.66×** that of Vector DB.
+Vector DB exact search took **1.48×** as long as Faiss FlatL2 at p95. Vector DB
+HNSW cut its own exact p95 by **2.21×** at 98.38% recall. At comparable recall,
+Vector DB HNSW took **1.90×** as long as Faiss HNSW at `ef=64`. The single-threaded graph build took
 9.03 s for Vector DB and 4.56 s for Faiss.
 
 ## Method
@@ -36,7 +36,7 @@ Both HNSW graphs use `M=12` and construction breadth 96. Each independently
 chooses the lowest calibration p95 with at least 95% mean recall@10 from
 `ef=16,32,64,128,256`. The selected settings are frozen before held-out
 evaluation. One recorded run shows the results for this host and corpus.
-The separate [planner benchmark](../README.md#benchmark-on-real-embeddings)
+The separate [planner benchmark](../docs/benchmarks.md#filter-aware-query-planner)
 covers metadata filters. The comparison here measures unfiltered in-memory
 retrieval. File I/O, durability, memory use, and RAG generation are outside
 its scope.

@@ -1,0 +1,138 @@
+# Benchmarks
+
+| Experiment | What it measures |
+| --- | --- |
+| [Filter-aware query planner](#filter-aware-query-planner) | Exact search, fixed HNSW, and adaptive routing over the same eligible sets |
+| [Unfiltered engine comparison](../results/engine-comparison.md) | Warm latency and recall against Faiss and sqlite-vec |
+| [Synthetic smoke benchmark](#synthetic-smoke-benchmark) | Fast local check of search, recall, and selective tags |
+| [End-to-end CLI baseline](performance.md#cli-baseline) | Process startup, checked file loading, and graph construction on the user path |
+
+The recorded timings are specific to the host, corpus, query distribution, and
+timing boundaries of each experiment.
+
+## Filter-aware query planner
+
+```sh
+make
+uv run --script tools/prepare_embeddings.py --download \
+  --expected-input-sha256 51004cb0ae962159f0db507a51fec2b395de14b166f55976c89f16bd2f8b6391
+run_dir="$(mktemp -d)"
+./build/vector-db bench-real build/datasets/glove25-25000.vdbemb "$run_dir/glove.policy" \
+  > "$run_dir/glove-planner.csv"
+uv run --no-project --with matplotlib python tools/plot_benchmark.py \
+  "$run_dir/glove-planner.csv" "$run_dir/glove-planner.png" \
+  --title 'Vector search on GloVe-25'
+```
+
+The preparation script samples 25,000 pretrained 25-dimensional Twitter GloVe
+vectors from the ANN-Benchmarks training split and takes 512 calibration and
+512 held-out queries from disjoint rows in the test split. It normalizes the
+vectors so squared L2 follows cosine ranking, up to float32 rounding. It writes
+a manifest with checksums, seeds, and source indices. The C benchmark
+recomputes exact top-10 on the sampled corpus. [Stanford GloVe](https://nlp.stanford.edu/projects/glove/) · [ANN-Benchmarks datasets](https://github.com/erikbern/ann-benchmarks#data-sets)
+
+Stable hash tags yield nested eligible shares from 1% to 100%. The same queries
+and eligible set are used by every method within a share. Calibration keeps the
+lowest-p95 HNSW plan with at least 95% mean recall@10 and a lower p95 than
+exact search. The benchmark freezes that policy and evaluates it alongside
+exact search and fixed HNSW at `ef=128` on held-out queries. Recall is the
+share of exact top-10 IDs recovered. The fixed graph search can return fewer
+than ten results for selective tags.
+
+Measurements cover warm, single-threaded search calls and include per-query
+allocations and any exact fallback. They exclude data loading, eligibility-list
+and graph construction, calibration, and output. The tags are controlled
+assignments independent of vector meaning. This experiment measures one corpus
+and tag assignment.
+
+### Held-out results
+
+In the recorded macOS arm64 run, exact recall was 100% in each bucket. Values
+below pair recall@10 with p95 query latency.
+
+| Eligible | Exact p95 | Fixed HNSW recall / p95 | Planner route | Planner recall / p95 |
+| ---: | ---: | ---: | --- | ---: |
+| 1% | 4 µs | 12.81% / 53 µs | Exact | 100% / 4 µs |
+| 5% | 11 µs | 61.27% / 58 µs | Exact | 100% / 11 µs |
+| 10% | 21 µs | 94.86% / 58 µs | Exact | 100% / 18 µs |
+| 20% | 36 µs | 98.40% / 51 µs | Exact | 100% / 34 µs |
+| 35% | 59 µs | 99.24% / 57 µs | HNSW, `ef=64` | 96.95% / 28 µs |
+| 50% | 75 µs | 99.47% / 57 µs | HNSW, `ef=128` | 99.47% / 60 µs |
+| 75% | 115 µs | 99.69% / 60 µs | HNSW, `ef=64` | 98.26% / 35 µs |
+| 100% | 161 µs | 99.69% / 66 µs | HNSW, `ef=32` | 94.59% / 18 µs |
+
+Across three runs, the planner chose exact through the 20% bucket and HNSW
+starting at 35%. The selected breadths at 50% and 75% varied with the measured
+latency. In the unfiltered case, the chosen breadth reached 95.27% recall
+during calibration and fell to 94.59% on held-out queries. It returned ten
+hits per query, so the short-result fallback never fired. Graph construction
+took 1.35 seconds in the recorded run.
+
+[Plot](../results/glove25-planner.png) · [Full calibration and evaluation CSV](../results/glove25-planner.csv) · [Calibrated policy](../results/glove25.policy)
+
+### Buffered policy on a fresh holdout
+
+`bench-real-guarded` uses a two-percentage-point buffer above the 95% target.
+It chooses the fastest approximate setting with mean calibration recall of at
+least 97% and a lower median p95 across three timing passes than exact search.
+The original benchmark mode continues to run the one-pass calibration.
+
+```sh
+make
+uv run --script tools/prepare_embeddings.py \
+  --prior-manifest build/datasets/glove25-25000.manifest.json \
+  --output build/datasets/glove25-25000-fresh-holdout.vdbemb \
+  --seed 20261212
+run_dir="$(mktemp -d)"
+./build/vector-db bench-real-guarded build/datasets/glove25-25000-fresh-holdout.vdbemb \
+  "$run_dir/guarded.policy" --baseline results/glove25.policy > "$run_dir/guarded.csv"
+```
+
+The comparison retains the original 25,000 corpus rows and 512 calibration
+queries byte for byte. The new 512-query evaluation split excludes source
+rows and duplicate vectors from the original evaluation and calibration
+splits. Both policies are frozen when measured on the new queries. The
+prepared binary has SHA-256
+`149f219d127c559cc9cb2c657d51e759f19a0957e14b1ed3d16d811ff3ab0520`.
+
+| Eligible | Prior policy recall / p95 | Buffered policy recall / p95 | Exact p95 |
+| ---: | ---: | ---: | ---: |
+| 35% | 96.72% / 32 µs | 99.10% / 52 µs | 56 µs |
+| 50% | 99.41% / 52 µs | 97.54% / 29 µs | 81 µs |
+| 75% | 97.89% / 28 µs | 97.89% / 27 µs | 116 µs |
+| 100% | 94.63% / 17 µs | 98.38% / 28 µs | 153 µs |
+
+In the recorded GloVe runs, the buffered planner switched from exact search to
+HNSW at 35% eligibility. Both calibration runs chose the same breadth in each
+bucket. The buffered policy cleared 95%
+recall on all eight evaluation buckets without any short-result fallback.
+These figures are from the second run. At 100% eligibility, prior-policy p95
+ranged from 17 to 56 µs and buffered-policy p95 from 28 to 39 µs. The
+experiment measures the combined effect of the recall buffer and repeated
+timing on this corpus. The buffer is a heuristic for held-out recall.
+
+[Full follow-up CSV](../results/glove25-guarded.csv) · [Buffered policy](../results/glove25-guarded.policy)
+
+## Synthetic smoke benchmark
+
+```sh
+./build/vector-db bench 10000 128 64
+```
+
+This builds a graph over 10,000 synthetic 64-dimensional vectors and measures
+128 independently sampled queries. Exact results for the same query and tag are
+the recall baseline. The timings cover warm, single-threaded searches, including
+their allocations. File I/O and index construction are outside the timing.
+[ANN-Benchmarks paper](https://arxiv.org/abs/1807.05614)
+
+One local arm64 macOS run with Apple Clang 21 at `-O3` yielded these results.
+
+| Eligible vectors | Search | Recall@10 | p95 |
+| --- | --- | ---: | ---: |
+| 100% | Exact | 100% | 183 µs |
+| 100% | HNSW, `ef=64` | 99.77% | 32 µs |
+| 5% | Exact | 100% | 14 µs |
+| 5% | HNSW, `ef=256` | 97.73% | 78 µs |
+
+With a selective tag, graph traversal spends much of its candidate budget on
+vectors it later discards. A scan computes distance only for eligible vectors.

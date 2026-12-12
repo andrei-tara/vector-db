@@ -1,0 +1,48 @@
+# Engine design
+
+## Scope
+
+Vector DB stores vectors, unsigned 64-bit IDs, and one unsigned 32-bit tag
+per vector. Dimensions are fixed when the file is created. The store is
+insert-only and designed for a local filesystem. Search loads vectors into
+memory. HNSW is built in each process that needs it and can be reused across
+all queries in a batch. Application text and metadata live outside the store.
+
+## Storage and recovery
+
+A versioned header records the dimension. Each fixed-size frame stores an
+ID, a tag, the little-endian float32 vector, and a checksum. Writers take an
+exclusive file lock and sync after each append. Linux and macOS use POSIX
+locks and Windows uses a Win32 byte-range lock.
+
+Readers accept the complete prefix of a short final frame. The next append
+truncates the incomplete tail before writing. An invalid checksum in a full
+frame causes the read to fail. If syncing an append fails, reopen the file and
+check whether the ID exists before retrying. Tests cover concurrent writers,
+partial-tail recovery, and, on POSIX, a writer interrupted mid-record.
+[Store implementation](../src/store.c) · [CLI tests](../tests/test_cli.py)
+
+## Search paths
+
+| Path | Behavior |
+| --- | --- |
+| Exact | Computes squared L2 distance for eligible rows. Ties resolve by ID. |
+| HNSW | Builds a deterministic multilayer graph. Traversal visits rows of any tag and filters the retained candidates before returning hits. |
+| Planner | Counts eligible rows, selects exact or HNSW from a calibrated policy, and falls back to exact if HNSW returns too few eligible hits. |
+
+[Search implementation](../src/search.c) · [HNSW implementation](../src/hnsw.c) · [HNSW paper](https://arxiv.org/abs/1603.09320)
+
+## Query planner
+
+A policy records the corpus size, vector dimension, requested `k`, recall
+target, and an HNSW breadth for each eligibility bucket. Given a matching
+corpus shape, the planner chooses the closest calibrated percentage at or
+below the eligible share. It uses exact search below 1% eligibility, when the
+shape or requested `k` differs, or when fewer than `k` rows are eligible.
+
+Calibration measures mean recall over example queries. Returning the required
+number of hits can still miss closer neighbors. Use representative vectors,
+filters, and questions when calibrating a policy. The observed switch at 35%
+was specific to [the recorded GloVe workload](benchmarks.md#filter-aware-query-planner).
+
+[Planner source](../src/planner.c) · [CLI usage](usage.md#command-line)
