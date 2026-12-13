@@ -6,6 +6,7 @@
 | [Unfiltered engine comparison](../results/engine-comparison.md) | Warm latency and recall against Faiss and sqlite-vec |
 | [Exact search at 200,000 and 1,000,000 vectors](performance.md#exact-search-at-larger-scales) | Exact-scan speedup and the HNSW crossover at a 95% recall target |
 | [DEEP10M](performance.md#deep10m) | Exact search, HNSW at shared recall targets, and planner routing by filter selectivity |
+| [Five-engine DEEP10M comparison](performance.md#five-engine-deep10m-comparison) | Vector DB, Faiss, hnswlib, USearch, and LanceDB at 95% and 99% recall@10 |
 | [DEEP10M HNSW workspaces](performance.md#hnsw-workspaces-on-deep10m) | Paired workspace timings and filtered comparisons against Faiss |
 | [DEEP10M HNSW distance screening](performance.md#hnsw-distance-screening-on-deep10m) | Warm latency at identical results with and without distance screening |
 | [DEEP10M compact HNSW adjacency](performance.md#compact-hnsw-adjacency-on-deep10m) | Graph allocation, process RSS, and paired warm query latency |

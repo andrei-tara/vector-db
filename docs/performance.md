@@ -504,6 +504,52 @@ uv run --script tools/measure_deep10m.py build/deep10m planner --shared-faiss-gr
 [Shared-graph results](../results/deep10m-shared-graph.json) ·
 [Benchmark source](../tools/measure_deep10m.py)
 
+## Five-engine DEEP10M comparison
+
+All five engines used the same 10 million DEEP vectors and 128 held-out
+queries. Each engine loaded its own index and used one search worker.
+The chart reports p95 at 95% and 99% recall@10 by interpolating across
+measured settings. LanceDB used IVF-HNSW-SQ with 128 partitions and
+full-precision refinement. Vector DB, Faiss, hnswlib and USearch used
+float32 HNSW with `M=12` and construction breadth 96.
+
+| Engine | Estimated p95 at 95% recall@10 | Estimated p95 at 99% recall@10 |
+| --- | ---: | ---: |
+| Vector DB HNSW | 0.52 ms | 1.79 ms |
+| Faiss HNSWFlat | 0.60 ms | 1.73 ms |
+| hnswlib | 0.47 ms | 2.27 ms |
+| USearch HNSW | 1.46 ms | 5.07 ms |
+| LanceDB IVF-HNSW-SQ | 16.89 ms | 60.98 ms |
+
+[Comparison chart](../results/vector-db-comparison.png) ·
+[DEEP10M measurements and settings](../results/vector-db-deep10m-peer-comparison.json)
+
+Prepare the [DEEP10M fixtures](#deep10m) and existing Vector DB and Faiss
+indexes before running the peer benchmark. Build the peer indexes once,
+then run the search measurements with the builders idle.
+
+```sh
+make benchmark-lib
+export PYTHONPATH="$PWD"
+uv run --python 3.12 --script tools/measure_deep10m_peers.py build/deep10m build hnswlib --threads 3
+uv run --python 3.12 --script tools/measure_deep10m_peers.py build/deep10m build usearch --threads 7
+LANCE_CPU_THREADS=3 LANCE_IO_THREADS=2 uv run --python 3.12 --script \
+  tools/measure_deep10m_peers.py build/deep10m build lancedb
+for engine in vdb faiss hnswlib usearch lancedb; do
+  uv run --python 3.12 --script tools/measure_deep10m_peers.py build/deep10m measure "$engine" \
+    > "build/deep10m/peers/$engine.json"
+done
+```
+
+Render the recorded comparisons from their saved measurements.
+
+```sh
+uv run --python 3.12 --script tools/plot_engine_comparison.py \
+  results/vector-db-deep10m-peer-comparison.json \
+  results/vector-db-sift1m-comparison.json \
+  results/glove25-engine-comparison.csv results/vector-db-comparison.png
+```
+
 ## HNSW workspaces on DEEP10M
 
 Read sessions and batch searches keep a workspace for each open HNSW
