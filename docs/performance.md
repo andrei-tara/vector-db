@@ -579,14 +579,49 @@ uv run --script tools/measure_hnsw_workspace.py build/deep10m faiss-filter
 [Raw workspace results](../results/deep10m-hnsw-workspace.json) ·
 [Workspace benchmark source](../tools/measure_hnsw_workspace.py)
 
+## HNSW distance screening on DEEP10M
+
+Once the HNSW candidate heap fills, the search checks each candidate's
+squared L2 distance in 32-coordinate blocks against a padded cutoff. It
+skips candidates whose partial distance already exceeds the cutoff and
+uses the original ordered double sum for survivors. This applies to the
+query's base-layer walk for vectors of at least 96 dimensions.
+
+Two Apple Clang 21 `-O3` builds shared the same resident graph on an Apple
+M4 and reused one search workspace each. The benchmark reports median p95
+across three alternating passes over 128 held-out DEEP10M queries per
+workload, with a single search thread and `k=10`. Every paired search
+returned identical ranked IDs and squared distances. Neither build used
+exact fallback for these queries. The filtered rows use seeded synthetic tags.
+
+| Eligible rows | HNSW `ef` | Recall@10 | Before p95 | Screened p95 | Reduction |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100% | 192 | 94.45% | 0.65 ms | 0.43 ms | 33% |
+| 100% | 1024 | 99.22% | 4.26 ms | 2.52 ms | 41% |
+| 5% | 4096 | 99.45% | 10.89 ms | 7.05 ms | 35% |
+| 10% | 6144 | 99.84% | 17.27 ms | 12.22 ms | 29% |
+
+Prepare the [DEEP10M fixtures](#deep10m) before running the paired benchmark.
+
+```sh
+git worktree add --detach build/screen-before a2f9f59
+make -C build/screen-before benchmark-lib
+make benchmark-lib
+export PYTHONPATH="$PWD"
+uv run --script tools/measure_hnsw_workspace.py build/deep10m paired-screen \
+  --baseline-library build/screen-before/build/libvdb-benchmark.so
+```
+
+[Raw distance screening results](../results/deep10m-hnsw-distance-screening.json)
+
 ## Optimization order
 
 | Priority | Proposed change | How to judge it |
 | --- | --- | --- |
 | 1 | Add bulk ingestion through one store handle. Index existing IDs to avoid a linear duplicate check on every row. Define per-record or explicit group durability semantics before changing sync behavior. | Compare rows/s and p95 at 1k, 25k, and 100k inserts. Record sync boundaries. Interrupt writers and verify the resulting file, duplicate handling, and old-format compatibility. |
-| 2 | Profile HNSW distances and memory access at realistic dimensions. Try AVX2 on x86-64 and NEON on arm64 with a scalar fallback. Keep a float64 oracle for top-k correctness and near ties. | Compare warm p95/p99, allocations per query, peak RSS, and graph build time. Keep exact top-k, deterministic tie handling, and the same held-out ANN recall target. |
-| 3 | Build per-tag posting lists so a selective query can read the eligible rows directly. Compare a bounded HNSW expansion step with exact fallback, using eligible count, vector dimension, and measured candidate yield to choose. | Compare recall, latency, visited rows, and fallback rate per filter bucket on both independent tags and embedding-correlated tags. Calibrate on separate queries and report short results. |
-| 4 | After measuring memory bandwidth, test float16 or int8 candidate distances with float32 reranking, and cache-friendly batching or parallel query execution. | Compare recall–latency curves, queries/s, bytes per vector, build cost, and peak RSS. Report single-thread latency separately from batched and concurrent throughput. |
+| 2 | Store adjacency row numbers in 32 bits where the row count permits, then evaluate ordering vector and graph rows together for better cache locality. [Graph reordering study](https://papers.neurips.cc/paper_files/paper/2022/hash/fb44a668c2d4bc984e9d6ca261262cbb-Abstract-Conference.html) | Isolate the gain of each change on DEEP10M. Measure p95/p99 and peak RSS and verify ordered IDs and distances against the original graph. |
+| 3 | Build per-tag posting lists for selective scans and compare predicate-aware traversal with exact fallback. [ACORN](https://arxiv.org/abs/2403.04871) | Compare recall, latency, visited rows, and fallback rate per filter bucket on both independent tags and embedding-correlated tags. Calibrate on separate queries. |
+| 4 | Compare the current prefix layout with PCA-ordered distance refinement and compressed candidate scoring on wider embeddings. [Panorama](https://arxiv.org/abs/2510.00566) · [RaBitQ](https://arxiv.org/abs/2405.12497) | Compare recall–latency curves, bytes per vector, build cost, and peak RSS. Report single-thread latency separately from batched throughput. |
 
 ### Read-session lifecycle
 

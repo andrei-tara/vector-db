@@ -7,6 +7,7 @@
 | [Exact search at 200,000 and 1,000,000 vectors](performance.md#exact-search-at-larger-scales) | Exact-scan speedup and the HNSW crossover at a 95% recall target |
 | [DEEP10M](performance.md#deep10m) | Exact search, HNSW at shared recall targets, and planner routing by filter selectivity |
 | [DEEP10M HNSW workspaces](performance.md#hnsw-workspaces-on-deep10m) | Paired workspace timings and filtered comparisons against Faiss |
+| [DEEP10M HNSW distance screening](performance.md#hnsw-distance-screening-on-deep10m) | Warm latency at identical results with and without distance screening |
 | [Synthetic smoke benchmark](#synthetic-smoke-benchmark) | Fast local check of search, recall, and selective tags |
 | [End-to-end CLI baseline](performance.md#cli-baseline) | Process startup, checked file loading, and graph construction on the user path |
 | [Persistent read-session benchmark](performance.md#persistent-read-session-benchmark) | Repeated Python queries with a resident snapshot, a fresh process, or a single batch |
