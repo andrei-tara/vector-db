@@ -165,12 +165,13 @@ static size_t greedy_descent(
 )
 {
     Candidate nearest = candidate(graph, query, entry);
+    bool wide = wide_neighbors(graph->data->count);
     for (;;) {
         size_t from = nearest.row;
-        const size_t *links = neighbors_at(graph, from, level);
+        NeighborList links = neighbors_at(graph, from, level, wide);
         size_t degree = graph->nodes[from].degrees[level];
         for (size_t i = 0; i < degree; ++i) {
-            Candidate next = candidate(graph, query, links[i]);
+            Candidate next = candidate(graph, query, neighbor_row(links, i));
             if (closer(next, nearest)) {
                 nearest = next;
             }
@@ -205,6 +206,7 @@ static bool search_layer(
     }
 
     size_t dimensions = graph->data->dimensions;
+    bool wide = wide_neighbors(graph->data->count);
     screen_distances = screen_distances && dimensions >= SCREEN_MIN_DIMENSIONS;
     /* A distance can only be pruned once the nearest heap is full. */
     double cutoff = screen_distances && ef == 1
@@ -215,10 +217,10 @@ static bool search_layer(
             break;
         }
 
-        const size_t *links = neighbors_at(graph, current.row, level);
+        NeighborList links = neighbors_at(graph, current.row, level, wide);
         size_t degree = graph->nodes[current.row].degrees[level];
         for (size_t i = 0; i < degree; ++i) {
-            size_t row = links[i];
+            size_t row = neighbor_row(links, i);
             if (search->visited[row] == search->generation) {
                 continue;
             }
@@ -252,7 +254,7 @@ static size_t select_neighbors(
     const Candidate *ranked,
     size_t count,
     size_t limit,
-    size_t *selected
+    NeighborList selected
 )
 {
     size_t length = 0;
@@ -261,7 +263,7 @@ static size_t select_neighbors(
         bool diverse = true;
         for (size_t j = 0; j < length; ++j) {
             double distance = vdb_distance(
-                proposed, vector_at(graph, selected[j]), graph->data->dimensions
+                proposed, vector_at(graph, neighbor_row(selected, j)), graph->data->dimensions
             );
             if (distance < ranked[i].distance) {
                 diverse = false;
@@ -269,37 +271,37 @@ static size_t select_neighbors(
             }
         }
         if (diverse) {
-            selected[length++] = ranked[i].row;
+            set_neighbor(selected, length++, ranked[i].row);
         }
     }
 
     /* Fill remaining slots with the closest candidates skipped by the heuristic. */
     for (size_t i = 0; i < count && length < limit; ++i) {
         size_t j = 0;
-        while (j < length && selected[j] != ranked[i].row) {
+        while (j < length && neighbor_row(selected, j) != ranked[i].row) {
             ++j;
         }
         if (j == length) {
-            selected[length++] = ranked[i].row;
+            set_neighbor(selected, length++, ranked[i].row);
         }
     }
     return length;
 }
 
-static void connect_back(VdbGraph *graph, size_t owner, size_t row, unsigned level)
+static void connect_back(VdbGraph *graph, size_t owner, size_t row, unsigned level, bool wide)
 {
-    size_t *links = neighbors_at(graph, owner, level);
+    NeighborList links = neighbors_at(graph, owner, level, wide);
     uint8_t *degree = &graph->nodes[owner].degrees[level];
     size_t limit = level == 0 ? BASE_DEGREE : M;
     if (*degree < limit) {
-        links[(*degree)++] = row;
+        set_neighbor(links, (*degree)++, row);
         return;
     }
 
     Candidate ranked[BASE_DEGREE + 1];
     const float *query = vector_at(graph, owner);
     for (size_t i = 0; i < limit; ++i) {
-        ranked[i] = candidate(graph, query, links[i]);
+        ranked[i] = candidate(graph, query, neighbor_row(links, i));
     }
     ranked[limit] = candidate(graph, query, row);
     qsort(ranked, limit + 1, sizeof(*ranked), rank_candidate);
@@ -311,6 +313,7 @@ static bool insert_node(VdbGraph *graph, VdbSearchWorkspace *search, size_t row)
     const float *query = vector_at(graph, row);
     unsigned level = graph->top;
     size_t entry = graph->entry;
+    bool wide = wide_neighbors(graph->data->count);
     while (level > graph->nodes[row].level) {
         entry = greedy_descent(graph, query, entry, level);
         --level;
@@ -320,13 +323,13 @@ static bool insert_node(VdbGraph *graph, VdbSearchWorkspace *search, size_t row)
         if (!search_layer(graph, search, query, entry, level, EF_CONSTRUCTION, false)) {
             return false;
         }
-        size_t *links = neighbors_at(graph, row, level);
+        NeighborList links = neighbors_at(graph, row, level, wide);
         size_t degree = select_neighbors(
             graph, search->nearest.items, search->nearest.count, M, links
         );
         graph->nodes[row].degrees[level] = (uint8_t)degree;
         for (size_t i = 0; i < degree; ++i) {
-            connect_back(graph, links[i], row, level);
+            connect_back(graph, neighbor_row(links, i), row, level, wide);
         }
         if (level == 0) {
             break;
@@ -362,19 +365,20 @@ static uint8_t sample_level(uint64_t *random)
 static bool allocate_links(VdbGraph *graph)
 {
     const size_t count = graph->data->count;
+    const size_t width = neighbor_width(count);
     if (count > SIZE_MAX / sizeof(*graph->nodes) ||
-        count > SIZE_MAX / sizeof(*graph->base_links) / BASE_DEGREE) {
+        count > SIZE_MAX / width / BASE_DEGREE) {
         return false;
     }
     graph->nodes      = calloc(count, sizeof(*graph->nodes));
-    graph->base_links = malloc(count * BASE_DEGREE * sizeof(*graph->base_links));
+    graph->base_links = malloc(count * BASE_DEGREE * width);
     if (graph->nodes == NULL || graph->base_links == NULL) {
         return false;
     }
 
     uint64_t random = UINT64_C(0x9e3779b97f4a7c15);
     size_t upper_count = 0;
-    size_t upper_limit = SIZE_MAX / sizeof(*graph->upper_links);
+    size_t upper_limit = SIZE_MAX / width;
     for (size_t row = 0; row < count; ++row) {
         uint8_t level = sample_level(&random);
         size_t cells = (size_t)level * M;
@@ -388,7 +392,7 @@ static bool allocate_links(VdbGraph *graph)
     if (upper_count == 0) {
         return true;
     }
-    graph->upper_links = malloc(upper_count * sizeof(*graph->upper_links));
+    graph->upper_links = malloc(upper_count * width);
     return graph->upper_links != NULL;
 }
 

@@ -81,9 +81,9 @@ static bool read_links(CacheReader *reader, VdbGraph *graph, unsigned char *seen
             if (encoded == NULL) {
                 return false;
             }
-            size_t *links = neighbors_at(graph, row, level);
+            uint32_t *links = neighbors_at(graph, row, level, false).words;
             for (size_t i = 0; i < degree; ++i) {
-                uint64_t neighbor = vdb_unpack_le(encoded + i * 4, 4);
+                uint32_t neighbor = (uint32_t)vdb_unpack_le(encoded + i * 4, 4);
                 if (neighbor >= count || neighbor == row || graph->nodes[neighbor].level < level) {
                     return false;
                 }
@@ -92,7 +92,7 @@ static bool read_links(CacheReader *reader, VdbGraph *graph, unsigned char *seen
                     return false;
                 }
                 seen[neighbor / 8] |= bit;
-                links[i] = (size_t)neighbor;
+                links[i] = neighbor;
             }
             /* Only this list owns marks. Clear its touched bytes for reuse. */
             for (size_t i = 0; i < degree; ++i) {
@@ -185,7 +185,7 @@ static bool write_graph(VdbFile file, const VdbGraph *graph,
                 used = 0;
             }
             bytes[used++] = degree;
-            const size_t *links = neighbors_at(graph, row, level);
+            const uint32_t *links = neighbors_at(graph, row, level, false).words;
             for (size_t i = 0; i < degree; ++i) {
                 vdb_pack_le(bytes + used, 4, links[i]);
                 used += 4;
@@ -239,7 +239,8 @@ static bool save_graph(const char *path, const char *cache_path, const VdbStore 
 VdbGraph *vdb_graph_cached(const VdbStore *snapshot, const char *path, bool explain)
 {
     const VdbData *data = vdb_store_data(snapshot);
-    char *cache_path = data->count != 0 && (uintmax_t)data->count <= UINT32_MAX
+    /* The cache header and adjacency fields both use 32-bit integers. */
+    char *cache_path = data->count != 0 && !wide_neighbors(data->count)
         ? append_suffix(path, ".hnsw") : NULL;
     if (cache_path == NULL) {
         if (explain) {

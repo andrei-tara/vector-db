@@ -746,6 +746,14 @@ class VectorDatabaseCLI(unittest.TestCase):
                 )
         self._assert_info(1)
 
+        self._add(0, "2,4", tag=maximum_tag)
+        expected = [f"{maximum_id}\t0", "0\t1"]
+        built = self._cached_search("2,3", 2)
+        self.assertEqual(built.stdout.splitlines(), expected)
+        reopened = self._cached_search("2,3", 2)
+        self.assertIn("graph_cache=hit", reopened.stderr)
+        self.assertEqual(reopened.stdout.splitlines(), expected)
+
     def test_invalid_search_flags_are_rejected(self) -> None:
         self._add(1, "0,0")
         invalid_flags = (

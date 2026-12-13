@@ -39,6 +39,12 @@ database log remains the source of vectors and tags.
 A valid version 1 sidecar is verified against the log and rewritten as version
 2 using the existing graph. Both versions open the same `.vdb` files.
 
+Base and upper-layer adjacency arrays use unsigned 32-bit row positions for
+graphs with up to 4,294,967,295 rows. Larger in-memory graphs use two words
+per position. The engine resolves row positions to unsigned 64-bit application
+IDs when scoring candidates. Existing sidecars supply the same 32-bit positions
+to the compact graph on reopen.
+
 A successful append changes the next snapshot's cache identity. An incomplete
 tail leaves the identity of the complete prefix intact. When rebuilding, the
 engine writes a sibling temporary file and verifies the log prefix again under
