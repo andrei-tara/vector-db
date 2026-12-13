@@ -23,7 +23,7 @@ from tools.measure_cli import make_fixture
 
 
 @contextmanager
-def open_graph(index, database, corpus):
+def open_graph(index, database, corpus, *, peer=None):
     library = index.library
     library.vdb_store_snapshot.argtypes = [c.c_char_p, c.c_bool]
     library.vdb_store_snapshot.restype = c.c_void_p
@@ -31,8 +31,6 @@ def open_graph(index, database, corpus):
     library.vdb_store_data.restype = c.POINTER(Data)
     library.vdb_store_close.argtypes = [c.c_void_p]
     library.vdb_store_close.restype = None
-    library.vdb_graph_cached.argtypes = [c.c_void_p, c.c_char_p, c.c_bool]
-    library.vdb_graph_cached.restype = c.c_void_p
     path = bytes(database.resolve())
     snapshot = library.vdb_store_snapshot(path, True)
     if not snapshot:
@@ -49,11 +47,18 @@ def open_graph(index, database, corpus):
             for start in range(0, len(corpus), 32768)
         ):
             raise ValueError("Database rows differ from the embeddings")
-        index.graph = library.vdb_graph_cached(snapshot, path, True)
-        if not index.graph:
-            raise RuntimeError("Cannot open the HNSW graph")
+        # Layout comparisons load both representations over one immutable snapshot.
+        for engine in (index,) if peer is None else (index, peer):
+            load = engine.library.vdb_graph_cached
+            load.argtypes = [c.c_void_p, c.c_char_p, c.c_bool]
+            load.restype = c.c_void_p
+            engine.graph = load(snapshot, path, True)
+            if not engine.graph:
+                raise RuntimeError("Cannot open the HNSW graph")
         yield stored
     finally:
+        if peer is not None:
+            peer.close()
         index.close()
         library.vdb_store_close(snapshot)
 

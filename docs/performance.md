@@ -562,7 +562,7 @@ recall target. At 10% the Faiss calibration selected exact search from
 the tested breadths. The results apply to the seeded synthetic tag sets.
 
 After preparing the [DEEP10M fixtures](#deep10m), run these commands from
-the repository root.
+the repository root at `a2f9f59` to reproduce the workspace timings.
 
 ```sh
 git worktree add --detach build/workspace-before e5fcbc3
@@ -601,7 +601,8 @@ exact fallback for these queries. The filtered rows use seeded synthetic tags.
 | 5% | 4096 | 99.45% | 10.89 ms | 7.05 ms | 35% |
 | 10% | 6144 | 99.84% | 17.27 ms | 12.22 ms | 29% |
 
-Prepare the [DEEP10M fixtures](#deep10m) before running the paired benchmark.
+Prepare the [DEEP10M fixtures](#deep10m) and use `4dc3388` as the candidate
+build to reproduce the screening timings.
 
 ```sh
 git worktree add --detach build/screen-before a2f9f59
@@ -614,12 +615,68 @@ uv run --script tools/measure_hnsw_workspace.py build/deep10m paired-screen \
 
 [Raw distance screening results](../results/deep10m-hnsw-distance-screening.json)
 
+## Compact HNSW adjacency on DEEP10M
+
+The compact graph stores internal neighbor row positions in 32 bits on
+DEEP10M. Both Apple Clang 21 `-O3` builds loaded the same existing sidecar on
+an Apple M4. Each build opened its own graph representation over one shared
+vector snapshot and used one persistent search workspace.
+
+| Memory metric | 64-bit neighbors | 32-bit neighbors |
+| --- | ---: | ---: |
+| Base adjacency allocation | 1,920.00 MB | 960.00 MB |
+| Upper adjacency allocation | 87.24 MB | 43.62 MB |
+| Graph node and adjacency arrays | 2,327.24 MB | 1,323.62 MB |
+| Median process peak RSS | 5.75 GB | 5.33 GB |
+
+The graph reserves 240,000,000 base slots and 10,904,916 upper slots. The
+array byte counts come from the C graph allocations. RSS is the median of
+three fresh processes per build, each opening the existing cache and running
+one query at `ef=1024`. The raw file records the variation across processes.
+
+Each paired latency run timed three alternating passes over the same 128
+held-out queries per workload, using a single search thread and `k=10`.
+All paired searches returned identical ordered IDs and squared distances.
+Absolute p95 varied across repetitions, and the filtered p95 changes went
+in opposite directions across the two runs.
+
+| Eligible rows | HNSW `ef` | Recall@10 | Run 1 p95, 64 → 32 bits | Run 2 p95, 64 → 32 bits |
+| ---: | ---: | ---: | ---: | ---: |
+| 100% | 192 | 94.45% | 0.54 → 0.55 ms | 0.49 → 0.42 ms |
+| 100% | 1024 | 99.22% | 2.28 → 2.07 ms | 11.68 → 10.06 ms |
+| 5% | 4096 | 99.45% | 19.35 → 21.73 ms | 17.74 → 16.49 ms |
+| 10% | 6144 | 99.84% | 12.84 → 13.43 ms | 12.15 → 11.49 ms |
+
+With one graph per process, the unfiltered `ef=1024` workload at 99.22%
+recall measured 1.94–2.14 ms p95 with compact adjacency and 1.92–3.66 ms
+with the 64-bit layout. The direction of the change depended on run order.
+
+Prepare the [DEEP10M fixtures](#deep10m) and use the existing sidecar.
+
+```sh
+git worktree add --detach build/layout-before 4dc3388
+make -C build/layout-before all benchmark-lib
+make all benchmark-lib
+export PYTHONPATH="$PWD"
+uv run --script tools/measure_hnsw_workspace.py build/deep10m paired-layout \
+  --baseline-library build/layout-before/build/libvdb-benchmark.so
+uv run --script tools/measure_hnsw_workspace.py build/deep10m layout-memory \
+  --binary build/vector-db --baseline-binary build/layout-before/build/vector-db
+uv run --script tools/measure_hnsw_workspace.py build/deep10m single-layout \
+  --library build/layout-before/build/libvdb-benchmark.so
+uv run --script tools/measure_hnsw_workspace.py build/deep10m single-layout
+```
+
+Repeat the last two commands in reverse order to check sensitivity to process order.
+
+[Raw compact adjacency results](../results/deep10m-hnsw-compact-adjacency.json)
+
 ## Optimization order
 
 | Priority | Proposed change | How to judge it |
 | --- | --- | --- |
 | 1 | Add bulk ingestion through one store handle. Index existing IDs to avoid a linear duplicate check on every row. Define per-record or explicit group durability semantics before changing sync behavior. | Compare rows/s and p95 at 1k, 25k, and 100k inserts. Record sync boundaries. Interrupt writers and verify the resulting file, duplicate handling, and old-format compatibility. |
-| 2 | Store adjacency row numbers in 32 bits where the row count permits, then evaluate ordering vector and graph rows together for better cache locality. [Graph reordering study](https://papers.neurips.cc/paper_files/paper/2022/hash/fb44a668c2d4bc984e9d6ca261262cbb-Abstract-Conference.html) | Isolate the gain of each change on DEEP10M. Measure p95/p99 and peak RSS and verify ordered IDs and distances against the original graph. |
+| 2 | Evaluate ordering vector and graph rows together for better cache locality, using the compact graph as the baseline. [Graph reordering study](https://papers.neurips.cc/paper_files/paper/2022/hash/fb44a668c2d4bc984e9d6ca261262cbb-Abstract-Conference.html) | Measure p95/p99 and peak RSS on DEEP10M and verify ordered IDs and distances against the original graph. |
 | 3 | Build per-tag posting lists for selective scans and compare predicate-aware traversal with exact fallback. [ACORN](https://arxiv.org/abs/2403.04871) | Compare recall, latency, visited rows, and fallback rate per filter bucket on both independent tags and embedding-correlated tags. Calibrate on separate queries. |
 | 4 | Compare the current prefix layout with PCA-ordered distance refinement and compressed candidate scoring on wider embeddings. [Panorama](https://arxiv.org/abs/2510.00566) · [RaBitQ](https://arxiv.org/abs/2405.12497) | Compare recall–latency curves, bytes per vector, build cost, and peak RSS. Report single-thread latency separately from batched throughput. |
 
