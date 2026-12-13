@@ -394,6 +394,33 @@ class VectorDatabaseCLI(unittest.TestCase):
         policy.write_text("VDBPLAN1\n10 129 3 0.95\n0 0 0 0 0 0 0 0\n", encoding="ascii")
         self.assertEqual(self._search(3, query, "--tag", "7", "--policy", str(policy)), expected)
 
+    def test_wide_hnsw_screen_preserves_ties_tails_and_extreme_distances(self) -> None:
+        self.database = self.database.with_name("wide-hnsw.vdb")
+        dimensions = 97
+        self._run("init", str(self.database), str(dimensions))
+
+        def vector(first: float, last: float) -> str:
+            return ",".join(map(str, [first, *([0] * (dimensions - 2)), last]))
+
+        for record_id, first, last in (
+            (40, 1, 2.0 ** -23),
+            (90, 2.0 ** 100, 0),
+            (20, 1, 0),
+            (10, -1, 0),
+            (30, 0, 2),
+        ):
+            self._add(record_id, vector(first, last))
+
+        for query, expected in (
+            (vector(0, 0), [(10, 1.0), (20, 1.0)]),
+            (vector(0, 2), [(30, 0.0), (40, 1.0 + (2 - 2.0 ** -23) ** 2)]),
+            (vector(2.0 ** 99, 0), [(10, 2.0 ** 198), (20, 2.0 ** 198)]),
+            (vector(1, 2.0 ** -80), [(20, 2.0 ** -160), (40, 2.0 ** -46)]),
+        ):
+            for k in (1, 2):
+                with self.subTest(query=query, k=k):
+                    self.assertEqual(self._search(k, query, "--ef", str(k)), expected[:k])
+
     def test_tag_filter_limits_eligibility_before_top_k(self) -> None:
         self._seed_search_corpus()
         self.assertEqual(

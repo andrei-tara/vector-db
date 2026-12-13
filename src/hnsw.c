@@ -1,8 +1,11 @@
 #include "hnsw_internal.h"
+#include "distance_screen.h"
 
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+
+enum { DISTANCE_BLOCK = 32, SCREEN_MIN_DIMENSIONS = 96 };
 
 typedef struct {
     size_t   row;
@@ -184,7 +187,8 @@ static bool search_layer(
     const float *query,
     size_t entry,
     unsigned level,
-    size_t ef
+    size_t ef,
+    bool screen_distances
 )
 {
     search->frontier.count = 0;
@@ -200,6 +204,11 @@ static bool search_layer(
         return false;
     }
 
+    size_t dimensions = graph->data->dimensions;
+    screen_distances = screen_distances && dimensions >= SCREEN_MIN_DIMENSIONS;
+    /* A distance can only be pruned once the nearest heap is full. */
+    double cutoff = screen_distances && ef == 1
+        ? vdb_distance_cutoff(start.distance, dimensions) : FLT_MAX;
     while (search->frontier.count > 0) {
         Candidate current = heap_pop(&search->frontier);
         if (search->nearest.count == ef && closer(search->nearest.items[0], current)) {
@@ -214,6 +223,10 @@ static bool search_layer(
                 continue;
             }
             search->visited[row] = search->generation;
+            if (vdb_distance_exceeds_cutoff(query, vector_at(graph, row), dimensions,
+                                            DISTANCE_BLOCK, cutoff)) {
+                continue;
+            }
             Candidate next = candidate(graph, query, row);
             if (search->nearest.count == ef) {
                 if (!closer(next, search->nearest.items[0])) {
@@ -223,6 +236,9 @@ static bool search_layer(
             }
             if (!heap_push(&search->frontier, next) || !heap_push(&search->nearest, next)) {
                 return false;
+            }
+            if (screen_distances && search->nearest.count == ef) {
+                cutoff = vdb_distance_cutoff(search->nearest.items[0].distance, dimensions);
             }
         }
     }
@@ -301,7 +317,7 @@ static bool insert_node(VdbGraph *graph, VdbSearchWorkspace *search, size_t row)
     }
 
     for (;;) {
-        if (!search_layer(graph, search, query, entry, level, EF_CONSTRUCTION)) {
+        if (!search_layer(graph, search, query, entry, level, EF_CONSTRUCTION, false)) {
             return false;
         }
         size_t *links = neighbors_at(graph, row, level);
@@ -455,7 +471,7 @@ size_t vdb_graph_search_with_workspace(
     for (unsigned level = graph->top; level > 0; --level) {
         entry = greedy_descent(graph, query, entry, level);
     }
-    if (!search_layer(graph, workspace, query, entry, 0, ef)) {
+    if (!search_layer(graph, workspace, query, entry, 0, ef, true)) {
         return SIZE_MAX;
     }
 

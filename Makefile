@@ -6,7 +6,7 @@ LDLIBS += -lm
 BUILD ?= build
 
 ENGINE_SOURCES = src/store.c src/store_file_posix.c src/log_hash.c src/platform.c src/search.c src/hnsw.c src/graph_cache.c src/planner.c
-ENGINE_HEADERS = src/vdb.h src/store_file.h src/log_hash.h src/platform.h src/encoding.h src/hnsw_internal.h
+ENGINE_HEADERS = src/vdb.h src/store_file.h src/log_hash.h src/platform.h src/encoding.h src/hnsw_internal.h src/distance_screen.h
 SOURCES = src/main.c $(ENGINE_SOURCES) src/bench.c src/bench_real.c
 BIN     = $(BUILD)/vector-db
 
