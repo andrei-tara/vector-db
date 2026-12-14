@@ -1,0 +1,196 @@
+{
+  "benchmark": "SciFact single-pass exact document search",
+  "hardware": "Apple M4, 32 GiB RAM",
+  "baseline_revision": "05c726ac2adbbf5bf6eb6abb1aded01dc5c4ad67",
+  "filesystem_cache": "warm",
+  "machine": "macOS-27.2.1-arm64-arm-64bit",
+  "lancedb_version": "0.42.1",
+  "lancedb_threads": "single",
+  "corpus": {
+    "documents": 5183,
+    "passages": 16205,
+    "dimensions": 256,
+    "queries": 300,
+    "k": 10,
+    "lancedb_exact_prefix": 109
+  },
+  "quality": {
+    "ndcg_at_10": 0.5921261359967992,
+    "recall_at_10": 0.7127777777777778,
+    "mrr_at_10": 0.5613015873015873
+  },
+  "parity": {
+    "unique_queries": 300,
+    "max_squared_l2_delta": 2.8006674801517306E-7,
+    "native_distances_identical": true
+  },
+  "timing": {
+    "vector_db": {
+      "reopen_store": {
+        "samples": 30,
+        "p50_ms": 0.211916,
+        "p95_ms": 1.650875
+      },
+      "store_open_to_first_result": {
+        "samples": 30,
+        "p50_ms": 5.035167,
+        "p95_ms": 9.507625
+      },
+      "reopen_to_first_result": {
+        "samples": 30,
+        "p50_ms": 22.103708,
+        "p95_ms": 35.615541
+      },
+      "warm_text_query": {
+        "samples": 900,
+        "p50_ms": 0.384541,
+        "p95_ms": 0.833667
+      }
+    },
+    "vector_db_baseline": {
+      "reopen_store": {
+        "samples": 30,
+        "p50_ms": 0.219625,
+        "p95_ms": 0.480416
+      },
+      "store_open_to_first_result": {
+        "samples": 30,
+        "p50_ms": 5.282209,
+        "p95_ms": 7.969041
+      },
+      "reopen_to_first_result": {
+        "samples": 30,
+        "p50_ms": 21.923292,
+        "p95_ms": 35.3295
+      },
+      "warm_text_query": {
+        "samples": 900,
+        "p50_ms": 0.650917,
+        "p95_ms": 1.133542
+      }
+    },
+    "lancedb": {
+      "reopen_store": {
+        "samples": 30,
+        "p50_ms": 0.939709,
+        "p95_ms": 4.501667
+      },
+      "store_open_to_first_result": {
+        "samples": 30,
+        "p50_ms": 7.198417,
+        "p95_ms": 44.418459
+      },
+      "reopen_to_first_result": {
+        "samples": 30,
+        "p50_ms": 23.594375,
+        "p95_ms": 74.351042
+      },
+      "warm_text_query": {
+        "samples": 900,
+        "p50_ms": 4.577208,
+        "p95_ms": 8.08375
+      }
+    }
+  },
+  "stored_bytes": {
+    "vector_db": 24997815,
+    "vector_db_baseline": 24997815,
+    "lancedb": 21368392
+  },
+  "repeat": {
+    "machine": "macOS-27.2.1-arm64-arm-64bit",
+    "lancedb_version": "0.42.1",
+    "lancedb_threads": "single",
+    "corpus": {
+      "documents": 5183,
+      "passages": 16205,
+      "dimensions": 256,
+      "queries": 300,
+      "k": 10,
+      "lancedb_exact_prefix": 109
+    },
+    "quality": {
+      "ndcg_at_10": 0.5921261359967992,
+      "recall_at_10": 0.7127777777777778,
+      "mrr_at_10": 0.5613015873015873
+    },
+    "parity": {
+      "unique_queries": 300,
+      "max_squared_l2_delta": 2.8006674801517306E-7,
+      "native_distances_identical": true
+    },
+    "timing": {
+      "vector_db": {
+        "reopen_store": {
+          "samples": 30,
+          "p50_ms": 0.351291,
+          "p95_ms": 1.624459
+        },
+        "store_open_to_first_result": {
+          "samples": 30,
+          "p50_ms": 6.364292,
+          "p95_ms": 19.273834
+        },
+        "reopen_to_first_result": {
+          "samples": 30,
+          "p50_ms": 30.340833,
+          "p95_ms": 142.003041
+        },
+        "warm_text_query": {
+          "samples": 900,
+          "p50_ms": 0.386541,
+          "p95_ms": 0.900541
+        }
+      },
+      "vector_db_baseline": {
+        "reopen_store": {
+          "samples": 30,
+          "p50_ms": 0.373666,
+          "p95_ms": 1.652375
+        },
+        "store_open_to_first_result": {
+          "samples": 30,
+          "p50_ms": 6.7025,
+          "p95_ms": 20.164709
+        },
+        "reopen_to_first_result": {
+          "samples": 30,
+          "p50_ms": 29.017541,
+          "p95_ms": 128.96475
+        },
+        "warm_text_query": {
+          "samples": 900,
+          "p50_ms": 0.661416,
+          "p95_ms": 1.284
+        }
+      },
+      "lancedb": {
+        "reopen_store": {
+          "samples": 30,
+          "p50_ms": 1.370083,
+          "p95_ms": 6.461667
+        },
+        "store_open_to_first_result": {
+          "samples": 30,
+          "p50_ms": 8.609875,
+          "p95_ms": 108.380959
+        },
+        "reopen_to_first_result": {
+          "samples": 30,
+          "p50_ms": 32.358542,
+          "p95_ms": 175.296042
+        },
+        "warm_text_query": {
+          "samples": 900,
+          "p50_ms": 4.849875,
+          "p95_ms": 7.4155
+        }
+      }
+    },
+    "stored_bytes": {
+      "vector_db": 24997815,
+      "vector_db_baseline": 24997815,
+      "lancedb": 21368393
+    }
+  }
+}

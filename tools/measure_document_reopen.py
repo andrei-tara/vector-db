@@ -201,10 +201,12 @@ def load_scifact(queries_path, qrels_path):
     return queries, judgments
 
 
-def verify(query_id, baseline, peer):
+def verify(query_id, baseline, peer, *, exact_distances=False):
     max_delta = 0.0
     for rank, (left, right) in enumerate(zip(baseline, peer, strict=True), 1):
-        if left[:-1] != right[:-1] or not math.isclose(left[-1], right[-1], abs_tol=1e-6, rel_tol=1e-5):
+        distances_match = (left[-1] == right[-1] if exact_distances else
+                           math.isclose(left[-1], right[-1], abs_tol=1e-6, rel_tol=1e-5))
+        if left[:-1] != right[:-1] or not distances_match:
             raise RuntimeError(f"Result mismatch at rank {rank} for SciFact query {query_id}: "
                                f"{left[:3] + left[-1:]} vs {right[:3] + right[-1:]}")
         max_delta = max(max_delta, abs(left[-1] - right[-1]))
@@ -260,6 +262,7 @@ def measure_cli(args, queries):
 
 def measure(args, lancedb):
     lib = load_native(args.library)
+    baseline = load_native(args.baseline_library) if args.baseline_library is not None else None
     queries, judgments = load_scifact(args.queries, args.qrels)
     with open_model(lib, args.model) as (fingerprint, _):
         with open_snapshot(lib, args.snapshot, fingerprint) as saved:
@@ -267,18 +270,22 @@ def measure(args, lancedb):
             documents, passages, dimensions, prefix = write_lance_table(lib, db, saved, fingerprint)
     del db
 
-    snapshots = {"vector_db": args.snapshot}
+    native = {"vector_db": (lib, args.snapshot)}
+    if baseline is not None:
+        native["vector_db_baseline"] = (baseline, args.snapshot)
     if args.eager_snapshot is not None:
-        snapshots["vector_db_eager"] = args.eager_snapshot
-    engines = (*snapshots, "lancedb")
+        native["vector_db_eager"] = (lib, args.eager_snapshot)
+    engines = (*native, "lancedb")
 
     def open_search(stack, name, fingerprint):
-        if name in snapshots:
-            return stack.enter_context(open_native_search(lib, snapshots[name], fingerprint))
+        if name in native:
+            library, path = native[name]
+            return stack.enter_context(open_native_search(library, path, fingerprint))
         return open_lance_search(lancedb, args.lance_dir, fingerprint, prefix)
 
     def verify_engines(key, ranked):
-        return max(verify(key, ranked["vector_db"], ranked[name]) for name in engines[1:])
+        return max(verify(key, ranked["vector_db"], ranked[name], exact_distances=name in native)
+                   for name in engines[1:])
 
     metrics = {name: defaultdict(list) for name in engines}
     max_delta = 0.0
@@ -329,10 +336,11 @@ def measure(args, lancedb):
                    "queries": len(queries), "k": K, "lancedb_exact_prefix": prefix},
         "quality": dict(zip(("ndcg_at_10", "recall_at_10", "mrr_at_10"),
                             (sum(values) / len(scores) for values in zip(*scores)))),
-        "parity": {"unique_queries": len(queries), "max_squared_l2_delta": max_delta},
+        "parity": {"unique_queries": len(queries), "max_squared_l2_delta": max_delta,
+                   **({"native_distances_identical": True} if baseline is not None else {})},
         "timing": {name: {metric: stats(values) for metric, values in timings.items()}
                    for name, timings in metrics.items()},
-        "stored_bytes": {**{name: path.stat().st_size for name, path in snapshots.items()},
+        "stored_bytes": {**{name: path.stat().st_size for name, (_, path) in native.items()},
                          "lancedb": sum(path.stat().st_size for path in args.lance_dir.rglob("*")
                                        if path.is_file())},
         **({"cli": measure_cli(args, queries)} if args.cli else {}),
@@ -344,6 +352,7 @@ def main():
     for name in ("library", "snapshot", "model", "queries", "qrels", "lance_dir"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--eager-snapshot", type=Path, help="include a version 1 snapshot of the same corpus")
+    parser.add_argument("--baseline-library", type=Path, help="compare an earlier build on the same snapshot")
     parser.add_argument("--cli", type=Path, help="also time fresh and resident native CLI processes")
     parser.add_argument("--lance-threads", choices=("single", "default"), default="single")
     args = parser.parse_args()

@@ -129,6 +129,28 @@ In a separate run with LanceDB's default thread settings, warm p50 was 6.03 ms
 for LanceDB and 0.89 ms for metadata-first Vector DB.
 [Metadata-first results](../results/scifact-document-lazy-reopen.json) · [Original comparison](../results/scifact-document-reopen.json) · [LanceDB exact scan API](https://lancedb.github.io/lancedb/python/python/)
 
+#### Single-pass document ranking
+
+The C search walks passages in document order. It ranks each document by its
+closest passage and keeps one winner per document. The previous search could
+repeat the vector scan with a larger candidate list when multiple hits came
+from the same document.
+
+| Warm text query | p50 | p95 |
+| --- | ---: | ---: |
+| Vector DB single pass | **0.385 ms** | **0.834 ms** |
+| Vector DB at `05c726a` | 0.651 ms | 1.134 ms |
+| LanceDB 0.42.1 exact | 4.577 ms | 8.084 ms |
+
+The three paths used the same SciFact embeddings and 300 queries. Each engine
+ran 900 timed warm queries, including query embedding and passage retrieval.
+They returned the same ranked sources, passages, and byte ranges for every
+query. Vector DB distances matched exactly before and after. LanceDB's largest
+squared L2 distance difference was `2.80e-7`. A repeat measured 0.387 / 0.901 ms
+for single pass, 0.661 / 1.284 ms for the previous build, and 4.850 / 7.416 ms
+for LanceDB.
+[Recorded results](../results/scifact-document-single-pass.json)
+
 #### Reuse the CLI process
 
 A caller can keep `search-doc-index INDEX MODEL_DIR K -` running as a local
@@ -171,6 +193,20 @@ uv run --script tools/measure_document_reopen.py build/libvdb-doc-benchmark.so \
 
 Use `--lance-threads default` and a fresh LanceDB directory to measure LanceDB
 with its default thread settings.
+
+To compare the single-pass ranker with the previous build, use the same version 2
+snapshot with both libraries. Run this from the repository root after preparing
+`$work/scifact.vdbdoc` above.
+
+```sh
+mkdir "$work/search-baseline"
+git archive 05c726a | tar -x -C "$work/search-baseline"
+make -C "$work/search-baseline" benchmark-doc-lib
+uv run --script tools/measure_document_reopen.py build/libvdb-doc-benchmark.so \
+  "$work/scifact.vdbdoc" build/static-model "$fixture/queries.tsv" "$fixture/qrels/test.tsv" \
+  "$work/lance-single-pass" --baseline-library "$work/search-baseline/build/libvdb-doc-benchmark.so" \
+  > "$work/single-pass-timings.json"
+```
 
 ## SciFact chunk-size comparison
 
