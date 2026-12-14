@@ -3,7 +3,7 @@
 
 #include <string.h>
 
-enum { DISTANCE_BLOCK = 64 };
+enum { DISTANCE_BLOCK = 64, WIDE_DISTANCE_BLOCK = 128, WIDE_DIMENSIONS = 256 };
 
 double vdb_distance(const float *left, const float *right, size_t dimensions)
 {
@@ -21,14 +21,11 @@ static bool better(VdbHit left, VdbHit right)
            (left.distance == right.distance && left.id < right.id);
 }
 
-static size_t rank_row(const VdbData *data, const float *query, size_t row,
-                       size_t k, VdbHit *out, size_t found, double *cutoff)
+static size_t rank_distance(const VdbData *data, const float *query, size_t row,
+                            size_t k, VdbHit *out, size_t found, double *cutoff)
 {
     size_t dimensions = data->dimensions;
     const float *vector = data->vectors + row * dimensions;
-    if (vdb_distance_exceeds_cutoff(query, vector, dimensions, DISTANCE_BLOCK, *cutoff)) {
-        return found;
-    }
     VdbHit hit = {
         .id       = data->ids[row],
         .distance = vdb_distance(query, vector, dimensions),
@@ -53,6 +50,18 @@ static size_t rank_row(const VdbData *data, const float *query, size_t row,
     return found;
 }
 
+static size_t rank_row(const VdbData *data, const float *query, size_t row,
+                       size_t k, VdbHit *out, size_t found, double *cutoff)
+{
+    size_t dimensions = data->dimensions;
+    size_t block_size = dimensions >= WIDE_DIMENSIONS ? WIDE_DISTANCE_BLOCK : DISTANCE_BLOCK;
+    const float *vector = data->vectors + row * dimensions;
+    if (vdb_distance_exceeds_cutoff(query, vector, dimensions, block_size, *cutoff)) {
+        return found;
+    }
+    return rank_distance(data, query, row, k, out, found, cutoff);
+}
+
 size_t vdb_exact(const VdbData *data, const float *query, size_t k,
                  const uint32_t *tag, VdbHit *out)
 {
@@ -62,7 +71,40 @@ size_t vdb_exact(const VdbData *data, const float *query, size_t k,
     }
 
     double cutoff = FLT_MAX;
-    for (size_t row = 0; row < data->count; ++row) {
+    size_t row = 0;
+#if VDB_ARM64_DISTANCE_SIMD
+    if (tag == NULL && data->dimensions == VDB_SIMD_DIMENSIONS) {
+        /* The final 32 coordinates are only needed when the prefix can still
+         * beat the cutoff. Rank survivors with the ordered double distance. */
+        enum { PREFIX = 224, D = VDB_SIMD_DIMENSIONS };
+        for (; data->count - row >= VDB_SIMD_BATCH; row += VDB_SIMD_BATCH) {
+            if (cutoff >= (double)FLT_MAX / 2.0) {
+                for (size_t i = 0; i < VDB_SIMD_BATCH; ++i) {
+                    found = rank_distance(data, query, row + i, k, out, found, &cutoff);
+                }
+                continue;
+            }
+            const float *base = data->vectors + row * D;
+            float32x4_t estimates = vdb_simd_four_distances(query, base, base + D,
+                                                            base + 2 * D, base + 3 * D, PREFIX);
+            if (vminvq_f32(estimates) > (float)cutoff) {
+                continue;
+            }
+            float prefix[VDB_SIMD_BATCH];
+            vst1q_f32(prefix, estimates);
+            for (size_t i = 0; i < VDB_SIMD_BATCH; ++i) {
+                if (prefix[i] > cutoff) {
+                    continue;
+                }
+                float tail = vdb_simd_distance(query + PREFIX, base + i * D + PREFIX, D - PREFIX);
+                if (prefix[i] + tail <= cutoff) {
+                    found = rank_distance(data, query, row + i, k, out, found, &cutoff);
+                }
+            }
+        }
+    }
+#endif
+    for (; row < data->count; ++row) {
         if (tag != NULL && data->tags[row] != *tag) {
             continue;
         }

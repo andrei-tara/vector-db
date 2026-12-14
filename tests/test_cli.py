@@ -421,6 +421,33 @@ class VectorDatabaseCLI(unittest.TestCase):
                 with self.subTest(query=query, k=k):
                     self.assertEqual(self._search(k, query, "--ef", str(k)), expected[:k])
 
+    def test_256d_search_ranks_overlapping_bounds_and_extreme_distances(self) -> None:
+        self.database = self.database.with_name("simd-256.vdb")
+        self._run("init", str(self.database), "256")
+
+        def vector(first: float, last: float) -> str:
+            return ",".join(map(str, [first, *([0] * 254), last]))
+
+        for record_id in range(100, 140):
+            self._add(record_id, vector(3.0, record_id - 99), tag=2)
+        for record_id, first, last in (
+            (1, 1.0, 2.0 ** -23),
+            (9, 1.0, 0.0),
+            (3, -1.0, 0.0),
+            (2, 0.0, 2.0 ** -80),
+            (12, 0.0, 0.0),
+            (90, 2.0 ** 100, 0.0),
+        ):
+            self._add(record_id, vector(first, last), tag=1)
+
+        query = vector(0.0, 0.0)
+        expected = [(12, 0.0), (2, 2.0 ** -160), (3, 1.0), (9, 1.0), (1, 1.0 + 2.0 ** -46)]
+        self.assertEqual(self._search(5, query), expected)
+        self.assertEqual(self._search(5, query, "--ef", "64"), expected)
+        self.assertEqual(self._search(5, query, "--ef", "64", "--tag", "1"), expected)
+        huge = vector(2.0 ** 99, 0.0)
+        self.assertEqual(self._search(5, huge, "--ef", "64"), self._search(5, huge))
+
     def test_tag_filter_limits_eligibility_before_top_k(self) -> None:
         self._seed_search_corpus()
         self.assertEqual(

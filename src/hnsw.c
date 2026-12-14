@@ -5,13 +5,31 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { DISTANCE_BLOCK = 32, SCREEN_MIN_DIMENSIONS = 96 };
+enum {
+    DISTANCE_BLOCK = 32,
+    WIDE_DISTANCE_BLOCK = 64,
+    SCREEN_MIN_DIMENSIONS = 96,
+    WIDE_DIMENSIONS = 256,
+};
+
+typedef struct {
+    float lower;
+    float upper;
+} DistanceBounds;
 
 typedef struct {
     size_t   row;
     uint64_t id;
-    double   distance;
+    union {
+        double distance;
+        DistanceBounds bounds;
+    };
 } Candidate;
+
+typedef struct {
+    const VdbData *data;
+    const float *query;
+} DistanceOrder;
 
 typedef struct {
     Candidate *items;
@@ -39,6 +57,30 @@ static bool closer(Candidate a, Candidate b)
     return a.row < b.row;
 }
 
+static bool search_closer(Candidate a, Candidate b, const DistanceOrder *order)
+{
+    if (order == NULL) {
+        return closer(a, b);
+    }
+    if (a.row == b.row) {
+        return false;
+    }
+    if (a.bounds.upper < b.bounds.lower) {
+        return true;
+    }
+    if (b.bounds.upper < a.bounds.lower) {
+        return false;
+    }
+    /* Overlapping bounds and overflow both require the ordered distance. */
+    const VdbData *data = order->data;
+    size_t dimensions = data->dimensions;
+    a.distance = vdb_distance(order->query, data->vectors + a.row * dimensions, dimensions);
+    b.distance = vdb_distance(order->query, data->vectors + b.row * dimensions, dimensions);
+    a.id = data->ids[a.row];
+    b.id = data->ids[b.row];
+    return closer(a, b);
+}
+
 static int rank_candidate(const void *left, const void *right)
 {
     Candidate a = *(const Candidate *)left;
@@ -46,12 +88,12 @@ static int rank_candidate(const void *left, const void *right)
     return closer(a, b) ? -1 : closer(b, a);
 }
 
-static bool heap_precedes(const Heap *heap, Candidate a, Candidate b)
+static bool heap_precedes(const Heap *heap, Candidate a, Candidate b, const DistanceOrder *order)
 {
-    return heap->farthest_first ? closer(b, a) : closer(a, b);
+    return heap->farthest_first ? search_closer(b, a, order) : search_closer(a, b, order);
 }
 
-static bool heap_push(Heap *heap, Candidate item)
+static bool heap_push(Heap *heap, Candidate item, const DistanceOrder *order)
 {
     if (heap->count == heap->capacity) {
         const size_t max_capacity = SIZE_MAX / sizeof(*heap->items);
@@ -75,7 +117,7 @@ static bool heap_push(Heap *heap, Candidate item)
     size_t position = heap->count++;
     while (position > 0) {
         size_t parent = (position - 1) / 2;
-        if (!heap_precedes(heap, item, heap->items[parent])) {
+        if (!heap_precedes(heap, item, heap->items[parent], order)) {
             break;
         }
         heap->items[position] = heap->items[parent];
@@ -85,24 +127,29 @@ static bool heap_push(Heap *heap, Candidate item)
     return true;
 }
 
-static Candidate heap_pop(Heap *heap)
+static void heap_replace_root(Heap *heap, Candidate last, const DistanceOrder *order)
 {
-    Candidate first = heap->items[0];
-    Candidate last  = heap->items[--heap->count];
     size_t position = 0;
     while (position < heap->count / 2) {
         size_t child = 2 * position + 1;
         if (child + 1 < heap->count &&
-            heap_precedes(heap, heap->items[child + 1], heap->items[child])) {
+            heap_precedes(heap, heap->items[child + 1], heap->items[child], order)) {
             ++child;
         }
-        if (!heap_precedes(heap, heap->items[child], last)) {
+        if (!heap_precedes(heap, heap->items[child], last, order)) {
             break;
         }
         heap->items[position] = heap->items[child];
         position              = child;
     }
     heap->items[position] = last;
+}
+
+static Candidate heap_pop(Heap *heap, const DistanceOrder *order)
+{
+    Candidate first = heap->items[0];
+    Candidate last = heap->items[--heap->count];
+    heap_replace_root(heap, last, order);
     return first;
 }
 
@@ -157,23 +204,64 @@ static Candidate candidate(const VdbGraph *graph, const float *query, size_t row
     };
 }
 
+#if VDB_ARM64_DISTANCE_SIMD
+/* Each accumulator has at most 32 terms and the reduction has three levels.
+ * Leave room for subtraction, FMA, reduction and bound rounding. The
+ * absolute margin covers underflow, including when subnormals round to zero. */
+static DistanceBounds distance_bounds(float estimate)
+{
+    float margin = estimate * (4.0f * FLT_EPSILON * (VDB_SIMD_DIMENSIONS / 8 + 8)) +
+                   8.0f * FLT_MIN * VDB_SIMD_DIMENSIONS;
+    return (DistanceBounds){estimate - margin, estimate + margin};
+}
+#endif
+
+static Candidate query_candidate(const VdbGraph *graph, const float *query, size_t row,
+                                 const DistanceOrder *order)
+{
+#if VDB_ARM64_DISTANCE_SIMD
+    if (order != NULL) {
+        float estimate = vdb_simd_distance(query, vector_at(graph, row), VDB_SIMD_DIMENSIONS);
+        return (Candidate){.row = row, .bounds = distance_bounds(estimate)};
+    }
+#else
+    (void)order;
+#endif
+    return candidate(graph, query, row);
+}
+
 static size_t greedy_descent(
     const VdbGraph *graph,
     const float *query,
     size_t entry,
-    unsigned level
+    unsigned level,
+    bool screen_distances,
+    const DistanceOrder *order
 )
 {
-    Candidate nearest = candidate(graph, query, entry);
+    Candidate nearest = query_candidate(graph, query, entry, order);
+    size_t dimensions = graph->data->dimensions;
+    size_t block_size = dimensions >= WIDE_DIMENSIONS ? WIDE_DISTANCE_BLOCK : DISTANCE_BLOCK;
+    screen_distances = screen_distances && order == NULL && dimensions >= SCREEN_MIN_DIMENSIONS;
+    double cutoff = screen_distances ? vdb_distance_cutoff(nearest.distance, dimensions) : FLT_MAX;
     bool wide = wide_neighbors(graph->data->count);
     for (;;) {
         size_t from = nearest.row;
         NeighborList links = neighbors_at(graph, from, level, wide);
         size_t degree = graph->nodes[from].degrees[level];
         for (size_t i = 0; i < degree; ++i) {
-            Candidate next = candidate(graph, query, neighbor_row(links, i));
-            if (closer(next, nearest)) {
+            size_t row = neighbor_row(links, i);
+            if (screen_distances &&
+                vdb_distance_exceeds_cutoff(query, vector_at(graph, row), dimensions,
+                                            block_size, cutoff)) {
+                continue;
+            }
+            Candidate next = query_candidate(graph, query, row, order);
+            if (search_closer(next, nearest, order)) {
                 nearest = next;
+                if (screen_distances) {
+                    cutoff = vdb_distance_cutoff(nearest.distance, dimensions);
+                }
             }
         }
         if (nearest.row == from) {
@@ -182,6 +270,60 @@ static size_t greedy_descent(
     }
 }
 
+#if VDB_ARM64_DISTANCE_SIMD
+static bool push_query_neighbor(VdbSearchWorkspace *search, size_t ef, Candidate next,
+                                const DistanceOrder *order)
+{
+    if (search->nearest.count == ef) {
+        if (!search_closer(next, search->nearest.items[0], order)) {
+            return true;
+        }
+        heap_replace_root(&search->nearest, next, order);
+    } else if (!heap_push(&search->nearest, next, order)) {
+        return false;
+    }
+    return heap_push(&search->frontier, next, order);
+}
+
+static bool score_query_neighbors(const VdbGraph *graph, VdbSearchWorkspace *search,
+                                  size_t ef, NeighborList links, size_t degree,
+                                  const DistanceOrder *order)
+{
+    const float *query = order->query;
+    size_t pending[VDB_SIMD_BATCH];
+    size_t count = 0;
+    for (size_t i = 0; i < degree; ++i) {
+        size_t row = neighbor_row(links, i);
+        if (search->visited[row] == search->generation) {
+            continue;
+        }
+        search->visited[row] = search->generation;
+        pending[count++] = row;
+        if (count != VDB_SIMD_BATCH) {
+            continue;
+        }
+        float estimates[VDB_SIMD_BATCH];
+        vst1q_f32(estimates, vdb_simd_four_distances(query, vector_at(graph, pending[0]),
+                    vector_at(graph, pending[1]), vector_at(graph, pending[2]),
+                    vector_at(graph, pending[3]), VDB_SIMD_DIMENSIONS));
+        for (size_t j = 0; j < VDB_SIMD_BATCH; ++j) {
+            Candidate hit = {.row = pending[j], .bounds = distance_bounds(estimates[j])};
+            if (!push_query_neighbor(search, ef, hit, order)) {
+                return false;
+            }
+        }
+        count = 0;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        Candidate hit = query_candidate(graph, query, pending[i], order);
+        if (!push_query_neighbor(search, ef, hit, order)) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
+
 static bool search_layer(
     const VdbGraph *graph,
     VdbSearchWorkspace *search,
@@ -189,7 +331,8 @@ static bool search_layer(
     size_t entry,
     unsigned level,
     size_t ef,
-    bool screen_distances
+    bool screen_distances,
+    const DistanceOrder *order
 )
 {
     search->frontier.count = 0;
@@ -199,26 +342,35 @@ static bool search_layer(
         search->generation = 1;
     }
 
-    Candidate start = candidate(graph, query, entry);
+    Candidate start = query_candidate(graph, query, entry, order);
     search->visited[entry] = search->generation;
-    if (!heap_push(&search->frontier, start) || !heap_push(&search->nearest, start)) {
+    if (!heap_push(&search->frontier, start, order) || !heap_push(&search->nearest, start, order)) {
         return false;
     }
 
     size_t dimensions = graph->data->dimensions;
+    size_t block_size = dimensions >= WIDE_DIMENSIONS ? WIDE_DISTANCE_BLOCK : DISTANCE_BLOCK;
     bool wide = wide_neighbors(graph->data->count);
-    screen_distances = screen_distances && dimensions >= SCREEN_MIN_DIMENSIONS;
+    screen_distances = screen_distances && order == NULL && dimensions >= SCREEN_MIN_DIMENSIONS;
     /* A distance can only be pruned once the nearest heap is full. */
     double cutoff = screen_distances && ef == 1
         ? vdb_distance_cutoff(start.distance, dimensions) : FLT_MAX;
     while (search->frontier.count > 0) {
-        Candidate current = heap_pop(&search->frontier);
-        if (search->nearest.count == ef && closer(search->nearest.items[0], current)) {
+        Candidate current = heap_pop(&search->frontier, order);
+        if (search->nearest.count == ef && search_closer(search->nearest.items[0], current, order)) {
             break;
         }
 
         NeighborList links = neighbors_at(graph, current.row, level, wide);
         size_t degree = graph->nodes[current.row].degrees[level];
+#if VDB_ARM64_DISTANCE_SIMD
+        if (order != NULL) {
+            if (!score_query_neighbors(graph, search, ef, links, degree, order)) {
+                return false;
+            }
+            continue;
+        }
+#endif
         for (size_t i = 0; i < degree; ++i) {
             size_t row = neighbor_row(links, i);
             if (search->visited[row] == search->generation) {
@@ -226,7 +378,7 @@ static bool search_layer(
             }
             search->visited[row] = search->generation;
             if (vdb_distance_exceeds_cutoff(query, vector_at(graph, row), dimensions,
-                                            DISTANCE_BLOCK, cutoff)) {
+                                            block_size, cutoff)) {
                 continue;
             }
             Candidate next = candidate(graph, query, row);
@@ -234,9 +386,9 @@ static bool search_layer(
                 if (!closer(next, search->nearest.items[0])) {
                     continue;
                 }
-                (void)heap_pop(&search->nearest);
+                (void)heap_pop(&search->nearest, NULL);
             }
-            if (!heap_push(&search->frontier, next) || !heap_push(&search->nearest, next)) {
+            if (!heap_push(&search->frontier, next, NULL) || !heap_push(&search->nearest, next, NULL)) {
                 return false;
             }
             if (screen_distances && search->nearest.count == ef) {
@@ -245,7 +397,9 @@ static bool search_layer(
         }
     }
 
-    qsort(search->nearest.items, search->nearest.count, sizeof(Candidate), rank_candidate);
+    if (order == NULL) {
+        qsort(search->nearest.items, search->nearest.count, sizeof(Candidate), rank_candidate);
+    }
     return true;
 }
 
@@ -315,12 +469,12 @@ static bool insert_node(VdbGraph *graph, VdbSearchWorkspace *search, size_t row)
     size_t entry = graph->entry;
     bool wide = wide_neighbors(graph->data->count);
     while (level > graph->nodes[row].level) {
-        entry = greedy_descent(graph, query, entry, level);
+        entry = greedy_descent(graph, query, entry, level, false, NULL);
         --level;
     }
 
     for (;;) {
-        if (!search_layer(graph, search, query, entry, level, EF_CONSTRUCTION, false)) {
+        if (!search_layer(graph, search, query, entry, level, EF_CONSTRUCTION, false, NULL)) {
             return false;
         }
         NeighborList links = neighbors_at(graph, row, level, wide);
@@ -444,6 +598,36 @@ void vdb_graph_free(VdbGraph *graph)
     free(graph);
 }
 
+static size_t score_query_hits(const VdbGraph *graph, const Heap *nearest, size_t k,
+                              const uint32_t *tag, const DistanceOrder *order, VdbHit *out)
+{
+    /* Reuse the consumed prefix of the existing allocation for the top k. */
+    Heap selected = *nearest;
+    selected.count = 0;
+    for (size_t i = 0; i < nearest->count; ++i) {
+        Candidate hit = nearest->items[i];
+        if (tag != NULL && graph->data->tags[hit.row] != *tag) {
+            continue;
+        }
+        if (selected.count == k) {
+            if (search_closer(hit, selected.items[0], order)) {
+                heap_replace_root(&selected, hit, order);
+            }
+        } else if (!heap_push(&selected, hit, order)) {
+            return SIZE_MAX;
+        }
+    }
+    size_t found = selected.count;
+    while (selected.count != 0) {
+        Candidate hit = heap_pop(&selected, order);
+        out[selected.count] = (VdbHit){
+            .id = graph->data->ids[hit.row],
+            .distance = vdb_distance(order->query, vector_at(graph, hit.row), graph->data->dimensions),
+        };
+    }
+    return found;
+}
+
 size_t vdb_graph_search_with_workspace(
     const VdbGraph *graph,
     VdbSearchWorkspace *workspace,
@@ -471,12 +655,18 @@ size_t vdb_graph_search_with_workspace(
         ef = count;
     }
 
+    DistanceOrder distance_order = {.data = graph->data, .query = query};
+    const DistanceOrder *order = VDB_ARM64_DISTANCE_SIMD && graph->data->dimensions == VDB_SIMD_DIMENSIONS
+        ? &distance_order : NULL;
     size_t entry = graph->entry;
     for (unsigned level = graph->top; level > 0; --level) {
-        entry = greedy_descent(graph, query, entry, level);
+        entry = greedy_descent(graph, query, entry, level, true, order);
     }
-    if (!search_layer(graph, workspace, query, entry, 0, ef, true)) {
+    if (!search_layer(graph, workspace, query, entry, 0, ef, true, order)) {
         return SIZE_MAX;
+    }
+    if (order != NULL) {
+        return score_query_hits(graph, &workspace->nearest, k, tag, order, out);
     }
 
     size_t found = 0;
