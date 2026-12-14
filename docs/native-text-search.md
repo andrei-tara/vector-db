@@ -98,6 +98,63 @@ in fixture order, starting with the first and taking every sixth. Build the
 snapshot over `corpus/*.txt` with a chunk size of 128. Set `K` to 10 for both
 one-shot commands and send the same query lines to the batch command.
 
+### Compare with LanceDB on SciFact
+
+The Apple M4 benchmark reopened the same 5,183 documents and 16,205 passages
+in Vector DB and LanceDB 0.42.1. Both used the same 256-dimensional float32
+vectors and the same native C query encoder. They returned the same ten ranked
+documents, passage texts, and byte ranges for all 300 labeled queries.
+Both achieved **0.5921 nDCG@10, 71.28% document recall@10, and 0.5613 MRR@10**.
+The largest squared L2 distance difference was `2.80e-7`.
+
+| Operation | Vector DB p50 / p95 | LanceDB p50 / p95 |
+| --- | ---: | ---: |
+| Reopen store, model already loaded | 6.72 / 8.77 ms | 0.98 / 2.03 ms |
+| Reopen store through first result, model already loaded | 7.32 / 10.13 ms | 6.49 / 13.62 ms |
+| Load model and reopen store through first result | 24.73 / 34.64 ms | 24.15 / 54.25 ms |
+| Warm text query | **0.67 / 1.31 ms** | 4.92 / 7.62 ms |
+
+Vector DB loads and checksums the snapshot at open. LanceDB opens the table
+handle and reads passage data during search. With the stores and models open,
+LanceDB took 7.3× as long at the median and 5.8× as long at p95. With LanceDB's
+default thread settings, its warm latency was 4.72 / 6.54 ms against Vector DB's
+0.68 / 1.35 ms. A second single-worker run from a regenerated snapshot measured
+0.76 / 3.15 ms for Vector DB and 5.83 / 12.74 ms for LanceDB.
+[Recorded results](../results/scifact-document-reopen.json)
+
+The benchmark uses a warm filesystem cache, preloaded libraries, 30 paired
+reopens, and 900 warm queries per engine. The main run sets Lance's compute
+and I/O pools to one worker each. For each query, both engines perform exact
+squared L2 search, keep the best passage per document, and materialize the
+passage text and offsets. LanceDB searches through its Python and Arrow API.
+It requests the top 109 passages in one scan, a corpus-specific bound that
+guarantees ten distinct documents. Vector DB calls its C document search via
+`ctypes`. The harness copies the LanceDB vectors directly from the checked C
+snapshot and verifies that they survive persistence bit for bit.
+[LanceDB exact scan API](https://lancedb.github.io/lancedb/python/python/) · [Lance threading](https://lance.org/guide/performance/)
+
+#### Reproduce the LanceDB comparison
+
+Prepare the pinned model and the [SciFact fixture](#reproduce). From the
+repository root on macOS or Linux, run the following with `uv`.
+
+```sh
+make all benchmark-doc-lib
+root=$PWD
+fixture=$root/build/scifact/scifact
+work=$(mktemp -d "$root/build/scifact-reopen.XXXXXX")
+mkdir "$work/corpus"
+awk -F '\t' -v corpus="$work/corpus" '{ path = corpus "/" $1 ".txt"; print $2 > path; close(path) }' \
+  "$fixture/documents.tsv"
+(cd "$work" && "$root/build/vector-db" index-docs scifact.vdbdoc "$root/build/static-model" 128 corpus/*.txt)
+uv run --script tools/measure_document_reopen.py build/libvdb-doc-benchmark.so \
+  "$work/scifact.vdbdoc" build/static-model "$fixture/queries.tsv" "$fixture/qrels/test.tsv" \
+  "$work/lance" > "$work/timings.json"
+```
+
+Use `--lance-threads default` and a fresh LanceDB directory for the run with
+LanceDB's default thread settings.
+
 ## SciFact chunk-size comparison
 
 The C benchmark used 5,183 title-and-abstract documents and all 300 labeled

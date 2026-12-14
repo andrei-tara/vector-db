@@ -1,0 +1,231 @@
+{
+  "benchmark": "SciFact exact document search after reopening",
+  "hardware": "Apple M4, 32 GiB RAM",
+  "iterations": {
+    "paired_reopens": 30,
+    "warm_passes": 3,
+    "warmup_queries_per_engine": 10
+  },
+  "filesystem_cache": "warm",
+  "runs": [
+    {
+      "machine": "macOS-27.2.1-arm64-arm-64bit",
+      "lancedb_version": "0.42.1",
+      "lancedb_threads": "single",
+      "corpus": {
+        "documents": 5183,
+        "passages": 16205,
+        "dimensions": 256,
+        "queries": 300,
+        "k": 10,
+        "lancedb_exact_prefix": 109
+      },
+      "quality": {
+        "ndcg_at_10": 0.5921261359967992,
+        "recall_at_10": 0.7127777777777778,
+        "mrr_at_10": 0.5613015873015873
+      },
+      "parity": {
+        "unique_queries": 300,
+        "max_squared_l2_delta": 2.8006674801517306E-7
+      },
+      "timing": {
+        "vector_db": {
+          "reopen_store": {
+            "samples": 30,
+            "p50_ms": 6.718417,
+            "p95_ms": 8.772708
+          },
+          "store_open_to_first_result": {
+            "samples": 30,
+            "p50_ms": 7.3225,
+            "p95_ms": 10.134041
+          },
+          "reopen_to_first_result": {
+            "samples": 30,
+            "p50_ms": 24.726667,
+            "p95_ms": 34.638083
+          },
+          "warm_text_query": {
+            "samples": 900,
+            "p50_ms": 0.670709,
+            "p95_ms": 1.30725
+          }
+        },
+        "lancedb": {
+          "reopen_store": {
+            "samples": 30,
+            "p50_ms": 0.984084,
+            "p95_ms": 2.03375
+          },
+          "store_open_to_first_result": {
+            "samples": 30,
+            "p50_ms": 6.494916,
+            "p95_ms": 13.616417
+          },
+          "reopen_to_first_result": {
+            "samples": 30,
+            "p50_ms": 24.146625,
+            "p95_ms": 54.248625
+          },
+          "warm_text_query": {
+            "samples": 900,
+            "p50_ms": 4.920708,
+            "p95_ms": 7.615833
+          }
+        }
+      },
+      "stored_bytes": {
+        "vector_db": 24873415,
+        "lancedb": 21368393
+      },
+      "run": "single-worker comparison"
+    },
+    {
+      "machine": "macOS-27.2.1-arm64-arm-64bit",
+      "lancedb_version": "0.42.1",
+      "lancedb_threads": "default",
+      "corpus": {
+        "documents": 5183,
+        "passages": 16205,
+        "dimensions": 256,
+        "queries": 300,
+        "k": 10,
+        "lancedb_exact_prefix": 109
+      },
+      "quality": {
+        "ndcg_at_10": 0.5921261359967992,
+        "recall_at_10": 0.7127777777777778,
+        "mrr_at_10": 0.5613015873015873
+      },
+      "parity": {
+        "unique_queries": 300,
+        "max_squared_l2_delta": 2.8006674801517306E-7
+      },
+      "timing": {
+        "vector_db": {
+          "reopen_store": {
+            "samples": 30,
+            "p50_ms": 6.17275,
+            "p95_ms": 14.266042
+          },
+          "store_open_to_first_result": {
+            "samples": 30,
+            "p50_ms": 6.896416,
+            "p95_ms": 15.104167
+          },
+          "reopen_to_first_result": {
+            "samples": 30,
+            "p50_ms": 23.232208,
+            "p95_ms": 39.408708
+          },
+          "warm_text_query": {
+            "samples": 900,
+            "p50_ms": 0.680333,
+            "p95_ms": 1.350125
+          }
+        },
+        "lancedb": {
+          "reopen_store": {
+            "samples": 30,
+            "p50_ms": 0.939875,
+            "p95_ms": 1.33675
+          },
+          "store_open_to_first_result": {
+            "samples": 30,
+            "p50_ms": 5.752125,
+            "p95_ms": 6.804125
+          },
+          "reopen_to_first_result": {
+            "samples": 30,
+            "p50_ms": 22.328708,
+            "p95_ms": 31.37425
+          },
+          "warm_text_query": {
+            "samples": 900,
+            "p50_ms": 4.717625,
+            "p95_ms": 6.53575
+          }
+        }
+      },
+      "stored_bytes": {
+        "vector_db": 24873415,
+        "lancedb": 21368393
+      },
+      "run": "LanceDB default workers"
+    },
+    {
+      "machine": "macOS-27.2.1-arm64-arm-64bit",
+      "lancedb_version": "0.42.1",
+      "lancedb_threads": "single",
+      "corpus": {
+        "documents": 5183,
+        "passages": 16205,
+        "dimensions": 256,
+        "queries": 300,
+        "k": 10,
+        "lancedb_exact_prefix": 109
+      },
+      "quality": {
+        "ndcg_at_10": 0.5921261359967992,
+        "recall_at_10": 0.7127777777777778,
+        "mrr_at_10": 0.5613015873015873
+      },
+      "parity": {
+        "unique_queries": 300,
+        "max_squared_l2_delta": 2.8006674801517306E-7
+      },
+      "timing": {
+        "vector_db": {
+          "reopen_store": {
+            "samples": 30,
+            "p50_ms": 6.724875,
+            "p95_ms": 13.985167
+          },
+          "store_open_to_first_result": {
+            "samples": 30,
+            "p50_ms": 7.634083,
+            "p95_ms": 15.158416
+          },
+          "reopen_to_first_result": {
+            "samples": 30,
+            "p50_ms": 27.307,
+            "p95_ms": 45.4765
+          },
+          "warm_text_query": {
+            "samples": 900,
+            "p50_ms": 0.76375,
+            "p95_ms": 3.148875
+          }
+        },
+        "lancedb": {
+          "reopen_store": {
+            "samples": 30,
+            "p50_ms": 1.072417,
+            "p95_ms": 2.512417
+          },
+          "store_open_to_first_result": {
+            "samples": 30,
+            "p50_ms": 7.827667,
+            "p95_ms": 19.6195
+          },
+          "reopen_to_first_result": {
+            "samples": 30,
+            "p50_ms": 28.029417,
+            "p95_ms": 44.810708
+          },
+          "warm_text_query": {
+            "samples": 900,
+            "p50_ms": 5.831834,
+            "p95_ms": 12.736958
+          }
+        }
+      },
+      "stored_bytes": {
+        "vector_db": 24873415,
+        "lancedb": 21368393
+      },
+      "run": "single-worker reproduction from a regenerated snapshot"
+    }
+  ]
+}
