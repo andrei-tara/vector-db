@@ -25,13 +25,29 @@ integer tags. It combines a checksummed append-only store, exact squared L2
 search, and HNSW. A query planner can select a search path using the number of
 rows that match a filter, and `--explain` shows the decision.
 
-The [native text quickstart](docs/native-text-search.md) shows how to embed
-text and search documents from the C CLI without Python.
+## Native text search
+
+The C CLI runs these commands offline after the pinned embedding model is
+downloaded. [Model setup and native quickstart](docs/native-text-search.md)
+
+| Command | What it does |
+| --- | --- |
+| `embed` | Converts a text string into a 256-dimensional CSV vector. |
+| `search-docs` | Chunks UTF-8 documents, embeds the passages, and returns the best matching passage per document with its source and byte range. |
+| `bench-chunks` | Compares retrieval quality across chunk sizes using labeled queries. |
+
+```sh
+./build/vector-db search-docs build/static-model 2 128 \
+  'What happens if a write is interrupted before a complete record is written?' \
+  docs/architecture.md docs/usage.md docs/local-rag.md
+```
+
+`search-docs` builds an in-memory exact index for each run. These commands
+run without Python. [How native text search works](docs/native-text-search.md#search-documents)
 
 The CLI and Python adapter accept precomputed vectors. The
-[local RAG tutorial](docs/local-rag.md) shows how to turn documents and
-questions into embeddings with a local model and use Vector DB to retrieve
-passages.
+[Python RAG tutorial](docs/local-rag.md) shows how to retrieve and rerank
+passages and generate answers from them.
 
 ## Quickstart
 
