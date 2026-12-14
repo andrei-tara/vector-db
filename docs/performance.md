@@ -521,8 +521,16 @@ float32 HNSW with `M=12` and construction breadth 96.
 | USearch HNSW | 1.46 ms | 5.07 ms |
 | LanceDB IVF-HNSW-SQ | 16.89 ms | 60.98 ms |
 
-[Comparison chart](../results/vector-db-comparison.png) ·
+[Homepage DEEP10M chart](../results/vector-db-deep10m.png) ·
+[Full comparison chart](../results/vector-db-comparison.png) ·
 [DEEP10M measurements and settings](../results/vector-db-deep10m-peer-comparison.json)
+
+Regenerate the homepage chart from the saved DEEP10M measurements.
+
+```sh
+uv run --python 3.12 --script tools/plot_engine_comparison.py \
+  results/vector-db-deep10m-peer-comparison.json results/vector-db-deep10m.png
+```
 
 Prepare the [DEEP10M fixtures](#deep10m) and existing Vector DB and Faiss
 indexes before running the peer benchmark. Build the peer indexes once,

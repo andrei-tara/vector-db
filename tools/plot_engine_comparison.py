@@ -41,14 +41,14 @@ def decorate_axis(axis, xlabel):
 
 def section(fig, x, y, title, subtitle):
     fig.text(x, y, title, fontsize=16, weight='bold', color=INK)
-    fig.text(x, y - 0.022, subtitle, fontsize=10.5, color=MUTED)
+    fig.text(x, y - 0.022 * 12.6 / fig.get_figheight(), subtitle, fontsize=10.5, color=MUTED)
 
 
 def divider(fig, y):
     fig.add_artist(Line2D([0.055, 0.945], [y, y], transform=fig.transFigure, color=RULE, linewidth=1))
 
 
-def recall_panels(fig, report, title, subtitle, heading_y, axes_y):
+def recall_panels(fig, report, title, subtitle, heading_y, axes_y, axes_height=0.149):
     values = {target: {engine: report['engines'][engine]['interpolated_p95'][target]['p95_us'] / 1000
                        for engine in ENGINE_LABELS} for target in TARGETS}
     points = [value for row in values.values() for value in row.values()]
@@ -58,7 +58,7 @@ def recall_panels(fig, report, title, subtitle, heading_y, axes_y):
     section(fig, 0.055, heading_y, title, subtitle)
     for column, target in enumerate(TARGETS):
         x = (0.229, 0.617)[column]
-        axis = fig.add_axes([x, axes_y, 0.284, 0.149])
+        axis = fig.add_axes([x, axes_y, 0.284, axes_height])
         axis.set_xscale('log')
         axis.set_xlim(left, right)
         axis.set_ylim(-0.58, len(ENGINE_LABELS) - 0.42)
@@ -90,6 +90,17 @@ def reference_bars(fig, rect, values, labels, major_step):
         axis.barh(y, value, color=COLORS[engine], height=0.39, zorder=2)
         axis.annotate(f'{value:.2f}', (value, y), xytext=(7, 0), textcoords='offset points',
                       color=INK, fontsize=10.5, weight='semibold', va='center')
+
+
+def draw_deep10m(report, output):
+    with plt.rc_context({'font.family': 'DejaVu Sans', 'figure.facecolor': BACKGROUND,
+                         'axes.facecolor': BACKGROUND, 'text.color': INK}):
+        fig = plt.figure(figsize=(12.4, 4.4))
+        recall_panels(fig, report, 'DEEP10M across five engines',
+                      '10 million vectors  ·  128 held-out queries  ·  One search worker per engine',
+                      0.90, 0.21, 0.47)
+        fig.savefig(output, dpi=150)
+        plt.close(fig)
 
 
 def draw(deep, sift, glove, output):
@@ -134,16 +145,25 @@ def draw(deep, sift, glove, output):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog='Provide only DEEP10M and an output path for the standalone chart.',
+    )
     parser.add_argument('deep10m', type=Path)
-    parser.add_argument('sift1m', type=Path)
-    parser.add_argument('glove25', type=Path)
+    parser.add_argument('sift1m', type=Path, nargs='?')
+    parser.add_argument('glove25', type=Path, nargs='?')
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
+    if (args.sift1m is None) != (args.glove25 is None):
+        parser.error('The combined chart requires both SIFT1M and GloVe-25 results.')
+    deep = json.loads(args.deep10m.read_text())
+    if args.sift1m is None:
+        draw_deep10m(deep, args.output)
+        return
     with args.glove25.open(newline='', encoding='utf-8') as source:
         glove = {row['method']: row for row in csv.DictReader(source)
                  if row['split'] == 'evaluation' and row['method'] in GLOVE.values()}
-    draw(json.loads(args.deep10m.read_text()), json.loads(args.sift1m.read_text()), glove, args.output)
+    draw(deep, json.loads(args.sift1m.read_text()), glove, args.output)
 
 
 if __name__ == '__main__':
