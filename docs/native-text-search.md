@@ -50,6 +50,54 @@ model for the stored vectors and queries. [Vector CLI usage](usage.md#command-li
 ./build/vector-db embed build/static-model 'How are incomplete records recovered?'
 ```
 
+## Reopen a document index
+
+Build a `.vdbdoc` file once, then reopen it with the same model and vocabulary.
+The file contains the document text, source paths, passage offsets, and
+embeddings. It preserves the indexed text even if you move or edit the
+original files. Create an index at a new path to pick up document changes.
+
+```sh
+./build/vector-db index-docs build/manual.vdbdoc build/static-model 128 \
+  docs/architecture.md docs/usage.md docs/local-rag.md
+./build/vector-db search-doc-index build/manual.vdbdoc build/static-model 2 \
+  'How are incomplete records recovered?'
+```
+
+Pass `-` as the query to keep the index and model open. Send one query per line.
+The CLI embeds each query and emits an exact-ranked result table followed by a
+blank line.
+
+```sh
+printf '%s\n' 'How are incomplete records recovered?' 'When does the planner choose exact search?' |
+  ./build/vector-db search-doc-index build/manual.vdbdoc build/static-model 2 -
+```
+
+### Repeated search on SciFact
+
+On an Apple M4, building the 23.7 MiB snapshot took 0.49 s. The corpus
+contained 5,183 title-and-abstract documents and 16,205 passages at 128
+WordPiece tokens per chunk.
+All three modes returned identical output for 50 top-10 queries, including
+the ranked sources, distances, byte offsets, and passage text.
+
+| Search mode | Queries timed | p50 | p95 |
+| --- | ---: | ---: | ---: |
+| `search-docs`, rebuild per query | 50 | 230.52 ms | 379.42 ms |
+| `search-doc-index`, reopen per query | 50 | 29.74 ms | 38.36 ms |
+| `search-doc-index -`, reuse open index | 49 | 1.03 ms | 2.61 ms |
+
+One-shot timings include process launch and output. The first batch response
+took 36.18 ms, including startup. The batch row times the remaining 49 queries
+from the request through the blank line after its result table. The one-shot
+tests alternated which mode ran first for each query.
+
+To reproduce the workload, prepare the [SciFact fixture](#reproduce), write
+each document’s text to `corpus/<document-id>.txt`, then select labeled queries
+in fixture order, starting with the first and taking every sixth. Build the
+snapshot over `corpus/*.txt` with a chunk size of 128. Set `K` to 10 for both
+one-shot commands and send the same query lines to the batch command.
+
 ## SciFact chunk-size comparison
 
 The C benchmark used 5,183 title-and-abstract documents and all 300 labeled

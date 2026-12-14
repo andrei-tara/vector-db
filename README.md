@@ -34,6 +34,8 @@ downloaded. [Model setup and native quickstart](docs/native-text-search.md)
 | --- | --- |
 | `embed` | Converts a text string into a 256-dimensional CSV vector. |
 | `search-docs` | Chunks UTF-8 documents, embeds the passages, and returns the best matching passage per document with its source and byte range. |
+| `index-docs` | Saves document text, passage offsets, and embeddings in one reusable index file. |
+| `search-doc-index` | Reopens a saved index for one query or a batch of queries. |
 | `bench-chunks` | Compares retrieval quality across chunk sizes using labeled queries. |
 
 ```sh
@@ -42,8 +44,9 @@ downloaded. [Model setup and native quickstart](docs/native-text-search.md)
   docs/architecture.md docs/usage.md docs/local-rag.md
 ```
 
-`search-docs` builds an in-memory exact index for each run. These commands
-run without Python. [How native text search works](docs/native-text-search.md#search-documents)
+For repeated queries, build the index once with `index-docs` and reopen it
+with `search-doc-index`. Both commands run in C without Python.
+[Saved-index quickstart and benchmark](docs/native-text-search.md#reopen-a-document-index)
 
 The CLI and Python adapter accept precomputed vectors. The
 [Python RAG tutorial](docs/local-rag.md) shows how to retrieve and rerank
