@@ -97,8 +97,17 @@ def draw_deep10m(report, output):
                          'axes.facecolor': BACKGROUND, 'text.color': INK}):
         fig = plt.figure(figsize=(12.4, 4.4))
         recall_panels(fig, report, 'DEEP10M across five engines',
-                      '10 million vectors  ·  128 held-out queries  ·  One search worker per engine',
+                      'Apple M4  ·  10 million vectors  ·  128 held-out queries  ·  One search worker per engine',
                       0.90, 0.21, 0.47)
+        previous = report.get('vector_db_before')
+        if previous:
+            changes = []
+            for target in TARGETS:
+                before = previous['interpolated_p95'][target]['p95_us'] / 1000
+                after = report['engines']['vdb']['interpolated_p95'][target]['p95_us'] / 1000
+                changes.append(f'{float(target):.0%} recall {before:.2f} → {after:.2f} ms')
+            fig.text(0.055, 0.057, 'Vector DB before and after ARM64 batching  ·  ' + '  ·  '.join(changes),
+                     fontsize=10, color=MUTED)
         fig.savefig(output, dpi=150)
         plt.close(fig)
 

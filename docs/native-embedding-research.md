@@ -106,10 +106,8 @@ were outside the timed intervals. The C harness and raw results are in
 `build/embedding-research/faiss-compare/` in this workspace.
 
 Vector DB's p95 search latency was 1.6–2.2× Faiss's in this text workload. The
-[DEEP10M comparison](performance.md#five-engine-deep10m-comparison) is a
-separate search-only workload on 10 million image vectors. There, Vector DB
-and Faiss measured 0.52 and 0.60 ms at 95% recall, and 1.79 and 1.73 ms
-at 99%, respectively.
+[DEEP10M comparison](performance.md#five-engine-deep10m-comparison) covers
+search on 10 million 96-dimensional image vectors.
 
 #### Distance profiling and optimization
 

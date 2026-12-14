@@ -515,14 +515,39 @@ float32 HNSW with `M=12` and construction breadth 96.
 
 | Engine | Estimated p95 at 95% recall@10 | Estimated p95 at 99% recall@10 |
 | --- | ---: | ---: |
-| Vector DB HNSW | 0.52 ms | 1.79 ms |
-| Faiss HNSWFlat | 0.60 ms | 1.73 ms |
-| hnswlib | 0.47 ms | 2.27 ms |
-| USearch HNSW | 1.46 ms | 5.07 ms |
-| LanceDB IVF-HNSW-SQ | 16.89 ms | 60.98 ms |
+| Vector DB HNSW | 0.65 ms | 1.73 ms |
+| Faiss HNSWFlat | 0.84 ms | 1.73 ms |
+| hnswlib | 0.51 ms | 2.52 ms |
+| USearch HNSW | 2.50 ms | 7.96 ms |
+| LanceDB IVF-HNSW-SQ | 18.20 ms | 61.91 ms |
 
 [Homepage DEEP10M chart](../results/vector-db-deep10m.png) ·
 [Full comparison chart](../results/vector-db-comparison.png)
+
+### ARM64 distance scoring on DEEP10M
+
+In a seven-second Apple M4 profile at `ef=256`, the portable cutoff
+screen occupied 1,836 of 5,836 search-thread samples. The ordered
+distance function occupied another 503 samples. Together they accounted
+for about 40% of the sampled thread time. The 96-dimensional workload
+used a float32 screen followed by an ordered double sum for survivors.
+
+The ARM64 HNSW scorer now batches four 96-dimensional neighbors using
+the same distance bounds as the 256-dimensional path. It recomputes
+overlapping bounds in ordered double precision and reports ordered
+double distances for the returned hits. The paired replay used one
+cached graph and returned identical ranked IDs and distances at
+`ef=192,256,768,1024,1536` for all 128 held-out queries. [Profile counts and before/after results](../results/deep10m-arm64-simd.json)
+
+The five-engine rerun swept Vector DB's search breadth before and after
+the change. It replayed the settings bracketing each recall target for
+the other engines. The p95 values in the chart use the median of three
+warm passes per setting. [Recorded settings and measurements](../results/vector-db-deep10m-peer-comparison.json)
+
+| Vector DB recall@10 | Baseline p95 | Batched p95 | p95 reduction |
+| --- | ---: | ---: | ---: |
+| 95% | 0.860 ms | 0.649 ms | 24.5% |
+| 99% | 2.328 ms | 1.727 ms | 25.8% |
 
 ### Reproduce the DEEP10M chart
 
@@ -552,6 +577,10 @@ for engine in vdb faiss hnswlib usearch lancedb; do
     > "build/deep10m/peers/$engine.json"
 done
 ```
+
+Add `--replay results/vector-db-deep10m-peer-comparison.json` to a
+`measure` command to time only the settings that bracket the two saved
+recall targets over the same held-out queries.
 
 Render the recorded comparisons from their saved measurements.
 
