@@ -43,11 +43,12 @@ static int usage(FILE *stream)
           "  vector-db search FILE K VECTOR_CSV|- [--tag TAG]\n"
           "                   [--ef N | --policy FILE [--explain]]\n"
           "  vector-db session FILE K [--tag TAG] [--ef N | --policy FILE [--explain]]\n"
-          "  vector-db embed MODEL_DIR TEXT\n"
-          "  vector-db search-docs MODEL_DIR K CHUNK_TOKENS QUERY DOCUMENT...\n"
-          "  vector-db index-docs INDEX MODEL_DIR CHUNK_TOKENS DOCUMENT...\n"
-          "  vector-db search-doc-index INDEX MODEL_DIR K QUERY|-\n"
-          "  vector-db bench-chunks MODEL_DIR DOCUMENTS_TSV QUERIES_TSV QRELS_TSV CHUNK_TOKENS...\n"
+          "  vector-db pack-model MODEL_DIR PACKED_MODEL\n"
+          "  vector-db embed MODEL TEXT\n"
+          "  vector-db search-docs MODEL K CHUNK_TOKENS QUERY DOCUMENT...\n"
+          "  vector-db index-docs INDEX MODEL CHUNK_TOKENS DOCUMENT...\n"
+          "  vector-db search-doc-index INDEX MODEL K QUERY|-\n"
+          "  vector-db bench-chunks MODEL DOCUMENTS_TSV QUERIES_TSV QRELS_TSV CHUNK_TOKENS...\n"
           "  vector-db bench COUNT QUERIES DIMENSIONS\n"
           "  vector-db bench-real EMBEDDINGS [POLICY_OUT]\n"
           "  vector-db bench-real-guarded EMBEDDINGS [POLICY_OUT] [--baseline POLICY]\n",
@@ -475,9 +476,9 @@ static int session(int argc, char **argv)
     return status == 0 ? 0 : 1;
 }
 
-static int embed(const char *directory, const char *text)
+static int embed(const char *model_path, const char *text)
 {
-    VdbEmbedding *model = vdb_embedding_open(directory);
+    VdbEmbedding *model = vdb_embedding_open(model_path);
     if (model == NULL) {
         return 1;
     }
@@ -518,9 +519,9 @@ static bool search_document_batch(VdbSavedDocumentIndex *saved, const VdbEmbeddi
     return status == 0;
 }
 
-static int search_document_index(const char *path, const char *directory, size_t k, const char *query)
+static int search_document_index(const char *path, const char *model_path, size_t k, const char *query)
 {
-    VdbEmbedding *model = vdb_embedding_open(directory);
+    VdbEmbedding *model = vdb_embedding_open(model_path);
     if (model == NULL) {
         return 1;
     }
@@ -579,6 +580,9 @@ static int run_cli(int argc, char **argv)
     }
     if (argc >= 4 && strcmp(argv[1], "session") == 0) {
         return session(argc, argv);
+    }
+    if (argc == 4 && strcmp(argv[1], "pack-model") == 0) {
+        return vdb_embedding_pack(argv[2], argv[3]) ? 0 : 1;
     }
     if (argc == 4 && strcmp(argv[1], "embed") == 0) {
         return embed(argv[2], argv[3]);

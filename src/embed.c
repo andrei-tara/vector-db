@@ -2,7 +2,9 @@
 #include "encoding.h"
 #include "log_hash.h"
 #include "platform.h"
+#include "store_file.h"
 
+#include <errno.h>
 #include <float.h>
 #include <math.h>
 #include <stdint.h>
@@ -14,7 +16,12 @@ enum {
     VOCAB_ROWS = 30522, SOURCE_WIDTH = 1024, WEIGHT_BLOCK_ROWS = 64,
     VOCAB_SLOT_COUNT = 65536, TOKEN_BYTES = 128, MAX_WORD_SCALARS = 100,
     UNK_ID = 100, CLS_ID = 101, SEP_ID = 102,
+    PACKED_HEADER_BYTES = 40, PACKED_ROW_BYTES = VDB_TEXT_DIMENSIONS * 4,
+    PACKED_WEIGHT_BYTES = VOCAB_ROWS * PACKED_ROW_BYTES,
 };
+
+/* A little-endian header followed by LF-delimited tokens and packed FP32 rows. */
+static const unsigned char MODEL_MAGIC[8] = {'V', 'D', 'B', 'M', 'O', 'D', 0, 1};
 
 _Static_assert(sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 &&
                FLT_MAX_EXP == 128, "The embedding model requires IEEE 754 binary32.");
@@ -31,6 +38,8 @@ typedef struct {
 
 struct VdbEmbedding {
     float *weights;
+    uint64_t fingerprint;
+    bool fingerprint_valid;
     Token vocabulary[VOCAB_ROWS];
     Slot slots[VOCAB_SLOT_COUNT];
 };
@@ -103,6 +112,28 @@ static FILE *open_asset(const char *directory, const char *name)
     return file;
 }
 
+static bool insert_token(VdbEmbedding *model, size_t row)
+{
+    const Token *token = &model->vocabulary[row];
+    uint32_t hash = token_hash(token->text, token->length, false);
+    if (find_token(model, token->text, token->length, false) >= 0) {
+        return false;
+    }
+    size_t slot = first_slot(hash);
+    while (model->slots[slot].row_plus_one != 0) {
+        slot = next_slot(slot);
+    }
+    model->slots[slot] = (Slot){.hash = hash, .row_plus_one = (uint16_t)(row + 1)};
+    return true;
+}
+
+static bool valid_vocabulary(const VdbEmbedding *model)
+{
+    return find_token(model, "[UNK]", 5, false) == UNK_ID &&
+           find_token(model, "[CLS]", 5, false) == CLS_ID &&
+           find_token(model, "[SEP]", 5, false) == SEP_ID;
+}
+
 static bool load_vocabulary(VdbEmbedding *model, FILE *file)
 {
     for (size_t row = 0; row < VOCAB_ROWS; ++row) {
@@ -113,23 +144,11 @@ static bool load_vocabulary(VdbEmbedding *model, FILE *file)
         token->length = strcspn(token->text, "\r\n");
         if (token->length == 0 ||
             (strcmp(token->text + token->length, "\n") != 0 &&
-             strcmp(token->text + token->length, "\r\n") != 0)) {
+             strcmp(token->text + token->length, "\r\n") != 0) || !insert_token(model, row)) {
             return false;
         }
-        uint32_t hash = token_hash(token->text, token->length, false);
-        if (find_token(model, token->text, token->length, false) >= 0) {
-            return false;
-        }
-        size_t slot = first_slot(hash);
-        while (model->slots[slot].row_plus_one != 0) {
-            slot = next_slot(slot);
-        }
-        model->slots[slot] = (Slot){.hash = hash, .row_plus_one = (uint16_t)(row + 1)};
     }
-    return fgetc(file) == EOF && !ferror(file) &&
-           find_token(model, "[UNK]", 5, false) == UNK_ID &&
-           find_token(model, "[CLS]", 5, false) == CLS_ID &&
-           find_token(model, "[SEP]", 5, false) == SEP_ID;
+    return fgetc(file) == EOF && !ferror(file) && valid_vocabulary(model);
 }
 
 static bool load_weights(VdbEmbedding *model, FILE *file)
@@ -190,48 +209,170 @@ void vdb_embedding_close(VdbEmbedding *embedding)
     }
 }
 
-uint64_t vdb_embedding_fingerprint(const VdbEmbedding *embedding)
+static VdbLogHash embedding_hash_start(void)
 {
     /* Bump the profile version if tokenization or pooling changes. */
     static const unsigned char profile[] = "vector-db/wordpiece-static-256/1";
-    static const unsigned char newline[] = "\n";
     VdbLogHash hash = vdb_log_hash_start();
     vdb_log_hash_update(&hash, profile, sizeof(profile));
+    return hash;
+}
+
+static void pack_weight_row(unsigned char *bytes, const float *weights)
+{
+    for (size_t axis = 0; axis < VDB_TEXT_DIMENSIONS; ++axis) {
+        uint32_t bits;
+        memcpy(&bits, weights + axis, sizeof(bits));
+        vdb_pack_le(bytes + axis * 4, 4, bits);
+    }
+}
+
+uint64_t vdb_embedding_fingerprint(const VdbEmbedding *embedding)
+{
+    if (embedding->fingerprint_valid) {
+        return embedding->fingerprint;
+    }
+    static const unsigned char newline[] = "\n";
+    VdbLogHash hash = embedding_hash_start();
     for (size_t i = 0; i < VOCAB_ROWS; ++i) {
         const Token *token = &embedding->vocabulary[i];
         vdb_log_hash_update(&hash, (const unsigned char *)token->text, token->length);
         vdb_log_hash_update(&hash, newline, sizeof(newline) - 1);
     }
     if (vdb_native_little_endian()) {
-        vdb_log_hash_update(&hash, (const unsigned char *)embedding->weights,
-                            (size_t)VOCAB_ROWS * VDB_TEXT_DIMENSIONS * sizeof(float));
+        vdb_log_hash_update(&hash, (const unsigned char *)embedding->weights, PACKED_WEIGHT_BYTES);
     } else {
-        unsigned char encoded[VDB_TEXT_DIMENSIONS * 4];
+        unsigned char encoded[PACKED_ROW_BYTES];
         for (size_t row = 0; row < VOCAB_ROWS; ++row) {
-            for (size_t axis = 0; axis < VDB_TEXT_DIMENSIONS; ++axis) {
-                uint32_t bits;
-                memcpy(&bits, &embedding->weights[row * VDB_TEXT_DIMENSIONS + axis], sizeof(bits));
-                vdb_pack_le(encoded + axis * 4, 4, bits);
-            }
+            pack_weight_row(encoded, embedding->weights + row * VDB_TEXT_DIMENSIONS);
             vdb_log_hash_update(&hash, encoded, sizeof(encoded));
         }
     }
     return vdb_log_hash_value(&hash);
 }
 
-VdbEmbedding *vdb_embedding_open(const char *directory)
+static bool load_packed_vocabulary(VdbEmbedding *model, const unsigned char *bytes, size_t length)
+{
+    const unsigned char *end = bytes + length;
+    for (size_t row = 0; row < VOCAB_ROWS; ++row) {
+        size_t remaining = (size_t)(end - bytes);
+        const unsigned char *newline = memchr(bytes, '\n', remaining < TOKEN_BYTES ? remaining : TOKEN_BYTES);
+        if (newline == NULL || newline == bytes) {
+            return false;
+        }
+        size_t token_length = (size_t)(newline - bytes);
+        if (token_length > TOKEN_BYTES - 2 || memchr(bytes, '\0', token_length) != NULL ||
+            memchr(bytes, '\r', token_length) != NULL) {
+            return false;
+        }
+        Token *token = &model->vocabulary[row];
+        token->length = token_length;
+        memcpy(token->text, bytes, token_length);
+        if (!insert_token(model, row)) {
+            return false;
+        }
+        bytes = newline + 1;
+    }
+    return bytes == end && valid_vocabulary(model);
+}
+
+static bool load_packed_weights(VdbEmbedding *model, VdbFile file, int64_t offset, VdbLogHash *hash)
+{
+    enum { BLOCK_ROWS = 512 };
+    model->weights = malloc(PACKED_WEIGHT_BYTES);
+    if (model->weights == NULL) {
+        return false;
+    }
+    bool little_endian = vdb_native_little_endian();
+    for (size_t row = 0; row < VOCAB_ROWS;) {
+        size_t count = VOCAB_ROWS - row < BLOCK_ROWS ? VOCAB_ROWS - row : BLOCK_ROWS;
+        size_t length = count * PACKED_ROW_BYTES;
+        float *weights = model->weights + row * VDB_TEXT_DIMENSIONS;
+        unsigned char *bytes = (unsigned char *)weights;
+        if (!vdb_file_read_at(file, bytes, length, offset)) {
+            return false;
+        }
+        vdb_log_hash_update(hash, bytes, length);
+        const uint32_t exponent = UINT32_C(0x7f800000);
+        uint32_t nonfinite = 0;
+        for (size_t i = 0; i < count * VDB_TEXT_DIMENSIONS; ++i) {
+            uint32_t bits;
+            if (little_endian) {
+                memcpy(&bits, bytes + i * 4, sizeof(bits));
+            } else {
+                bits = (uint32_t)vdb_unpack_le(bytes + i * 4, 4);
+                memcpy(weights + i, &bits, sizeof(bits));
+            }
+            nonfinite |= (bits & exponent) == exponent;
+        }
+        if (nonfinite != 0) {
+            return false;
+        }
+        offset += (int64_t)length;
+        row += count;
+    }
+    return true;
+}
+
+static bool load_packed_model(VdbEmbedding *model, VdbFile file, int64_t size)
+{
+    unsigned char header[PACKED_HEADER_BYTES];
+    if (size < PACKED_HEADER_BYTES || !vdb_file_read_at(file, header, sizeof(header), 0) ||
+        memcmp(header, MODEL_MAGIC, sizeof(MODEL_MAGIC)) != 0 ||
+        vdb_unpack_le(header + 8, 8) != VOCAB_ROWS || vdb_unpack_le(header + 16, 8) != VDB_TEXT_DIMENSIONS) {
+        return false;
+    }
+    uint64_t vocabulary_bytes = vdb_unpack_le(header + 24, 8);
+    if (vocabulary_bytes < VOCAB_ROWS * 2 || vocabulary_bytes > VOCAB_ROWS * (TOKEN_BYTES - 1) ||
+        size != PACKED_HEADER_BYTES + (int64_t)vocabulary_bytes + PACKED_WEIGHT_BYTES) {
+        return false;
+    }
+    size_t length = (size_t)vocabulary_bytes;
+    unsigned char *vocabulary = malloc(length);
+    VdbLogHash hash = embedding_hash_start();
+    bool ok = vocabulary != NULL && vdb_file_read_at(file, vocabulary, length, PACKED_HEADER_BYTES) &&
+              load_packed_vocabulary(model, vocabulary, length);
+    if (ok) {
+        vdb_log_hash_update(&hash, vocabulary, length);
+    }
+    free(vocabulary);
+    if (!ok || !load_packed_weights(model, file, PACKED_HEADER_BYTES + (int64_t)length, &hash)) {
+        return false;
+    }
+    model->fingerprint = vdb_log_hash_value(&hash);
+    model->fingerprint_valid = model->fingerprint == vdb_unpack_le(header + 32, 8);
+    return model->fingerprint_valid;
+}
+
+VdbEmbedding *vdb_embedding_open(const char *path)
 {
     VdbEmbedding *model = calloc(1, sizeof(*model));
     if (model == NULL) {
         fputs("Unable to allocate the embedding model.\n", stderr);
         return NULL;
     }
-    FILE *file = open_asset(directory, "vocab.txt");
+    VdbFile input = vdb_file_open(path, false);
+    if (input != VDB_FILE_INVALID) {
+        int64_t length;
+        bool regular;
+        if (vdb_file_info(input, &length, &regular) && regular) {
+            bool ok = load_packed_model(model, input, length);
+            vdb_file_close(input);
+            if (ok) {
+                return model;
+            }
+            fprintf(stderr, "%s: invalid or incomplete packed embedding model.\n", path);
+            vdb_embedding_close(model);
+            return NULL;
+        }
+        vdb_file_close(input);
+    }
+    FILE *file = open_asset(path, "vocab.txt");
     if (file != NULL) {
         bool ok = load_vocabulary(model, file);
         fclose(file);
         if (ok) {
-            file = open_asset(directory, "model.safetensors");
+            file = open_asset(path, "model.safetensors");
             if (file != NULL) {
                 ok = load_weights(model, file);
                 fclose(file);
@@ -246,6 +387,103 @@ VdbEmbedding *vdb_embedding_open(const char *directory)
     }
     vdb_embedding_close(model);
     return NULL;
+}
+
+static bool write_packed_weights(VdbFile file, int64_t offset, const VdbEmbedding *model)
+{
+    if (vdb_native_little_endian()) {
+        return vdb_file_write_at(file, (const unsigned char *)model->weights, PACKED_WEIGHT_BYTES, offset);
+    }
+    unsigned char encoded[PACKED_ROW_BYTES];
+    for (size_t row = 0; row < VOCAB_ROWS; ++row) {
+        pack_weight_row(encoded, model->weights + row * VDB_TEXT_DIMENSIONS);
+        if (!vdb_file_write_at(file, encoded, sizeof(encoded), offset)) {
+            return false;
+        }
+        offset += PACKED_ROW_BYTES;
+    }
+    return true;
+}
+
+static bool write_packed_model(VdbFile file, const VdbEmbedding *model)
+{
+    size_t length = 0;
+    for (size_t row = 0; row < VOCAB_ROWS; ++row) {
+        length += model->vocabulary[row].length + 1;
+    }
+    unsigned char *vocabulary = malloc(length);
+    if (vocabulary == NULL) {
+        return false;
+    }
+    unsigned char *cursor = vocabulary;
+    for (size_t row = 0; row < VOCAB_ROWS; ++row) {
+        const Token *token = &model->vocabulary[row];
+        memcpy(cursor, token->text, token->length);
+        cursor += token->length;
+        *cursor++ = '\n';
+    }
+
+    unsigned char header[PACKED_HEADER_BYTES];
+    memcpy(header, MODEL_MAGIC, sizeof(MODEL_MAGIC));
+    vdb_pack_le(header + 8, 8, VOCAB_ROWS);
+    vdb_pack_le(header + 16, 8, VDB_TEXT_DIMENSIONS);
+    vdb_pack_le(header + 24, 8, length);
+    vdb_pack_le(header + 32, 8, vdb_embedding_fingerprint(model));
+    bool ok = vdb_file_write_at(file, header, sizeof(header), 0) &&
+              vdb_file_write_at(file, vocabulary, length, PACKED_HEADER_BYTES) &&
+              write_packed_weights(file, PACKED_HEADER_BYTES + (int64_t)length, model);
+    free(vocabulary);
+    return ok;
+}
+
+bool vdb_embedding_pack(const char *source, const char *destination)
+{
+    if (vdb_path_exists(destination)) {
+        errno = EEXIST;
+        perror(destination);
+        return false;
+    }
+    VdbEmbedding *model = vdb_embedding_open(source);
+    if (model == NULL) {
+        return false;
+    }
+
+    static const char suffix[] = ".tmp.XXXXXX";
+    size_t length = strlen(destination);
+    char *temporary = length <= SIZE_MAX - sizeof(suffix) ? malloc(length + sizeof(suffix)) : NULL;
+    if (temporary == NULL) {
+        fputs("Unable to allocate a temporary packed model path.\n", stderr);
+        vdb_embedding_close(model);
+        return false;
+    }
+    memcpy(temporary, destination, length);
+    memcpy(temporary + length, suffix, sizeof(suffix));
+    VdbFile file = vdb_file_temporary(temporary);
+    if (file == VDB_FILE_INVALID) {
+        perror(temporary);
+        free(temporary);
+        vdb_embedding_close(model);
+        return false;
+    }
+
+    bool ok = write_packed_model(file, model) && vdb_file_sync(file);
+    int error = ok ? 0 : errno;
+    if (!vdb_file_close(file) && ok) {
+        error = errno;
+        ok = false;
+    }
+    if (ok && !vdb_file_publish(temporary, destination)) {
+        error = errno;
+        ok = false;
+    }
+    vdb_file_remove_temp(temporary);
+    free(temporary);
+    vdb_embedding_close(model);
+    if (!ok) {
+        errno = error;
+        perror(destination);
+    }
+    return ok;
 }
 
 /* Return the UTF-8 byte length, or zero for a malformed scalar. */

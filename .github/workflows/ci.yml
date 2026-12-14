@@ -45,7 +45,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Version 1 writer configure failed' }
           cmake --build build-native-v1 --config Release
           if ($LASTEXITCODE -ne 0) { throw 'Version 1 writer build failed' }
-      - name: Compare version 1 and version 2 document snapshots on Windows without Python
+      - name: Compare document snapshots and packed models on Windows without Python
         if: matrix.os == 'windows-2022'
         shell: pwsh
         run: |
@@ -75,6 +75,15 @@ jobs:
             }
             $query = 'What happens if a write is interrupted before a complete record is written?'
             $documents = @('docs/architecture.md', 'docs/usage.md', 'docs/local-rag.md')
+            $packedModel = Join-Path $env:RUNNER_TEMP 'vector-db-static.vdbmodel'
+            & $binary pack-model $model $packedModel
+            if ($LASTEXITCODE -ne 0) { throw 'Packing the embedding model failed' }
+            $embedding = & $binary embed $model $query
+            if ($LASTEXITCODE -ne 0) { throw 'Embedding with the original model failed' }
+            $packedEmbedding = & $binary embed $packedModel $query
+            if ($LASTEXITCODE -ne 0 -or $packedEmbedding -cne $embedding) {
+              throw 'Packing changed the native query embedding'
+            }
             $results = & $binary search-docs $model 2 128 $query @documents
             if ($LASTEXITCODE -ne 0 -or $results.Count -ne 3) {
               throw 'Native document search failed or returned an unexpected result count'
@@ -89,6 +98,11 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Saving the version 1 document snapshot failed' }
             & $binary index-docs $v2 $model 128 @documents | Out-Null
             if ($LASTEXITCODE -ne 0) { throw 'Saving the version 2 document snapshot failed' }
+            $packedIndex = Join-Path $env:RUNNER_TEMP 'vector-db-documents-packed.vdbdoc'
+            & $binary index-docs $packedIndex $packedModel 128 @documents | Out-Null
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash $packedIndex).Hash -ne (Get-FileHash $v2).Hash) {
+              throw 'Packing changed the native document embeddings'
+            }
             if (([IO.File]::ReadAllBytes($v1))[7] -ne 1 -or ([IO.File]::ReadAllBytes($v2))[7] -ne 2) {
               throw 'The compatibility test requires two different snapshot versions'
             }
@@ -102,13 +116,15 @@ jobs:
                 throw 'The single-pass in-memory search changed the ranked results'
               }
               foreach ($snapshot in @($v1, $v2)) {
-                $reopened = & $binary search-doc-index $snapshot $model 2 $testQuery
-                if ($LASTEXITCODE -ne 0 -or ($reopened -join "`n") -cne $expected) {
-                  throw "Ranked results changed for snapshot '$snapshot' and query '$testQuery'"
+                foreach ($modelPath in @($model, $packedModel)) {
+                  $reopened = & $binary search-doc-index $snapshot $modelPath 2 $testQuery
+                  if ($LASTEXITCODE -ne 0 -or ($reopened -join "`n") -cne $expected) {
+                    throw "Ranked results changed for '$snapshot', '$modelPath' and '$testQuery'"
+                  }
                 }
               }
             }
-            Write-Output 'Single-pass search returned the original ranked passages and distances for both snapshot versions with Python off PATH.'
+            Write-Output 'Original and packed models returned identical embeddings and ranked passages for both snapshot versions with Python off PATH.'
           } finally {
             $env:PATH = $originalPath
           }

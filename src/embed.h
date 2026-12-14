@@ -22,7 +22,9 @@ typedef enum {
  * the duration of the callback. */
 typedef bool (*VdbChunkSink)(void *context, size_t begin, size_t end, const float *vector);
 
-VdbEmbedding *vdb_embedding_open(const char *directory);
+/* The path is either an asset directory or a packed model file. */
+VdbEmbedding *vdb_embedding_open(const char *path);
+bool vdb_embedding_pack(const char *source, const char *destination);
 void vdb_embedding_close(VdbEmbedding *embedding);
 uint64_t vdb_embedding_fingerprint(const VdbEmbedding *embedding);
 VdbEmbedStatus vdb_embed_text(const VdbEmbedding *embedding, const char *text, float *out);
