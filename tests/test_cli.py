@@ -442,15 +442,25 @@ class VectorDatabaseCLI(unittest.TestCase):
                 ):
                     self._add(record_id, vector(first, last), tag=1)
 
+                breadths = (8, 64)
+                if dimensions == 96:
+                    # Keep more than 257 rows so both sides of the shortlist
+                    # limit exercise the requested breadth.
+                    breadths += (256, 257)
+                    with self.database.open("ab") as output:
+                        for record_id in range(140, 360):
+                            payload = struct.pack("<QI96f", record_id, 2, 3, *([0] * 94), record_id - 99)
+                            output.write(payload + struct.pack("<I", zlib.crc32(payload)))
+
                 query = vector(0.0, 0.0)
                 expected = [(12, 0.0), (2, 2.0 ** -160), (3, 1.0), (9, 1.0), (1, 1.0 + 2.0 ** -46)]
                 self.assertEqual(self._search(5, query), expected)
-                for ef in ("8", "64"):
+                for ef in breadths:
                     with self.subTest(ef=ef):
-                        self.assertEqual(self._search(5, query, "--ef", ef), expected)
-                        self.assertEqual(self._search(5, query, "--ef", ef, "--tag", "1"), expected)
+                        self.assertEqual(self._search(5, query, "--ef", str(ef)), expected)
+                        self.assertEqual(self._search(5, query, "--ef", str(ef), "--tag", "1"), expected)
                 huge = vector(2.0 ** 99, 0.0)
-                self.assertEqual(self._search(5, huge, "--ef", "64"), self._search(5, huge))
+                self.assertEqual(self._search(5, huge, "--ef", str(breadths[-1])), self._search(5, huge))
 
     def test_tag_filter_limits_eligibility_before_top_k(self) -> None:
         self._seed_search_corpus()

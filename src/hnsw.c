@@ -219,10 +219,12 @@ enum { SIMD_NARROW_DIMENSIONS = 96 };
  * and the reduction has three levels.
  * Leave room for subtraction, FMA, reduction and bound rounding. The
  * absolute margin covers underflow, including when subnormals round to zero. */
+static const float bound_relative = 4.0f * FLT_EPSILON * (VDB_SIMD_DIMENSIONS / 8 + 8);
+static const float bound_absolute = 8.0f * FLT_MIN * VDB_SIMD_DIMENSIONS;
+
 static DistanceBounds distance_bounds(float estimate)
 {
-    float margin = estimate * (4.0f * FLT_EPSILON * (VDB_SIMD_DIMENSIONS / 8 + 8)) +
-                   8.0f * FLT_MIN * VDB_SIMD_DIMENSIONS;
+    float margin = estimate * bound_relative + bound_absolute;
     return (DistanceBounds){estimate - margin, estimate + margin};
 }
 #endif
@@ -285,7 +287,7 @@ static size_t greedy_descent(
 }
 
 #if VDB_ARM64_DISTANCE_SIMD
-enum { SHORTLIST_LIMIT = 64 };
+enum { SHORTLIST_LIMIT = 64, NARROW_SHORTLIST_LIMIT = 256 };
 
 typedef struct {
     uint32_t row;
@@ -294,7 +296,7 @@ typedef struct {
 } ShortCandidate;
 
 typedef struct {
-    ShortCandidate items[SHORTLIST_LIMIT];
+    ShortCandidate items[NARROW_SHORTLIST_LIMIT];
     size_t count;
     size_t next;
 } Shortlist;
@@ -353,8 +355,9 @@ static bool push_query_neighbor(VdbSearchWorkspace *search, size_t ef, Candidate
     return heap_push(&search->frontier, next, order);
 }
 
-static bool offer_query_neighbor(VdbSearchWorkspace *search, Shortlist *list, size_t ef,
-                                 size_t row, float estimate, const DistanceOrder *order)
+static inline __attribute__((always_inline)) bool offer_query_neighbor(
+    VdbSearchWorkspace *search, Shortlist *list, size_t ef,
+    size_t row, float estimate, const DistanceOrder *order)
 {
     DistanceBounds bounds = distance_bounds(estimate);
     if (list != NULL) {
@@ -389,12 +392,29 @@ static inline __attribute__((always_inline)) bool score_query_neighbors(
         if (count != VDB_SIMD_BATCH) {
             continue;
         }
-        float estimates[VDB_SIMD_BATCH];
-        vst1q_f32(estimates, vdb_simd_four_distances(query, vector_at(graph, pending[0]),
-                    vector_at(graph, pending[1]), vector_at(graph, pending[2]),
-                    vector_at(graph, pending[3]), dimensions));
+        float32x4_t estimates = vdb_simd_four_distances(
+            query, vector_at(graph, pending[0]), vector_at(graph, pending[1]),
+            vector_at(graph, pending[2]), vector_at(graph, pending[3]), dimensions);
+        uint32_t rejected[VDB_SIMD_BATCH] = {0};
+        size_t retained = list == NULL ? search->nearest.count : list->count;
+        if (dimensions == SIMD_NARROW_DIMENSIONS && retained == ef) {
+            /* Later offers can only improve this cutoff. Keep ties and
+             * nonfinite estimates on the regular comparison path. */
+            float upper = list == NULL
+                ? search->nearest.items[0].bounds.upper
+                : list->items[ef - 1].bounds.upper;
+            float32x4_t margins = vfmaq_n_f32(vdupq_n_f32(bound_absolute), estimates, bound_relative);
+            uint32x4_t worse = vcgtq_f32(vsubq_f32(estimates, margins), vdupq_n_f32(upper));
+            if (vminvq_u32(worse) != 0) {
+                count = 0;
+                continue;
+            }
+            vst1q_u32(rejected, worse);
+        }
+        float distances[VDB_SIMD_BATCH];
+        vst1q_f32(distances, estimates);
         for (size_t j = 0; j < VDB_SIMD_BATCH; ++j) {
-            if (!offer_query_neighbor(search, list, ef, pending[j], estimates[j], order)) {
+            if (!rejected[j] && !offer_query_neighbor(search, list, ef, pending[j], distances[j], order)) {
                 return false;
             }
         }
@@ -418,7 +438,10 @@ static size_t search_shortlist(const VdbGraph *graph, VdbSearchWorkspace *search
 {
     advance_visited(search);
     const float *query = order->query;
-    float initial = vdb_simd_distance(query, vector_at(graph, entry), VDB_SIMD_DIMENSIONS);
+    size_t dimensions = graph->data->dimensions;
+    float initial = dimensions == SIMD_NARROW_DIMENSIONS
+        ? vdb_simd_distance(query, vector_at(graph, entry), SIMD_NARROW_DIMENSIONS)
+        : vdb_simd_distance(query, vector_at(graph, entry), VDB_SIMD_DIMENSIONS);
     Shortlist list;
     list.items[0] = (ShortCandidate){.row = (uint32_t)entry, .bounds = distance_bounds(initial)};
     list.count = 1;
@@ -432,8 +455,11 @@ static size_t search_shortlist(const VdbGraph *graph, VdbSearchWorkspace *search
         current->expanded = true;
         size_t row = current->row;
         NeighborList links = neighbors_at(graph, row, 0, false);
-        if (!score_query_neighbors(graph, search, ef, links, graph->nodes[row].degrees[0],
-                                   VDB_SIMD_DIMENSIONS, order, &list)) {
+        size_t degree = graph->nodes[row].degrees[0];
+        bool scored = dimensions == SIMD_NARROW_DIMENSIONS
+            ? score_query_neighbors(graph, search, ef, links, degree, SIMD_NARROW_DIMENSIONS, order, &list)
+            : score_query_neighbors(graph, search, ef, links, degree, VDB_SIMD_DIMENSIONS, order, &list);
+        if (!scored) {
             return SIZE_MAX;
         }
     }
@@ -443,7 +469,7 @@ static size_t search_shortlist(const VdbGraph *graph, VdbSearchWorkspace *search
         if (tag == NULL || graph->data->tags[row] == *tag) {
             out[found++] = (VdbHit){
                 .id = graph->data->ids[row],
-                .distance = vdb_distance(query, vector_at(graph, row), VDB_SIMD_DIMENSIONS),
+                .distance = vdb_distance(query, vector_at(graph, row), dimensions),
             };
         }
     }
@@ -799,7 +825,9 @@ size_t vdb_graph_search_with_workspace(
         entry = greedy_descent(graph, query, entry, level, true, order);
     }
 #if VDB_ARM64_DISTANCE_SIMD
-    if (dimensions == VDB_SIMD_DIMENSIONS && ef <= SHORTLIST_LIMIT && !wide_neighbors(count)) {
+    size_t shortlist_limit = dimensions == SIMD_NARROW_DIMENSIONS
+        ? NARROW_SHORTLIST_LIMIT : SHORTLIST_LIMIT;
+    if (order != NULL && ef <= shortlist_limit && !wide_neighbors(count)) {
         return search_shortlist(graph, workspace, entry, k, ef, tag, order, out);
     }
 #endif
