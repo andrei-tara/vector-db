@@ -1,12 +1,14 @@
 # Native text search
 
-Build the C17 CLI with `-DBUILD_TESTING=OFF` to use it without Python. Download
-the pinned static retrieval weights and the matching WordPiece vocabulary once.
-The CLI loads both files from the model directory and runs offline thereafter.
+The production CLI builds with a C17 compiler and Make or CMake. The default
+build uses the platform C and math libraries and file APIs. Python and the
+Rust reference binding are used by optional test and benchmark tooling. The
+CLI runs offline after you download the model assets, or when you supply a
+packed `.vdbmodel` from another machine.
 [Build instructions](usage.md#build-and-test) · [Static retrieval model](https://huggingface.co/sentence-transformers/static-retrieval-mrl-en-v1)
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 
 mkdir -p build/static-model
@@ -135,6 +137,58 @@ RAYON_NUM_THREADS=1 uv run --python 3.12 --script tools/measure_blink_scifact.py
   > "$work/blink-comparison.json"
 ```
 
+### Run Blink-8M natively in C
+
+Vector DB accepts the pinned Blink-8M asset directory or a `.vdbmodel` packed
+from it. Native Blink handles WordPiece and BERT normalization in C, skips
+unknown tokens during pooling, and follows the checkpoint's 8,192-token
+query limit. The Unicode tables are compiled into the executable. Build a
+Blink index for your documents so the query and passage embeddings use the
+same weights.
+
+```sh
+./build/vector-db pack-model "$work/blink-8m" "$work/blink-8m.vdbmodel"
+./build/vector-db embed "$work/blink-8m.vdbmodel" 'How are incomplete records recovered?'
+./build/vector-db index-docs "$work/blink-manual.vdbdoc" "$work/blink-8m.vdbmodel" 128 \
+  docs/architecture.md docs/usage.md docs/local-rag.md
+./build/vector-db search-doc-index "$work/blink-manual.vdbdoc" "$work/blink-8m.vdbmodel" 2 \
+  'How are incomplete records recovered?'
+```
+
+The native and Rust implementations generated bit-identical embeddings for
+all 16,205 SciFact passages and 300 queries. Their ranked passages, byte
+offsets, and squared L2 distances matched for every query. Both scored
+0.6462 nDCG@10, 78.38% recall@10, and 0.6130 MRR@10.
+[Recorded results](../results/scifact-native-blink.json)
+
+The native Windows job compares the CLI with a checked-in fixture generated
+by Model2Vec Rust 0.6.1. It checks model loading, embeddings, and ranked
+passages without installing the Rust reference runtime.
+
+| Latency | Native C Blink p50 / p95 | Rust Blink p50 / p95 |
+| --- | ---: | ---: |
+| Open model | **8.38 / 10.58 ms** | 15.96 / 27.62 ms |
+| Open model and index through first result | **13.79 / 16.90 ms** | 21.47 / 36.65 ms |
+| Warm query encoding | **10.29 / 25.96 µs** | 21.54 / 53.88 µs |
+| Warm text query | 0.424 / 1.325 ms | 0.449 / 1.362 ms |
+
+Both paths used the same C ranker on an Apple M4 with preloaded libraries,
+one worker, and a warm filesystem cache. The native packed Blink file measured
+29.5 MiB. A repeat measured 7.97 ms versus 15.70 ms at model-open p50 and
+0.398 ms versus 0.409 ms at warm-query p50 for C and Rust respectively.
+
+To repeat the three-way comparison on the same passages, use the model and
+snapshot paths prepared above. The benchmark writes separate Rust and native
+Blink snapshots and checks every embedding and ranked result.
+
+```sh
+RAYON_NUM_THREADS=1 uv run --python 3.12 --script tools/measure_blink_scifact.py \
+  build/libvdb-doc-benchmark.so "$work/scifact.vdbdoc" "$work/static.vdbmodel" \
+  "$work/blink-8m" "$work/blink-rust-compare.vdbdoc" "$fixture/queries.tsv" "$fixture/qrels/test.tsv" \
+  --native-blink-model "$work/blink-8m.vdbmodel" \
+  --native-blink-snapshot "$work/blink-c-compare.vdbdoc" > "$work/native-blink-comparison.json"
+```
+
 ## Search documents
 
 ```sh
@@ -151,9 +205,10 @@ use `./build/vector-db.exe` and pass the same arguments on one line.
 
 Chunk sizes are between 1 and 254 WordPiece tokens. The chunker keeps a word
 together when it fits in a fresh chunk. Chunks use no overlap. The tokenizer
-validates UTF-8, folds ASCII case, and recognizes Unicode whitespace and common
-punctuation. Non-ASCII case and accent normalization can differ from the
-reference tokenizer. Queries over 254 tokens are rejected with an error.
+validates UTF-8. The original static model folds ASCII case and recognizes
+Unicode whitespace and common punctuation. Its non-ASCII case and accent
+normalization can differ from the reference tokenizer, and its queries are
+limited to 254 tokens. Blink uses the normalization and query limit above.
 
 `search-docs` builds a temporary in-memory index for each invocation. To store
 individual embeddings in an existing 256-dimensional index, use `embed` to

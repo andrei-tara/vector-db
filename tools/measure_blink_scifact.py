@@ -30,7 +30,8 @@ MODEL_INFO = {
                "runtime": "Vector DB C, packed FP32 at 256 dimensions"},
     "blink": {"name": "Blink-8M", "checkpoint": "minishlab/blink-8M", "runtime": "Model2Vec Rust"},
 }
-MODELS = tuple(MODEL_INFO)
+NATIVE_INFO = {"name": "Vector DB with Blink-8M", "checkpoint": "minishlab/blink-8M",
+               "runtime": "Vector DB C, packed FP32 at 256 dimensions"}
 DIMENSIONS = 256
 
 
@@ -46,9 +47,34 @@ def blink_identity(path):
     return int.from_bytes(digest.digest()[:8], "little"), hashes
 
 
-def build_blink_snapshot(lib, args, fingerprint):
+def save_snapshot(lib, path, fingerprint, saved, vectors):
     lib.vdb_document_index_save.argtypes = [c.c_char_p, c.POINTER(Index), c.POINTER(Document), c.c_uint64]
     lib.vdb_document_index_save.restype = c.c_bool
+    index = saved.index
+    # Borrow the original text and passage ranges. Only the embeddings and
+    # model identity differ between the benchmark snapshots.
+    peer = Index(index.vectors, index.passages, index.document_count, 0)
+    peer.vectors.vectors = vectors.ctypes.data_as(FLOATS)
+    if not lib.vdb_document_index_save(os.fsencode(path), c.byref(peer), saved.documents, fingerprint):
+        raise RuntimeError(f"Cannot save the benchmark index {path}")
+
+
+def native_blink_snapshot(lib, args, saved, blink, passages, rust_vectors, queries):
+    with open_model(lib, args.native_blink_model) as (fingerprint, embed):
+        native_vectors = np.empty_like(rust_vectors)
+        for i, passage in enumerate(passages):
+            native_vectors[i] = embed(passage)[0]
+        expected = blink.encode([query for _, query in queries])
+        actual = np.stack([embed(query)[0].copy() for _, query in queries])
+    if not np.array_equal(native_vectors.view(np.uint32), rust_vectors.view(np.uint32)):
+        raise RuntimeError("Native and Rust Blink passage embeddings differ")
+    if not np.array_equal(actual.view(np.uint32), expected.view(np.uint32)):
+        raise RuntimeError("Native and Rust Blink query embeddings differ")
+    save_snapshot(lib, args.native_blink_snapshot, fingerprint, saved, native_vectors)
+    return {"bit_identical_passage_embeddings": len(passages), "bit_identical_query_embeddings": len(queries)}
+
+
+def build_blink_snapshots(lib, args, fingerprint, queries):
     with open_model(lib, args.packed) as (packed_fingerprint, _):
         with open_snapshot(lib, args.snapshot, packed_fingerprint) as saved:
             index = saved.index
@@ -65,20 +91,18 @@ def build_blink_snapshot(lib, args, fingerprint):
                     not np.allclose(np.linalg.norm(vectors, axis=1), 1, atol=1e-5, rtol=0)):
                 raise RuntimeError("Expected one finite, L2-normalized FP32 Blink vector per passage")
 
-            # Borrow the source strings and passage ranges unchanged. Only
-            # the vectors and model fingerprint differ in the second snapshot.
-            peer = Index(index.vectors, index.passages, index.document_count, 0)
-            peer.vectors.vectors = vectors.ctypes.data_as(FLOATS)
-            if not lib.vdb_document_index_save(os.fsencode(args.blink_snapshot), c.byref(peer),
-                                               saved.documents, fingerprint):
-                raise RuntimeError(f"Cannot save the benchmark index {args.blink_snapshot}")
-            return {"documents": index.document_count, "passages": rows, "dimensions": DIMENSIONS}
+            save_snapshot(lib, args.blink_snapshot, fingerprint, saved, vectors)
+            parity = {}
+            if args.native_blink_model is not None:
+                parity = native_blink_snapshot(lib, args, saved, blink, texts, vectors, queries)
+            return {"documents": index.document_count, "passages": rows, "dimensions": DIMENSIONS}, parity
 
 
 @contextmanager
 def open_encoder(lib, args, name, blink_fingerprint):
-    if name == "packed":
-        with open_model(lib, args.packed) as engine:
+    if name != "blink":
+        path = args.packed if name == "packed" else args.native_blink_model
+        with open_model(lib, path) as engine:
             yield engine
         return
     model = StaticModel.from_pretrained(args.blink, normalize=True)
@@ -92,7 +116,7 @@ def open_encoder(lib, args, name, blink_fingerprint):
 
 def compare_quality(scores):
     names = ("ndcg_at_10", "recall_at_10", "mrr_at_10")
-    packed, blink = (np.asarray(scores[name]) for name in MODELS)
+    packed, blink = (np.asarray(scores[name]) for name in ("packed", "blink"))
     deltas = blink - packed
     rng = np.random.default_rng(20261214)
     boot = deltas[rng.integers(0, len(deltas), size=(4000, len(deltas)))].mean(axis=1)
@@ -104,21 +128,30 @@ def compare_quality(scores):
                           "blink_wins": int(np.count_nonzero(delta > 0)),
                           "ties": int(np.count_nonzero(delta == 0)),
                           "packed_wins": int(np.count_nonzero(delta < 0))}
-    return {"packed": dict(zip(names, packed.mean(axis=0).tolist())),
-            "blink": dict(zip(names, blink.mean(axis=0).tolist())), "paired": paired}
+    return {**{name: dict(zip(names, np.asarray(values).mean(axis=0).tolist()))
+               for name, values in scores.items()}, "paired": paired}
 
 
 def measure(args):
     lib = load_native(args.library)
     queries, judgments = load_scifact(args.queries, args.qrels)
     blink_fingerprint, blink_hashes = blink_identity(args.blink)
-    corpus = build_blink_snapshot(lib, args, blink_fingerprint)
+    corpus, parity = build_blink_snapshots(lib, args, blink_fingerprint, queries)
     snapshots = {"packed": args.snapshot, "blink": args.blink_snapshot}
+    model_info = dict(MODEL_INFO)
+    stored_bytes = {"packed": args.packed.stat().st_size,
+                    "blink": sum((args.blink / name).stat().st_size for name in BLINK_FILES)}
+    if args.native_blink_model is not None:
+        snapshots["blink_native"] = args.native_blink_snapshot
+        model_info["blink_native"] = NATIVE_INFO
+        stored_bytes["blink_native"] = args.native_blink_model.stat().st_size
+    models = tuple(snapshots)
     timings = {name: {key: [] for key in ("model_open", "open_to_first_result", "warm_encode", "warm_text_query")}
-               for name in MODELS}
+               for name in models}
 
     for trial, (_, query) in enumerate(queries[::len(queries) // OPEN_TRIALS]):
-        for name in MODELS if trial % 2 == 0 else MODELS[::-1]:
+        rotation = trial % len(models)
+        for name in models[rotation:] + models[:rotation]:
             with ExitStack() as stack:
                 start = perf_counter_ns()
                 fingerprint, embed = stack.enter_context(open_encoder(lib, args, name, blink_fingerprint))
@@ -130,10 +163,10 @@ def measure(args):
             timings[name]["open_to_first_result"].append(finished - start)
             del embed, search
 
-    scores = {name: [] for name in MODELS}
+    scores = {name: [] for name in models}
     with ExitStack() as stack:
         engines = {}
-        for name in MODELS:
+        for name in models:
             fingerprint, embed = stack.enter_context(open_encoder(lib, args, name, blink_fingerprint))
             engines[name] = embed, stack.enter_context(open_native_search(lib, snapshots[name], fingerprint))
         for _, query in queries[:10]:
@@ -141,7 +174,9 @@ def measure(args):
                 search(embed(query))
         for turn in range(WARM_PASSES):
             for i, (key, query) in enumerate(random.Random(turn).sample(queries, len(queries))):
-                for name in MODELS if (turn + i) % 2 == 0 else MODELS[::-1]:
+                ranked = {}
+                rotation = (turn + i) % len(models)
+                for name in models[rotation:] + models[:rotation]:
                     embed, search = engines[name]
                     start = perf_counter_ns()
                     vector = embed(query)
@@ -150,16 +185,19 @@ def measure(args):
                     finished = perf_counter_ns()
                     timings[name]["warm_encode"].append(encoded - start)
                     timings[name]["warm_text_query"].append(finished - start)
+                    ranked[name] = hits
                     if turn == 0:
                         scores[name].append(quality(hits, judgments[key]))
+                if "blink_native" in ranked and ranked["blink_native"] != ranked["blink"]:
+                    raise RuntimeError(f"Native and Rust Blink rankings or distances differ for query {key}")
 
     return {
         "machine": platform.platform(), "python": platform.python_version(), "numpy": np.__version__,
         "model2vec_rs": importlib.metadata.version("model2vec-rs"), "blink_asset_sha256": blink_hashes,
-        "models": MODEL_INFO,
+        "models": model_info,
         "corpus": {**corpus, "queries": len(queries), "k": K, "chunk_tokens": 128},
-        "stored_model_bytes": {"packed": args.packed.stat().st_size,
-                               "blink": sum((args.blink / name).stat().st_size for name in BLINK_FILES)},
+        "stored_model_bytes": stored_bytes,
+        **({"native_blink_parity": {**parity, "identical_rankings_and_distances": len(queries)}} if parity else {}),
         "quality": compare_quality(scores),
         "timing": {name: {stage: stats(samples) for stage, samples in metrics.items()}
                    for name, metrics in timings.items()},
@@ -170,9 +208,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("library", "snapshot", "packed", "blink", "blink_snapshot", "queries", "qrels"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--native-blink-model", type=Path, help="compare a native packed Blink-8M model")
+    parser.add_argument("--native-blink-snapshot", type=Path, help="output path for the native Blink benchmark index")
     args = parser.parse_args()
     if args.blink_snapshot.exists():
         parser.error("use a new path for the Blink benchmark snapshot")
+    if (args.native_blink_model is None) != (args.native_blink_snapshot is None):
+        parser.error("provide both native Blink arguments together")
+    if args.native_blink_snapshot is not None and args.native_blink_snapshot.exists():
+        parser.error("use a new path for the native Blink benchmark snapshot")
     os.environ["RAYON_NUM_THREADS"] = "1"
     print(json.dumps(measure(args), indent=2))
 

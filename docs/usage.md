@@ -2,7 +2,7 @@
 
 ## Build and test
 
-Install CMake 3.20 or newer, Python 3.10 or newer, and a C17 compiler. Use
+Install CMake 3.20 or newer and a C17 compiler. Use
 GCC or Clang on Linux or macOS, and Visual Studio 2022 with the Desktop
 development with C++ workload on Windows.
 
@@ -11,12 +11,21 @@ Run from the repository root:
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
-ctest --test-dir build -C Release --output-on-failure
 ```
 
 The executable is `build/vector-db.exe` on Windows and `build/vector-db`
-on Linux and macOS. For a C-only build, configure with `-DBUILD_TESTING=OFF`.
-A Makefile is also available on Linux and macOS with `make` and `make test`.
+on Linux and macOS. A Makefile is also available on Linux and macOS with `make`.
+The default build uses the platform C libraries and needs no model assets.
+
+To run the integration tests, install Python 3.10 or newer and enable testing:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+On Linux and macOS, `make test` is also available.
 
 ## Command line
 
