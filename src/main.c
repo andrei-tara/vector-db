@@ -495,7 +495,7 @@ static int embed(const char *directory, const char *text)
     return 0;
 }
 
-static bool search_document_batch(const VdbSavedDocumentIndex *saved, const VdbEmbedding *model, size_t k)
+static bool search_document_batch(VdbSavedDocumentIndex *saved, const VdbEmbedding *model, size_t k)
 {
     if (!binary_input()) {
         return false;

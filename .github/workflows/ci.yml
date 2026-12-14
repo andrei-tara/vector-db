@@ -24,14 +24,28 @@ jobs:
       - run: cmake --build build --config Release
       - run: ctest --test-dir build -C Release --output-on-failure -V
       - run: cmake --build build --config Release --target vdb-benchmark
-      - name: Build the C-only CLI on Windows
+      - name: Build the current and version 1 C-only CLIs on Windows
         if: matrix.os == 'windows-2022'
+        shell: pwsh
         run: |
           cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
           if ($LASTEXITCODE -ne 0) { throw 'C-only configure failed' }
           cmake --build build-native --config Release
           if ($LASTEXITCODE -ne 0) { throw 'C-only build failed' }
-      - name: Search documents on Windows without Python
+
+          $legacyRevision = '4443e3ab6a70d6fd0e395d9555b1100005fc968d'
+          $legacyArchive = Join-Path $env:RUNNER_TEMP 'vector-db-v1.zip'
+          $legacySource = Join-Path $env:RUNNER_TEMP 'vector-db-v1'
+          git fetch --no-tags --depth=1 origin $legacyRevision
+          if ($LASTEXITCODE -ne 0) { throw 'Fetching the version 1 writer failed' }
+          git archive --format=zip -o $legacyArchive $legacyRevision
+          if ($LASTEXITCODE -ne 0) { throw 'Archiving the version 1 writer failed' }
+          Expand-Archive -LiteralPath $legacyArchive -DestinationPath $legacySource
+          cmake -S $legacySource -B build-native-v1 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          if ($LASTEXITCODE -ne 0) { throw 'Version 1 writer configure failed' }
+          cmake --build build-native-v1 --config Release
+          if ($LASTEXITCODE -ne 0) { throw 'Version 1 writer build failed' }
+      - name: Compare version 1 and version 2 document snapshots on Windows without Python
         if: matrix.os == 'windows-2022'
         shell: pwsh
         run: |
@@ -52,6 +66,7 @@ jobs:
           Get-ModelFile 'https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/d83dd3760b5bfe921f2fe125446b17bf0b7eda8c/vocab.txt' 'vocab.txt' '07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3'
 
           $binary = (Resolve-Path 'build-native/vector-db.exe').Path
+          $legacyBinary = (Resolve-Path 'build-native-v1/vector-db.exe').Path
           $originalPath = $env:PATH
           try {
             $env:PATH = $emptyPath
@@ -59,7 +74,8 @@ jobs:
               throw 'Python is visible on the smoke-test PATH'
             }
             $query = 'What happens if a write is interrupted before a complete record is written?'
-            $results = & $binary search-docs $model 2 128 $query docs/architecture.md docs/usage.md docs/local-rag.md
+            $documents = @('docs/architecture.md', 'docs/usage.md', 'docs/local-rag.md')
+            $results = & $binary search-docs $model 2 128 $query @documents
             if ($LASTEXITCODE -ne 0 -or $results.Count -ne 3) {
               throw 'Native document search failed or returned an unexpected result count'
             }
@@ -67,15 +83,22 @@ jobs:
             if ($first.Count -ne 5 -or $first[1] -ne 'docs/architecture.md' -or $first[4] -notlike '*Readers accept the complete prefix*') {
               throw 'Native document search did not retrieve the expected recovery passage'
             }
-            $snapshot = Join-Path $env:RUNNER_TEMP 'vector-db-documents.vdbdoc'
-            & $binary index-docs $snapshot $model 128 docs/architecture.md docs/usage.md docs/local-rag.md | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw 'Saving the native document index failed' }
-            $reopened = & $binary search-doc-index $snapshot $model 2 $query
-            if ($LASTEXITCODE -ne 0 -or ($reopened -join "`n") -cne ($results -join "`n")) {
-              throw 'The reopened index changed the ranked document results'
+            $v1 = Join-Path $env:RUNNER_TEMP 'vector-db-documents-v1.vdbdoc'
+            $v2 = Join-Path $env:RUNNER_TEMP 'vector-db-documents-v2.vdbdoc'
+            & $legacyBinary index-docs $v1 $model 128 @documents | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Saving the version 1 document snapshot failed' }
+            & $binary index-docs $v2 $model 128 @documents | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Saving the version 2 document snapshot failed' }
+            if (([IO.File]::ReadAllBytes($v1))[7] -ne 1 -or ([IO.File]::ReadAllBytes($v2))[7] -ne 2) {
+              throw 'The compatibility test requires two different snapshot versions'
             }
-            $results
-            Write-Output 'Native Windows document search and index reopen verified with Python off PATH.'
+            foreach ($snapshot in @($v1, $v2)) {
+              $reopened = & $binary search-doc-index $snapshot $model 2 $query
+              if ($LASTEXITCODE -ne 0 -or ($reopened -join "`n") -cne ($results -join "`n")) {
+                throw "The reopened snapshot changed the ranked document results for $snapshot"
+              }
+            }
+            Write-Output 'Version 1 and version 2 returned identical results with Python off PATH.'
           } finally {
             $env:PATH = $originalPath
           }

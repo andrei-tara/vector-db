@@ -214,8 +214,26 @@ static bool encode_query(const VdbEmbedding *model, const char *query, float *ve
     return true;
 }
 
+size_t vdb_saved_document_search(VdbSavedDocumentIndex *saved, const float *query, size_t k, VdbHit *hits)
+{
+    if (!vdb_saved_document_load_vectors(saved)) {
+        return SIZE_MAX;
+    }
+    size_t found = vdb_document_search(&saved->index, query, k, hits);
+    if (found == SIZE_MAX) {
+        fputs("Unable to allocate document search results.\n", stderr);
+        return SIZE_MAX;
+    }
+    for (size_t i = 0; i < found; ++i) {
+        if (!vdb_saved_document_load_text(saved, saved->index.passages[hits[i].id - 1].document)) {
+            return SIZE_MAX;
+        }
+    }
+    return found;
+}
+
 static bool print_document_hits(const VdbDocumentIndex *index, const VdbDocument *documents,
-                                const float *query, size_t k)
+                                VdbSavedDocumentIndex *saved, const float *query, size_t k)
 {
     if (k > index->document_count) {
         k = index->document_count;
@@ -225,9 +243,12 @@ static bool print_document_hits(const VdbDocumentIndex *index, const VdbDocument
         fputs("Unable to allocate document search results.\n", stderr);
         return false;
     }
-    size_t found = vdb_document_search(index, query, k, hits);
+    size_t found = saved == NULL ? vdb_document_search(index, query, k, hits)
+                                 : vdb_saved_document_search(saved, query, k, hits);
     if (found == SIZE_MAX) {
-        fputs("Unable to allocate document search results.\n", stderr);
+        if (saved == NULL) {
+            fputs("Unable to allocate document search results.\n", stderr);
+        }
         free(hits);
         return false;
     }
@@ -256,7 +277,7 @@ int vdb_search_documents(const char *directory, size_t k, size_t limit, const ch
     VdbDocument *documents = encode_query(model, query, query_vector) ? load_documents(paths, count) : NULL;
     VdbDocumentIndex index = {0};
     bool ok = documents != NULL && vdb_document_index_build(&index, model, documents, count, limit) &&
-              print_document_hits(&index, documents, query_vector, k);
+              print_document_hits(&index, documents, NULL, query_vector, k);
     free_documents(documents, count);
     vdb_document_index_free(&index);
     vdb_embedding_close(model);
@@ -288,9 +309,10 @@ int vdb_index_documents(const char *path, const char *directory, size_t limit,
     return ok ? 0 : 1;
 }
 
-bool vdb_search_saved_documents(const VdbSavedDocumentIndex *saved, const VdbEmbedding *model,
+bool vdb_search_saved_documents(VdbSavedDocumentIndex *saved, const VdbEmbedding *model,
                                 size_t k, const char *query)
 {
     float vector[VDB_TEXT_DIMENSIONS];
-    return encode_query(model, query, vector) && print_document_hits(&saved->index, saved->documents, vector, k);
+    return encode_query(model, query, vector) &&
+           print_document_hits(&saved->index, saved->documents, saved, vector, k);
 }
