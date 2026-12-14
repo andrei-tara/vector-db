@@ -44,6 +44,10 @@ vdb_configure(vdb-benchmark)
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+    add_executable(test-document-search tests/test_document_search.c src/search.c)
+    target_include_directories(test-document-search PRIVATE src)
+    vdb_configure(test-document-search)
+    add_test(NAME native-document-search COMMAND test-document-search)
     add_test(NAME integration
         COMMAND "${CMAKE_COMMAND}" -E env "VECTOR_DB_BIN=$<TARGET_FILE:vector-db>"
             "${Python3_EXECUTABLE}" -B -m unittest discover -s tests -v)

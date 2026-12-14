@@ -20,14 +20,19 @@ $(BIN): $(SOURCES) $(HEADERS) Makefile
 	mkdir -p $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CHECKS) $(LDFLAGS) $(SOURCES) $(LDLIBS) -o $@
 
-test: $(BIN)
+$(BUILD)/test-document-search: tests/test_document_search.c src/search.c $(HEADERS) Makefile
+	mkdir -p $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CHECKS) $(LDFLAGS) -Isrc tests/test_document_search.c src/search.c $(LDLIBS) -o $@
+
+test: $(BIN) $(BUILD)/test-document-search
+	$(BUILD)/test-document-search
 	VECTOR_DB_BIN="$(abspath $(BIN))" python3 -B -m unittest discover -s tests -v
 
 benchmark-lib: $(BUILD)/libvdb-benchmark.so
 benchmark-shared-faiss: $(BUILD)/libvdb-shared-faiss.so
 benchmark-doc-lib: $(BUILD)/libvdb-doc-benchmark.so
 
-$(BUILD)/libvdb-benchmark.so: $(ENGINE_SOURCES) $(ENGINE_HEADERS) Makefile
+$(BUILD)/libvdb-benchmark.so: $(ENGINE_SOURCES) $(HEADERS) Makefile
 	mkdir -p $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CHECKS) $(LDFLAGS) -fPIC -shared $(ENGINE_SOURCES) $(LDLIBS) -o $@
 
@@ -35,6 +40,6 @@ $(BUILD)/libvdb-doc-benchmark.so: $(ENGINE_SOURCES) $(DOCUMENT_SOURCES) $(HEADER
 	mkdir -p $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CHECKS) $(LDFLAGS) -fPIC -shared $(ENGINE_SOURCES) $(DOCUMENT_SOURCES) $(LDLIBS) -o $@
 
-$(BUILD)/libvdb-shared-faiss.so: $(ENGINE_SOURCES) $(ENGINE_HEADERS) tools/benchmark_faiss_graph.c Makefile
+$(BUILD)/libvdb-shared-faiss.so: $(ENGINE_SOURCES) $(HEADERS) tools/benchmark_faiss_graph.c Makefile
 	mkdir -p $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CHECKS) $(LDFLAGS) -Isrc -fPIC -shared $(ENGINE_SOURCES) tools/benchmark_faiss_graph.c $(LDLIBS) -o $@

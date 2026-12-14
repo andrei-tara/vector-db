@@ -92,13 +92,23 @@ jobs:
             if (([IO.File]::ReadAllBytes($v1))[7] -ne 1 -or ([IO.File]::ReadAllBytes($v2))[7] -ne 2) {
               throw 'The compatibility test requires two different snapshot versions'
             }
-            foreach ($snapshot in @($v1, $v2)) {
-              $reopened = & $binary search-doc-index $snapshot $model 2 $query
-              if ($LASTEXITCODE -ne 0 -or ($reopened -join "`n") -cne ($results -join "`n")) {
-                throw "The reopened snapshot changed the ranked document results for $snapshot"
+            foreach ($testQuery in @($query, 'When does the query planner choose exact search?')) {
+              $baseline = & $legacyBinary search-doc-index $v1 $model 2 $testQuery
+              if ($LASTEXITCODE -ne 0 -or $baseline.Count -ne 3) {
+                throw "The original ranker failed for query '$testQuery'"
+              }
+              $expected = $baseline -join "`n"
+              if ($testQuery -ceq $query -and ($results -join "`n") -cne $expected) {
+                throw 'The single-pass in-memory search changed the ranked results'
+              }
+              foreach ($snapshot in @($v1, $v2)) {
+                $reopened = & $binary search-doc-index $snapshot $model 2 $testQuery
+                if ($LASTEXITCODE -ne 0 -or ($reopened -join "`n") -cne $expected) {
+                  throw "Ranked results changed for snapshot '$snapshot' and query '$testQuery'"
+                }
               }
             }
-            Write-Output 'Version 1 and version 2 returned identical results with Python off PATH.'
+            Write-Output 'Single-pass search returned the original ranked passages and distances for both snapshot versions with Python off PATH.'
           } finally {
             $env:PATH = $originalPath
           }

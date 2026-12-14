@@ -156,11 +156,6 @@ static bool measure_chunks(const VdbEmbedding *model, const Catalog *documents,
         }
         VdbHit hits[K];
         size_t count = vdb_document_search(&index, embeddings + q * VDB_TEXT_DIMENSIONS, K, hits);
-        if (count == SIZE_MAX) {
-            fputs("Unable to allocate chunk benchmark results.\n", stderr);
-            vdb_document_index_free(&index);
-            return false;
-        }
         double dcg = 0.0, ideal = 0.0;
         size_t matched = 0;
         for (size_t rank = 0; rank < K && rank < relevant; ++rank) {

@@ -44,7 +44,8 @@ void vdb_saved_document_index_close(VdbSavedDocumentIndex *saved);
 bool vdb_saved_document_load_vectors(VdbSavedDocumentIndex *saved);
 bool vdb_saved_document_load_text(VdbSavedDocumentIndex *saved, size_t document);
 
-/* Hits refer to one-based passage IDs. Each document appears at most once. */
+/* Passages are grouped by document. Hits refer to one-based passage IDs and
+ * contain at most one passage per document. */
 size_t vdb_document_search(const VdbDocumentIndex *index, const float *query, size_t k, VdbHit *hits);
 size_t vdb_saved_document_search(VdbSavedDocumentIndex *saved, const float *query, size_t k, VdbHit *hits);
 

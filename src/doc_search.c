@@ -123,51 +123,6 @@ bool vdb_document_index_build(VdbDocumentIndex *index, const VdbEmbedding *model
     return true;
 }
 
-size_t vdb_document_search(const VdbDocumentIndex *index, const float *query, size_t k, VdbHit *hits)
-{
-    size_t rows = index->vectors.count;
-    if (k > index->document_count) {
-        k = index->document_count;
-    }
-    if (k > rows) {
-        k = rows;
-    }
-    if (k == 0) {
-        return 0;
-    }
-    bool *seen = calloc(index->document_count, sizeof(*seen));
-    VdbHit *candidates = NULL;
-    size_t found = SIZE_MAX;
-    /* An exact prefix of the passage ranking suffices as soon as it
-     * contains k distinct documents. */
-    for (size_t limit = k; seen != NULL;) {
-        VdbHit *larger = limit <= SIZE_MAX / sizeof(*larger)
-            ? realloc(candidates, limit * sizeof(*larger)) : NULL;
-        if (larger == NULL) {
-            break;
-        }
-        candidates = larger;
-        size_t count = vdb_exact(&index->vectors, query, limit, NULL, candidates);
-        memset(seen, 0, index->document_count * sizeof(*seen));
-        found = 0;
-        for (size_t i = 0; i < count && found < k; ++i) {
-            size_t document = index->passages[candidates[i].id - 1].document;
-            if (!seen[document]) {
-                hits[found++] = candidates[i];
-                seen[document] = true;
-            }
-        }
-        if (found == k || limit == rows) {
-            break;
-        }
-        found = SIZE_MAX;
-        limit = limit > rows / 2 ? rows : limit * 2;
-    }
-    free(candidates);
-    free(seen);
-    return found;
-}
-
 static void print_text_span(const char *text, size_t length)
 {
     for (size_t i = 0; i < length; ++i) {
@@ -220,10 +175,6 @@ size_t vdb_saved_document_search(VdbSavedDocumentIndex *saved, const float *quer
         return SIZE_MAX;
     }
     size_t found = vdb_document_search(&saved->index, query, k, hits);
-    if (found == SIZE_MAX) {
-        fputs("Unable to allocate document search results.\n", stderr);
-        return SIZE_MAX;
-    }
     for (size_t i = 0; i < found; ++i) {
         if (!vdb_saved_document_load_text(saved, saved->index.passages[hits[i].id - 1].document)) {
             return SIZE_MAX;
@@ -246,9 +197,6 @@ static bool print_document_hits(const VdbDocumentIndex *index, const VdbDocument
     size_t found = saved == NULL ? vdb_document_search(index, query, k, hits)
                                  : vdb_saved_document_search(saved, query, k, hits);
     if (found == SIZE_MAX) {
-        if (saved == NULL) {
-            fputs("Unable to allocate document search results.\n", stderr);
-        }
         free(hits);
         return false;
     }
