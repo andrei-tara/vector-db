@@ -30,7 +30,8 @@ endfunction()
 
 set(engine_sources src/store.c "${store_backend}" src/log_hash.c src/platform.c
     src/search.c src/hnsw.c src/graph_cache.c src/planner.c)
-add_executable(vector-db src/main.c ${engine_sources} src/bench.c src/bench_real.c)
+add_executable(vector-db src/main.c ${engine_sources} src/bench.c src/bench_real.c
+    src/embed.c src/doc_search.c src/bench_chunks.c)
 vdb_configure(vector-db)
 if(MINGW)
     target_link_options(vector-db PRIVATE -municode)

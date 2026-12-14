@@ -1,4 +1,5 @@
 #include "vdb.h"
+#include "doc_search.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -42,6 +43,9 @@ static int usage(FILE *stream)
           "  vector-db search FILE K VECTOR_CSV|- [--tag TAG]\n"
           "                   [--ef N | --policy FILE [--explain]]\n"
           "  vector-db session FILE K [--tag TAG] [--ef N | --policy FILE [--explain]]\n"
+          "  vector-db embed MODEL_DIR TEXT\n"
+          "  vector-db search-docs MODEL_DIR K CHUNK_TOKENS QUERY DOCUMENT...\n"
+          "  vector-db bench-chunks MODEL_DIR DOCUMENTS_TSV QUERIES_TSV QRELS_TSV CHUNK_TOKENS...\n"
           "  vector-db bench COUNT QUERIES DIMENSIONS\n"
           "  vector-db bench-real EMBEDDINGS [POLICY_OUT]\n"
           "  vector-db bench-real-guarded EMBEDDINGS [POLICY_OUT] [--baseline POLICY]\n",
@@ -469,6 +473,48 @@ static int session(int argc, char **argv)
     return status == 0 ? 0 : 1;
 }
 
+static int embed(const char *directory, const char *text)
+{
+    VdbEmbedding *model = vdb_embedding_open(directory);
+    if (model == NULL) {
+        return 1;
+    }
+    float vector[VDB_TEXT_DIMENSIONS];
+    VdbEmbedStatus status = vdb_embed_text(model, text, vector);
+    vdb_embedding_close(model);
+    if (status != VDB_EMBED_OK) {
+        fprintf(stderr, "%s.\n", vdb_embed_error(status));
+        return 1;
+    }
+    for (size_t i = 0; i < VDB_TEXT_DIMENSIONS; ++i) {
+        printf("%s%.9g", i == 0 ? "" : ",", (double)vector[i]);
+    }
+    putchar('\n');
+    return 0;
+}
+
+static int benchmark_chunks(int argc, char **argv)
+{
+    size_t count = (size_t)(argc - 6);
+    size_t *limits = calloc(count, sizeof(*limits));
+    if (limits == NULL) {
+        fputs("Unable to allocate the chunk size list.\n", stderr);
+        return 1;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        uintmax_t limit;
+        if (!unsigned_number(argv[i + 6], 1, VDB_TEXT_MAX_TOKENS, &limit)) {
+            fprintf(stderr, "Chunk size must be between 1 and %d WordPiece tokens.\n", VDB_TEXT_MAX_TOKENS);
+            free(limits);
+            return 2;
+        }
+        limits[i] = (size_t)limit;
+    }
+    int result = vdb_benchmark_chunks(argv[2], argv[3], argv[4], argv[5], limits, count);
+    free(limits);
+    return result;
+}
+
 static int run_cli(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "--help") == 0) {
@@ -491,6 +537,23 @@ static int run_cli(int argc, char **argv)
     }
     if (argc >= 4 && strcmp(argv[1], "session") == 0) {
         return session(argc, argv);
+    }
+    if (argc == 4 && strcmp(argv[1], "embed") == 0) {
+        return embed(argv[2], argv[3]);
+    }
+    if (argc >= 7 && strcmp(argv[1], "search-docs") == 0) {
+        uintmax_t k, limit;
+        if (!unsigned_number(argv[3], 1, SIZE_MAX, &k) ||
+            !unsigned_number(argv[4], 1, VDB_TEXT_MAX_TOKENS, &limit)) {
+            fprintf(stderr, "Expected positive K and a chunk size between 1 and %d WordPiece tokens.\n",
+                    VDB_TEXT_MAX_TOKENS);
+            return 2;
+        }
+        return vdb_search_documents(argv[2], (size_t)k, (size_t)limit, argv[5],
+                                    argv + 6, (size_t)(argc - 6));
+    }
+    if (argc >= 7 && strcmp(argv[1], "bench-chunks") == 0) {
+        return benchmark_chunks(argc, argv);
     }
     if (argc == 5 && strcmp(argv[1], "bench") == 0) {
         uintmax_t count;
