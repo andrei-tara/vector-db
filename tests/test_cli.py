@@ -443,8 +443,10 @@ class VectorDatabaseCLI(unittest.TestCase):
         query = vector(0.0, 0.0)
         expected = [(12, 0.0), (2, 2.0 ** -160), (3, 1.0), (9, 1.0), (1, 1.0 + 2.0 ** -46)]
         self.assertEqual(self._search(5, query), expected)
-        self.assertEqual(self._search(5, query, "--ef", "64"), expected)
-        self.assertEqual(self._search(5, query, "--ef", "64", "--tag", "1"), expected)
+        for ef in ("8", "64"):
+            with self.subTest(ef=ef):
+                self.assertEqual(self._search(5, query, "--ef", ef), expected)
+                self.assertEqual(self._search(5, query, "--ef", ef, "--tag", "1"), expected)
         huge = vector(2.0 ** 99, 0.0)
         self.assertEqual(self._search(5, huge, "--ef", "64"), self._search(5, huge))
 

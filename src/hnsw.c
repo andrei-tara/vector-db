@@ -153,6 +153,14 @@ static Candidate heap_pop(Heap *heap, const DistanceOrder *order)
     return first;
 }
 
+static void advance_visited(VdbSearchWorkspace *search)
+{
+    if (++search->generation == 0) {
+        memset(search->visited, 0, search->capacity * sizeof(*search->visited));
+        search->generation = 1;
+    }
+}
+
 static bool search_init(VdbSearchWorkspace *search, size_t count)
 {
     *search = (VdbSearchWorkspace){.capacity = count, .nearest = {.farthest_first = true}};
@@ -271,6 +279,60 @@ static size_t greedy_descent(
 }
 
 #if VDB_ARM64_DISTANCE_SIMD
+enum { SHORTLIST_LIMIT = 64 };
+
+typedef struct {
+    uint32_t row;
+    DistanceBounds bounds;
+    bool expanded;
+} ShortCandidate;
+
+typedef struct {
+    ShortCandidate items[SHORTLIST_LIMIT];
+    size_t count;
+    size_t next;
+} Shortlist;
+
+static bool short_closer(ShortCandidate a, ShortCandidate b, const DistanceOrder *order)
+{
+    if (a.bounds.upper < b.bounds.lower) {
+        return true;
+    }
+    if (b.bounds.upper < a.bounds.lower) {
+        return false;
+    }
+    return search_closer((Candidate){.row = a.row, .bounds = a.bounds},
+                         (Candidate){.row = b.row, .bounds = b.bounds}, order);
+}
+
+static void shortlist_insert(Shortlist *list, ShortCandidate hit, size_t ef,
+                             const DistanceOrder *order)
+{
+    if (list->count == ef && !short_closer(hit, list->items[ef - 1], order)) {
+        return;
+    }
+    size_t lo = 0, hi = list->count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (short_closer(hit, list->items[mid], order)) {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    if (list->count < ef) {
+        ++list->count;
+    }
+    if (lo + 1 < list->count) {
+        memmove(list->items + lo + 1, list->items + lo,
+                (list->count - lo - 1) * sizeof(list->items[0]));
+    }
+    list->items[lo] = hit;
+    if (lo < list->next) {
+        list->next = lo;
+    }
+}
+
 static bool push_query_neighbor(VdbSearchWorkspace *search, size_t ef, Candidate next,
                                 const DistanceOrder *order)
 {
@@ -285,9 +347,27 @@ static bool push_query_neighbor(VdbSearchWorkspace *search, size_t ef, Candidate
     return heap_push(&search->frontier, next, order);
 }
 
-static bool score_query_neighbors(const VdbGraph *graph, VdbSearchWorkspace *search,
-                                  size_t ef, NeighborList links, size_t degree,
-                                  const DistanceOrder *order)
+static bool offer_query_neighbor(VdbSearchWorkspace *search, Shortlist *list, size_t ef,
+                                 size_t row, float estimate, const DistanceOrder *order)
+{
+    DistanceBounds bounds = distance_bounds(estimate);
+    if (list != NULL) {
+        shortlist_insert(list, (ShortCandidate){.row = (uint32_t)row, .bounds = bounds}, ef, order);
+        return true;
+    }
+    return push_query_neighbor(search, ef, (Candidate){.row = row, .bounds = bounds}, order);
+}
+
+/* Keep the heap and shortlist admission branches specialized at their callers. */
+static inline __attribute__((always_inline)) bool score_query_neighbors(
+    const VdbGraph *graph,
+    VdbSearchWorkspace *search,
+    size_t ef,
+    NeighborList links,
+    size_t degree,
+    const DistanceOrder *order,
+    Shortlist *list
+)
 {
     const float *query = order->query;
     size_t pending[VDB_SIMD_BATCH];
@@ -307,20 +387,60 @@ static bool score_query_neighbors(const VdbGraph *graph, VdbSearchWorkspace *sea
                     vector_at(graph, pending[1]), vector_at(graph, pending[2]),
                     vector_at(graph, pending[3]), VDB_SIMD_DIMENSIONS));
         for (size_t j = 0; j < VDB_SIMD_BATCH; ++j) {
-            Candidate hit = {.row = pending[j], .bounds = distance_bounds(estimates[j])};
-            if (!push_query_neighbor(search, ef, hit, order)) {
+            if (!offer_query_neighbor(search, list, ef, pending[j], estimates[j], order)) {
                 return false;
             }
         }
         count = 0;
     }
     for (size_t i = 0; i < count; ++i) {
-        Candidate hit = query_candidate(graph, query, pending[i], order);
-        if (!push_query_neighbor(search, ef, hit, order)) {
+        float estimate = vdb_simd_distance(query, vector_at(graph, pending[i]), VDB_SIMD_DIMENSIONS);
+        if (!offer_query_neighbor(search, list, ef, pending[i], estimate, order)) {
             return false;
         }
     }
     return true;
+}
+
+/* An evicted candidate ranks after the worst retained candidate, and
+ * that cutoff can only improve. The heap walk would stop before expanding
+ * it, so a short sorted list can serve as both frontier and result set. */
+static size_t search_shortlist(const VdbGraph *graph, VdbSearchWorkspace *search, size_t entry,
+                               size_t k, size_t ef, const uint32_t *tag,
+                               const DistanceOrder *order, VdbHit *out)
+{
+    advance_visited(search);
+    const float *query = order->query;
+    float initial = vdb_simd_distance(query, vector_at(graph, entry), VDB_SIMD_DIMENSIONS);
+    Shortlist list;
+    list.items[0] = (ShortCandidate){.row = (uint32_t)entry, .bounds = distance_bounds(initial)};
+    list.count = 1;
+    list.next = 0;
+    search->visited[entry] = search->generation;
+    while (list.next < list.count) {
+        ShortCandidate *current = &list.items[list.next++];
+        if (current->expanded) {
+            continue;
+        }
+        current->expanded = true;
+        size_t row = current->row;
+        NeighborList links = neighbors_at(graph, row, 0, false);
+        if (!score_query_neighbors(graph, search, ef, links, graph->nodes[row].degrees[0],
+                                   order, &list)) {
+            return SIZE_MAX;
+        }
+    }
+    size_t found = 0;
+    for (size_t i = 0; i < list.count && found < k; ++i) {
+        size_t row = list.items[i].row;
+        if (tag == NULL || graph->data->tags[row] == *tag) {
+            out[found++] = (VdbHit){
+                .id = graph->data->ids[row],
+                .distance = vdb_distance(query, vector_at(graph, row), VDB_SIMD_DIMENSIONS),
+            };
+        }
+    }
+    return found;
 }
 #endif
 
@@ -337,10 +457,7 @@ static bool search_layer(
 {
     search->frontier.count = 0;
     search->nearest.count  = 0;
-    if (++search->generation == 0) {
-        memset(search->visited, 0, search->capacity * sizeof(*search->visited));
-        search->generation = 1;
-    }
+    advance_visited(search);
 
     Candidate start = query_candidate(graph, query, entry, order);
     search->visited[entry] = search->generation;
@@ -365,7 +482,7 @@ static bool search_layer(
         size_t degree = graph->nodes[current.row].degrees[level];
 #if VDB_ARM64_DISTANCE_SIMD
         if (order != NULL) {
-            if (!score_query_neighbors(graph, search, ef, links, degree, order)) {
+            if (!score_query_neighbors(graph, search, ef, links, degree, order, NULL)) {
                 return false;
             }
             continue;
@@ -662,6 +779,11 @@ size_t vdb_graph_search_with_workspace(
     for (unsigned level = graph->top; level > 0; --level) {
         entry = greedy_descent(graph, query, entry, level, true, order);
     }
+#if VDB_ARM64_DISTANCE_SIMD
+    if (order != NULL && ef <= SHORTLIST_LIMIT && !wide_neighbors(count)) {
+        return search_shortlist(graph, workspace, entry, k, ef, tag, order, out);
+    }
+#endif
     if (!search_layer(graph, workspace, query, entry, 0, ef, true, order)) {
         return SIZE_MAX;
     }
