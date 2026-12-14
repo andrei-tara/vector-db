@@ -18,7 +18,6 @@ from pathlib import Path
 from time import perf_counter_ns
 
 import numpy as np
-import pyarrow as pa
 
 K = 10
 OPEN_TRIALS = 30
@@ -113,6 +112,8 @@ def passage_fields(saved, passage):
 
 
 def write_lance_table(lib, db, saved, fingerprint):
+    import pyarrow as pa
+
     index = saved.index
     rows, dimensions = index.vectors.count, index.vectors.dimensions
     if not lib.vdb_saved_document_load_vectors(c.byref(saved)) or not all(

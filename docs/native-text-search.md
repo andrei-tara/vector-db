@@ -66,6 +66,75 @@ python3 tools/measure_packed_model.py build/vector-db build/libvdb-doc-benchmark
   "$fixture/queries.tsv" "$fixture/qrels/test.tsv"
 ```
 
+### Vector DB vs. Blink-8M on SciFact
+
+**Vector DB** uses our native C encoder and packed model format with Sentence
+Transformers' `static-retrieval-mrl-en-v1` weights truncated to 256 dimensions.
+The Blink-8M entry uses Minish's 256-dimensional model through Model2Vec's
+Rust backend. [Sentence Transformers checkpoint](https://huggingface.co/sentence-transformers/static-retrieval-mrl-en-v1/tree/f60985c706f192d45d218078e49e5a8b6f15283a)
+
+Both models embedded the same 16,205 passages from 5,183 SciFact documents
+and the same 300 labeled questions. Both used 256-dimensional, L2-normalized
+FP32 vectors and Vector DB's single-pass exact ranker. The benchmark reuses
+the same source text, passage boundaries, and document IDs for both indexes.
+
+| Metric | Vector DB | Blink-8M |
+| --- | ---: | ---: |
+| nDCG@10 | 0.5921 | **0.6462** |
+| Document recall@10 | 71.28% | **78.38%** |
+| MRR@10 | 0.5613 | **0.6130** |
+| Model assets | 31,486,076 bytes | 31,438,792 bytes |
+
+Blink improved nDCG@10 by 5.41 points on the 0–100 scale. The paired query
+bootstrap yielded a 95% interval from 2.11 to 8.68 points. Blink scored
+higher on 78 questions, Vector DB scored higher on 39, and they tied
+on 183. [Recorded results](../results/scifact-blink-model-comparison.json)
+
+| Latency | Vector DB p50 / p95 | Blink-8M p50 / p95 |
+| --- | ---: | ---: |
+| Open model | **8.02 / 11.40 ms** | 14.36 / 24.63 ms |
+| Open model and index through first result | **12.90 / 18.18 ms** | 19.59 / 33.05 ms |
+| Warm query encoding | 8.29 / 15.58 µs | 7.88 / 21.92 µs |
+| Warm text query | 0.317 / 0.503 ms | 0.319 / 0.480 ms |
+
+The Apple M4 run used a warm filesystem cache, preloaded libraries, and one
+worker per model. It measured 30 paired starts and 900 warm queries per
+model. The Python harness calls the Vector DB C API and the
+official `model2vec-rs` 0.6.1 Python binding for Blink. First-result and warm
+query timings include query encoding, exact ranking, and passage
+materialization. The startup rows exclude process launch and library imports.
+A repeat reproduced the quality scores and measured 0.307 ms and 0.311 ms
+warm p50 for Vector DB and Blink respectively. An exhaustive float64
+scan confirmed Blink's rankings for all 300 questions.
+[Blink-8M checkpoint](https://huggingface.co/minishlab/blink-8M/tree/ba7762055430a762ddaa820f27ce1595a8832783)
+
+Download the [Vector DB model assets](#native-text-search) and prepare the
+[SciFact TSV fixture](#reproduce). From the repository root, build the shared
+benchmark library, create the 128-token snapshot, and run the comparison
+with `uv`.
+
+```sh
+make all benchmark-doc-lib
+root=$PWD
+fixture=$root/build/scifact/scifact
+work=$(mktemp -d "$root/build/scifact-blink.XXXXXX")
+mkdir "$work/corpus" "$work/blink-8m"
+awk -F '\t' -v corpus="$work/corpus" '{ path = corpus "/" $1 ".txt"; print $2 > path; close(path) }' \
+  "$fixture/documents.tsv"
+./build/vector-db pack-model build/static-model "$work/static.vdbmodel"
+(cd "$work" && "$root/build/vector-db" index-docs scifact.vdbdoc static.vdbmodel 128 corpus/*.txt)
+
+blink_rev=ba7762055430a762ddaa820f27ce1595a8832783
+for asset in config.json tokenizer.json model.safetensors; do
+  curl -fL "https://huggingface.co/minishlab/blink-8M/resolve/$blink_rev/$asset" \
+    -o "$work/blink-8m/$asset"
+done
+RAYON_NUM_THREADS=1 uv run --python 3.12 --script tools/measure_blink_scifact.py \
+  build/libvdb-doc-benchmark.so "$work/scifact.vdbdoc" "$work/static.vdbmodel" \
+  "$work/blink-8m" "$work/blink.vdbdoc" "$fixture/queries.tsv" "$fixture/qrels/test.tsv" \
+  > "$work/blink-comparison.json"
+```
+
 ## Search documents
 
 ```sh

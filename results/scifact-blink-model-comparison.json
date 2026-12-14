@@ -1,0 +1,228 @@
+{
+  "benchmark": "SciFact 256-dimensional Vector DB versus Blink-8M",
+  "models": {
+    "packed": {
+      "name": "Vector DB",
+      "checkpoint": "sentence-transformers/static-retrieval-mrl-en-v1",
+      "runtime": "Vector DB C, packed FP32 at 256 dimensions"
+    },
+    "blink": {
+      "name": "Blink-8M",
+      "checkpoint": "minishlab/blink-8M",
+      "runtime": "Model2Vec Rust"
+    }
+  },
+  "hardware": "Apple M4, 32 GiB RAM",
+  "filesystem_cache": "warm",
+  "workers": 1,
+  "ranker_revision": "bf88f76b2dd053388b893fad8d23009c23ab4673",
+  "blink_revision": "ba7762055430a762ddaa820f27ce1595a8832783",
+  "verification": {
+    "identical_source_text_and_passage_ranges": true,
+    "blink_embeddings_bit_identical_to_model2vec_reference": 16505,
+    "blink_exact_rankings_matched_independent_float64_oracle": 300
+  },
+  "machine": "macOS-27.2.1-arm64-arm-64bit",
+  "python": "3.12.13",
+  "numpy": "2.4.6",
+  "model2vec_rs": "0.6.1",
+  "blink_asset_sha256": {
+    "config.json": "daa72b103b89a3fe0a5620710f518b5723347301a0142eef7b0413600382fa9a",
+    "model.safetensors": "9fb42e7cbc2991e70d8b0e617d5cd51a6f8acbef733a1c7ef86b458917ea870c",
+    "tokenizer.json": "37cd76732f3877bd1863b9dbc209984ebd70f8361e4e322f8d06426848e0ced1"
+  },
+  "corpus": {
+    "documents": 5183,
+    "passages": 16205,
+    "dimensions": 256,
+    "queries": 300,
+    "k": 10,
+    "chunk_tokens": 128
+  },
+  "stored_model_bytes": {
+    "packed": 31486076,
+    "blink": 31438792
+  },
+  "quality": {
+    "packed": {
+      "ndcg_at_10": 0.592126135996799,
+      "recall_at_10": 0.7127777777777777,
+      "mrr_at_10": 0.5613015873015872
+    },
+    "blink": {
+      "ndcg_at_10": 0.646178329464103,
+      "recall_at_10": 0.7837777777777778,
+      "mrr_at_10": 0.6130449735449738
+    },
+    "paired": {
+      "ndcg_at_10": {
+        "blink_minus_packed": 0.054052193467304145,
+        "bootstrap_ci95": [
+          0.02113308765426899,
+          0.08681266641547103
+        ],
+        "blink_wins": 78,
+        "ties": 183,
+        "packed_wins": 39
+      },
+      "recall_at_10": {
+        "blink_minus_packed": 0.07100000000000001,
+        "bootstrap_ci95": [
+          0.03,
+          0.11134166666666669
+        ],
+        "blink_wins": 33,
+        "ties": 257,
+        "packed_wins": 10
+      },
+      "mrr_at_10": {
+        "blink_minus_packed": 0.05174338624338624,
+        "bootstrap_ci95": [
+          0.016085681216931214,
+          0.08683591269841272
+        ],
+        "blink_wins": 75,
+        "ties": 186,
+        "packed_wins": 39
+      }
+    }
+  },
+  "timing": {
+    "packed": {
+      "model_open": {
+        "samples": 30,
+        "p50_ms": 8.015792,
+        "p95_ms": 11.403166
+      },
+      "open_to_first_result": {
+        "samples": 30,
+        "p50_ms": 12.895584,
+        "p95_ms": 18.178875
+      },
+      "warm_encode": {
+        "samples": 900,
+        "p50_ms": 0.008291,
+        "p95_ms": 0.015583
+      },
+      "warm_text_query": {
+        "samples": 900,
+        "p50_ms": 0.317292,
+        "p95_ms": 0.502584
+      }
+    },
+    "blink": {
+      "model_open": {
+        "samples": 30,
+        "p50_ms": 14.362208,
+        "p95_ms": 24.634958
+      },
+      "open_to_first_result": {
+        "samples": 30,
+        "p50_ms": 19.59125,
+        "p95_ms": 33.054083
+      },
+      "warm_encode": {
+        "samples": 900,
+        "p50_ms": 0.007875,
+        "p95_ms": 0.021917
+      },
+      "warm_text_query": {
+        "samples": 900,
+        "p50_ms": 0.318583,
+        "p95_ms": 0.480417
+      }
+    }
+  },
+  "repeat": {
+    "timing": {
+      "packed": {
+        "model_open": {
+          "samples": 30,
+          "p50_ms": 7.328083,
+          "p95_ms": 8.649584
+        },
+        "open_to_first_result": {
+          "samples": 30,
+          "p50_ms": 12.47625,
+          "p95_ms": 13.473542
+        },
+        "warm_encode": {
+          "samples": 900,
+          "p50_ms": 0.00775,
+          "p95_ms": 0.015333
+        },
+        "warm_text_query": {
+          "samples": 900,
+          "p50_ms": 0.306875,
+          "p95_ms": 0.504667
+        }
+      },
+      "blink": {
+        "model_open": {
+          "samples": 30,
+          "p50_ms": 13.78025,
+          "p95_ms": 14.724917
+        },
+        "open_to_first_result": {
+          "samples": 30,
+          "p50_ms": 18.735375,
+          "p95_ms": 20.098125
+        },
+        "warm_encode": {
+          "samples": 900,
+          "p50_ms": 0.007333,
+          "p95_ms": 0.01975
+        },
+        "warm_text_query": {
+          "samples": 900,
+          "p50_ms": 0.311333,
+          "p95_ms": 0.470334
+        }
+      }
+    },
+    "quality": {
+      "packed": {
+        "ndcg_at_10": 0.592126135996799,
+        "recall_at_10": 0.7127777777777777,
+        "mrr_at_10": 0.5613015873015872
+      },
+      "blink": {
+        "ndcg_at_10": 0.646178329464103,
+        "recall_at_10": 0.7837777777777778,
+        "mrr_at_10": 0.6130449735449738
+      },
+      "paired": {
+        "ndcg_at_10": {
+          "blink_minus_packed": 0.054052193467304145,
+          "bootstrap_ci95": [
+            0.02113308765426899,
+            0.08681266641547103
+          ],
+          "blink_wins": 78,
+          "ties": 183,
+          "packed_wins": 39
+        },
+        "recall_at_10": {
+          "blink_minus_packed": 0.07100000000000001,
+          "bootstrap_ci95": [
+            0.03,
+            0.11134166666666669
+          ],
+          "blink_wins": 33,
+          "ties": 257,
+          "packed_wins": 10
+        },
+        "mrr_at_10": {
+          "blink_minus_packed": 0.05174338624338624,
+          "bootstrap_ci95": [
+            0.016085681216931214,
+            0.08683591269841272
+          ],
+          "blink_wins": 75,
+          "ties": 186,
+          "packed_wins": 39
+        }
+      }
+    }
+  }
+}
