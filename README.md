@@ -32,6 +32,7 @@ downloaded. [Model setup and native quickstart](docs/native-text-search.md)
 
 | Command | What it does |
 | --- | --- |
+| `pack-model` | Saves the vocabulary and 256-dimensional weights in one file for faster startup. |
 | `embed` | Converts a text string into a 256-dimensional CSV vector. |
 | `search-docs` | Chunks UTF-8 documents, embeds the passages, and returns the best matching passage per document with its source and byte range. |
 | `index-docs` | Saves document text, passage offsets, and embeddings in one reusable index file. |

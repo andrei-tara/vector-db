@@ -1,0 +1,109 @@
+{
+  "benchmark": "SciFact packed 256-dimensional model startup",
+  "hardware": "Apple M4, 32 GiB RAM",
+  "filesystem_cache": "warm",
+  "corpus": {
+    "documents": 5183,
+    "passages": 16205,
+    "chunk_tokens": 128,
+    "queries": 300,
+    "k": 10
+  },
+  "index_rebuild_sha256": "e7cb28c04396bccfef042744e73254de4d7bc88cf9316ff6d4d87339cbf2e1a7",
+  "machine": "macOS-27.2.1-arm64-arm-64bit",
+  "dimensions": 256,
+  "stored_bytes": {
+    "original": 125249716,
+    "packed": 31486076
+  },
+  "parity": {
+    "bit_identical_query_embeddings": 300,
+    "identical_ranked_queries": 300,
+    "fingerprint": "0facf43c8ff1883e"
+  },
+  "timing": {
+    "original": {
+      "load_model": {
+        "samples": 60,
+        "p50_ms": 15.78,
+        "p95_ms": 18.270375
+      },
+      "load_and_fingerprint": {
+        "samples": 60,
+        "p50_ms": 19.336333,
+        "p95_ms": 21.777917
+      },
+      "fresh_cli_first_query": {
+        "samples": 60,
+        "p50_ms": 27.089916,
+        "p95_ms": 29.404958
+      }
+    },
+    "packed": {
+      "load_model": {
+        "samples": 60,
+        "p50_ms": 10.063917,
+        "p95_ms": 11.844208
+      },
+      "load_and_fingerprint": {
+        "samples": 60,
+        "p50_ms": 10.068542,
+        "p95_ms": 11.849083
+      },
+      "fresh_cli_first_query": {
+        "samples": 60,
+        "p50_ms": 18.056541,
+        "p95_ms": 19.885958
+      }
+    }
+  },
+  "repeat": {
+    "machine": "macOS-27.2.1-arm64-arm-64bit",
+    "dimensions": 256,
+    "stored_bytes": {
+      "original": 125249716,
+      "packed": 31486076
+    },
+    "parity": {
+      "bit_identical_query_embeddings": 300,
+      "identical_ranked_queries": 300,
+      "fingerprint": "0facf43c8ff1883e"
+    },
+    "timing": {
+      "original": {
+        "load_model": {
+          "samples": 60,
+          "p50_ms": 15.690833,
+          "p95_ms": 17.621542
+        },
+        "load_and_fingerprint": {
+          "samples": 60,
+          "p50_ms": 19.3165,
+          "p95_ms": 21.50025
+        },
+        "fresh_cli_first_query": {
+          "samples": 60,
+          "p50_ms": 27.692292,
+          "p95_ms": 30.047
+        }
+      },
+      "packed": {
+        "load_model": {
+          "samples": 60,
+          "p50_ms": 9.960792,
+          "p95_ms": 11.790875
+        },
+        "load_and_fingerprint": {
+          "samples": 60,
+          "p50_ms": 9.965833,
+          "p95_ms": 11.796166
+        },
+        "fresh_cli_first_query": {
+          "samples": 60,
+          "p50_ms": 18.190042,
+          "p95_ms": 20.31675
+        }
+      }
+    }
+  }
+}

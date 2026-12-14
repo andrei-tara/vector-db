@@ -21,6 +21,51 @@ MiniLM vocabulary file above. The model loader reads the first 256 trained
 coordinates of each weight row. It accepts the pinned model's single-tensor
 SafeTensors layout.
 
+## Pack the embedding model
+
+Run `pack-model` once to save the vocabulary and the 256 float32 coordinates
+used by Vector DB in one `.vdbmodel` file. Use that file anywhere a model
+directory is accepted. The CLI validates the packed weights and vocabulary
+at load and keeps the same model fingerprint, so existing document indexes
+can use the packed model directly.
+
+```sh
+./build/vector-db pack-model build/static-model build/static.vdbmodel
+./build/vector-db embed build/static.vdbmodel 'How are incomplete records recovered?'
+```
+
+### Startup on SciFact
+
+Packing reduced the model assets from 119.4 MiB to 30.0 MiB. The benchmark
+used the same saved index for 5,183 SciFact documents and 16,205 passages.
+All 300 labeled queries produced bit-identical float32 embeddings and
+identical ranked results. The two models also produced byte-identical
+snapshots when rebuilding the full corpus.
+
+| Operation | Original p50 / p95 | Packed p50 / p95 |
+| --- | ---: | ---: |
+| Load model | 15.78 / 18.27 ms | **10.06 / 11.84 ms** |
+| Load model and obtain its index fingerprint | 19.34 / 21.78 ms | **10.07 / 11.85 ms** |
+| Fresh CLI through first result | 27.09 / 29.40 ms | **18.06 / 19.89 ms** |
+
+The benchmark ran 60 paired trials on an Apple M4 with a warm filesystem
+cache. First-query timings include process launch, query embedding, index
+reopen, and the complete result output. A repeat measured 27.69 / 30.05 ms
+with the original model and 18.19 / 20.32 ms with the packed file.
+[Recorded results](../results/scifact-packed-model.json)
+
+To reproduce, set `work` and `fixture` and prepare `scifact.vdbdoc` using
+the corpus setup in [Reproduce the LanceDB comparison](#reproduce-the-lancedb-comparison).
+Run these commands from the repository root after building the CLI and
+`benchmark-doc-lib`.
+
+```sh
+./build/vector-db pack-model build/static-model "$work/static.vdbmodel"
+python3 tools/measure_packed_model.py build/vector-db build/libvdb-doc-benchmark.so \
+  "$work/scifact.vdbdoc" build/static-model "$work/static.vdbmodel" \
+  "$fixture/queries.tsv" "$fixture/qrels/test.tsv"
+```
+
 ## Search documents
 
 ```sh
