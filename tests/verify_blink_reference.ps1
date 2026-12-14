@@ -1,16 +1,15 @@
 param(
     [Parameter(Mandatory)][string] $Binary,
-    [Parameter(Mandatory)][string] $Assets,
+    [Parameter(Mandatory)][string] $ModelFile,
     [Parameter(Mandatory)][string] $Fixture,
     [Parameter(Mandatory)][string] $Scratch
 )
 
 $ErrorActionPreference = 'Stop'
 $binaryPath = (Resolve-Path -LiteralPath $Binary).Path
-$modelPath = (Resolve-Path -LiteralPath $Assets).Path
+$modelPath = (Resolve-Path -LiteralPath $ModelFile).Path
 $scratchPath = (Resolve-Path -LiteralPath $Scratch).Path
 $reference = Get-Content -Raw -LiteralPath $Fixture | ConvertFrom-Json
-$packed = Join-Path $scratchPath 'blink.vdbmodel'
 $invariant = [Globalization.CultureInfo]::InvariantCulture
 
 function Invoke-VectorDB([string[]] $CliArgs) {
@@ -71,9 +70,8 @@ try {
                     -ErrorAction SilentlyContinue) {
         throw 'A Python or Rust executable is visible on the native parity test PATH'
     }
-    Invoke-VectorDB -CliArgs @('pack-model', $modelPath, $packed) | Out-Null
-    $models = @($modelPath, $packed)
-    $snapshots = @((Join-Path $scratchPath 'source.vdbdoc'), (Join-Path $scratchPath 'packed.vdbdoc'))
+    $models = @($modelPath, '--builtin')
+    $snapshots = @((Join-Path $scratchPath 'file.vdbdoc'), (Join-Path $scratchPath 'embedded.vdbdoc'))
     $samples = @($reference.documents) + @($reference.queries) + @($reference.edge_cases)
     for ($i = 0; $i -lt $models.Count; $i++) {
         $model = $models[$i]
@@ -83,9 +81,9 @@ try {
         foreach ($query in $reference.queries) { Confirm-Ranking $snapshot $model $query }
     }
     if ((Get-FileHash -LiteralPath $snapshots[0]).Hash -ne (Get-FileHash -LiteralPath $snapshots[1]).Hash) {
-        throw 'Source and packed Blink indexes differ'
+        throw 'File-backed and embedded Blink indexes differ'
     }
-    Write-Output "Both Blink model formats matched $($reference.reference) for $($samples.Count) embeddings and $($reference.queries.Count) ranked queries."
+    Write-Output "File-backed and embedded Blink matched $($reference.reference) for $($samples.Count) embeddings and $($reference.queries.Count) ranked queries."
 } finally {
     $env:PATH = $originalPath
 }

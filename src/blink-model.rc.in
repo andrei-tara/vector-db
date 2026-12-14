@@ -1,0 +1,2 @@
+#pragma code_page(65001)
+VDB_BLINK_MODEL RCDATA "@blink_asset@"

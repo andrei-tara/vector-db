@@ -1,0 +1,16 @@
+#if defined(__APPLE__)
+    .section __TEXT,__const
+    .globl _vdb_builtin_blink_data
+    .p2align 2
+_vdb_builtin_blink_data:
+#else
+    .section .rodata
+    .globl vdb_builtin_blink_data
+    .p2align 2
+vdb_builtin_blink_data:
+#endif
+    .incbin "@blink_asset@"
+
+#if !defined(__APPLE__)
+    .section .note.GNU-stack,"",%progbits
+#endif

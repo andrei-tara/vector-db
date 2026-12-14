@@ -14,6 +14,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(VDB_BUILTIN_BLINK_BYTES) && defined(_WIN32)
+#include <windows.h>
+#endif
+
 enum {
     VOCAB_ROWS = 30522, SOURCE_WIDTH = 1024, WEIGHT_BLOCK_ROWS = 64,
     VOCAB_SLOT_COUNT = 65536, TOKEN_BYTES = 128, MAX_WORD_SCALARS = 100,
@@ -53,6 +57,12 @@ typedef struct {
     const char *begin;
     const char *end;
 } Piece;
+
+typedef struct {
+    VdbFile file;
+    int64_t size;
+    const unsigned char *bytes;
+} ModelInput;
 
 static uint32_t token_hash(const char *text, size_t length, bool continued)
 {
@@ -309,7 +319,19 @@ static bool load_packed_vocabulary(VdbEmbedding *model, const unsigned char *byt
     return bytes == end && valid_vocabulary(model);
 }
 
-static bool load_packed_weights(VdbEmbedding *model, VdbFile file, int64_t offset, VdbLogHash *hash)
+static bool read_model_at(ModelInput input, unsigned char *bytes, size_t size, int64_t offset)
+{
+    if (input.bytes == NULL) {
+        return vdb_file_read_at(input.file, bytes, size, offset);
+    }
+    if (offset < 0 || offset > input.size || size > (uint64_t)(input.size - offset)) {
+        return false;
+    }
+    memcpy(bytes, input.bytes + (size_t)offset, size);
+    return true;
+}
+
+static bool load_packed_weights(VdbEmbedding *model, ModelInput input, int64_t offset, VdbLogHash *hash)
 {
     enum { BLOCK_ROWS = 512 };
     size_t rows = vocabulary_rows(model);
@@ -323,7 +345,7 @@ static bool load_packed_weights(VdbEmbedding *model, VdbFile file, int64_t offse
         size_t length = count * PACKED_ROW_BYTES;
         float *weights = model->weights + row * VDB_TEXT_DIMENSIONS;
         unsigned char *bytes = (unsigned char *)weights;
-        if (!vdb_file_read_at(file, bytes, length, offset)) {
+        if (!read_model_at(input, bytes, length, offset)) {
             return false;
         }
         vdb_log_hash_update(hash, bytes, length);
@@ -348,10 +370,10 @@ static bool load_packed_weights(VdbEmbedding *model, VdbFile file, int64_t offse
     return true;
 }
 
-static bool load_packed_model(VdbEmbedding *model, VdbFile file, int64_t size)
+static bool load_packed_model(VdbEmbedding *model, ModelInput input)
 {
     unsigned char header[PACKED_HEADER_BYTES];
-    if (size < PACKED_HEADER_BYTES || !vdb_file_read_at(file, header, sizeof(header), 0) ||
+    if (input.size < PACKED_HEADER_BYTES || !read_model_at(input, header, sizeof(header), 0) ||
         vdb_unpack_le(header + 16, 8) != VDB_TEXT_DIMENSIONS) {
         return false;
     }
@@ -363,19 +385,19 @@ static bool load_packed_model(VdbEmbedding *model, VdbFile file, int64_t size)
     }
     uint64_t vocabulary_bytes = vdb_unpack_le(header + 24, 8);
     if (vocabulary_bytes < rows * 2 || vocabulary_bytes > rows * (TOKEN_BYTES - 1) ||
-        size != PACKED_HEADER_BYTES + (int64_t)vocabulary_bytes + (int64_t)(rows * PACKED_ROW_BYTES)) {
+        input.size != PACKED_HEADER_BYTES + (int64_t)vocabulary_bytes + (int64_t)(rows * PACKED_ROW_BYTES)) {
         return false;
     }
     size_t length = (size_t)vocabulary_bytes;
     unsigned char *vocabulary = malloc(length);
     VdbLogHash hash = embedding_hash_start(model);
-    bool ok = vocabulary != NULL && vdb_file_read_at(file, vocabulary, length, PACKED_HEADER_BYTES) &&
+    bool ok = vocabulary != NULL && read_model_at(input, vocabulary, length, PACKED_HEADER_BYTES) &&
               load_packed_vocabulary(model, vocabulary, length);
     if (ok) {
         vdb_log_hash_update(&hash, vocabulary, length);
     }
     free(vocabulary);
-    if (!ok || !load_packed_weights(model, file, PACKED_HEADER_BYTES + (int64_t)length, &hash)) {
+    if (!ok || !load_packed_weights(model, input, PACKED_HEADER_BYTES + (int64_t)length, &hash)) {
         return false;
     }
     model->fingerprint = vdb_log_hash_value(&hash);
@@ -494,13 +516,36 @@ static bool load_blink_model(VdbEmbedding *model, const char *directory)
               vdb_file_read_at(file, header, sizeof(header), 0) &&
               vdb_unpack_le(header, 8) == BLINK_HEADER_BYTES - 8 &&
               memcmp(header + 8, expected, sizeof(expected) - 1) == 0 &&
-              load_packed_weights(model, file, BLINK_HEADER_BYTES, &hash);
+              load_packed_weights(model, (ModelInput){.file = file, .size = size}, BLINK_HEADER_BYTES, &hash);
     vdb_file_close(file);
     if (ok) {
         model->fingerprint = vdb_log_hash_value(&hash);
         model->fingerprint_valid = true;
     }
     return ok;
+}
+
+static bool load_builtin_blink(VdbEmbedding *model)
+{
+#ifdef VDB_BUILTIN_BLINK_BYTES
+#ifdef _WIN32
+    HMODULE module = GetModuleHandleW(NULL);
+    HRSRC resource = FindResource(module, TEXT("VDB_BLINK_MODEL"), RT_RCDATA);
+    if (resource == NULL || SizeofResource(module, resource) != VDB_BUILTIN_BLINK_BYTES) {
+        return false;
+    }
+    HGLOBAL loaded = LoadResource(module, resource);
+    const unsigned char *bytes = loaded == NULL ? NULL : LockResource(loaded);
+#else
+    extern const unsigned char vdb_builtin_blink_data[VDB_BUILTIN_BLINK_BYTES];
+    const unsigned char *bytes = vdb_builtin_blink_data;
+#endif
+    ModelInput input = {.bytes = bytes, .size = VDB_BUILTIN_BLINK_BYTES};
+    return bytes != NULL && load_packed_model(model, input) && model->blink;
+#else
+    (void)model;
+    return false;
+#endif
 }
 
 VdbEmbedding *vdb_embedding_open(const char *path)
@@ -510,12 +555,24 @@ VdbEmbedding *vdb_embedding_open(const char *path)
         fputs("Unable to allocate the embedding model.\n", stderr);
         return NULL;
     }
+    if (strcmp(path, "--builtin") == 0) {
+        if (load_builtin_blink(model)) {
+            return model;
+        }
+#ifdef VDB_BUILTIN_BLINK_BYTES
+        fputs("Unable to load the embedded Blink-8M model.\n", stderr);
+#else
+        fputs("This build has no embedded model. Supply a model file or asset directory.\n", stderr);
+#endif
+        vdb_embedding_close(model);
+        return NULL;
+    }
     VdbFile input = vdb_file_open(path, false);
     if (input != VDB_FILE_INVALID) {
         int64_t length;
         bool regular;
         if (vdb_file_info(input, &length, &regular) && regular) {
-            bool ok = load_packed_model(model, input, length);
+            bool ok = load_packed_model(model, (ModelInput){.file = input, .size = length});
             vdb_file_close(input);
             if (ok) {
                 return model;

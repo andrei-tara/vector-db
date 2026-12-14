@@ -53,6 +53,9 @@ static int usage(FILE *stream)
           "  vector-db bench-real EMBEDDINGS [POLICY_OUT]\n"
           "  vector-db bench-real-guarded EMBEDDINGS [POLICY_OUT] [--baseline POLICY]\n",
           stream);
+#ifdef VDB_BUILTIN_BLINK_BYTES
+    fputs("\nUse --builtin in the MODEL position for the embedded Blink-8M model.\n", stream);
+#endif
     return stream == stdout ? 0 : 2;
 }
 

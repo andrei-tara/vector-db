@@ -27,8 +27,8 @@ rows that match a filter, and `--explain` shows the decision.
 
 ## Native text search
 
-The C CLI runs these commands offline after the pinned embedding model is
-downloaded. [Model setup and native quickstart](docs/native-text-search.md)
+The checkout includes the pinned Blink-8M weights and vocabulary. The C CLI
+can search documents offline as soon as it is built. [Native text search](docs/native-text-search.md)
 
 | Command | What it does |
 | --- | --- |
@@ -39,8 +39,12 @@ downloaded. [Model setup and native quickstart](docs/native-text-search.md)
 | `search-doc-index` | Reopens a saved index for one query or a batch of queries. |
 | `bench-chunks` | Compares retrieval quality across chunk sizes using labeled queries. |
 
+An optional Windows, Linux, or macOS build embeds Blink-8M in the executable.
+Use `--builtin` in the model position to search with just the executable and
+your documents. [Build with embedded Blink-8M](docs/native-text-search.md#build-with-embedded-blink-8m)
+
 ```sh
-./build/vector-db search-docs build/static-model 2 128 \
+./build/vector-db search-docs models/blink-8m.vdbmodel 2 128 \
   'What happens if a write is interrupted before a complete record is written?' \
   docs/architecture.md docs/usage.md docs/local-rag.md
 ```
