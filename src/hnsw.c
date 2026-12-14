@@ -213,7 +213,10 @@ static Candidate candidate(const VdbGraph *graph, const float *query, size_t row
 }
 
 #if VDB_ARM64_DISTANCE_SIMD
-/* Each accumulator has at most 32 terms and the reduction has three levels.
+enum { SIMD_NARROW_DIMENSIONS = 96 };
+
+/* Across both supported widths, each accumulator has at most 32 terms
+ * and the reduction has three levels.
  * Leave room for subtraction, FMA, reduction and bound rounding. The
  * absolute margin covers underflow, including when subnormals round to zero. */
 static DistanceBounds distance_bounds(float estimate)
@@ -229,7 +232,10 @@ static Candidate query_candidate(const VdbGraph *graph, const float *query, size
 {
 #if VDB_ARM64_DISTANCE_SIMD
     if (order != NULL) {
-        float estimate = vdb_simd_distance(query, vector_at(graph, row), VDB_SIMD_DIMENSIONS);
+        const float *vector = vector_at(graph, row);
+        float estimate = graph->data->dimensions == SIMD_NARROW_DIMENSIONS
+            ? vdb_simd_distance(query, vector, SIMD_NARROW_DIMENSIONS)
+            : vdb_simd_distance(query, vector, VDB_SIMD_DIMENSIONS);
         return (Candidate){.row = row, .bounds = distance_bounds(estimate)};
     }
 #else
@@ -365,6 +371,7 @@ static inline __attribute__((always_inline)) bool score_query_neighbors(
     size_t ef,
     NeighborList links,
     size_t degree,
+    size_t dimensions,
     const DistanceOrder *order,
     Shortlist *list
 )
@@ -385,7 +392,7 @@ static inline __attribute__((always_inline)) bool score_query_neighbors(
         float estimates[VDB_SIMD_BATCH];
         vst1q_f32(estimates, vdb_simd_four_distances(query, vector_at(graph, pending[0]),
                     vector_at(graph, pending[1]), vector_at(graph, pending[2]),
-                    vector_at(graph, pending[3]), VDB_SIMD_DIMENSIONS));
+                    vector_at(graph, pending[3]), dimensions));
         for (size_t j = 0; j < VDB_SIMD_BATCH; ++j) {
             if (!offer_query_neighbor(search, list, ef, pending[j], estimates[j], order)) {
                 return false;
@@ -394,7 +401,7 @@ static inline __attribute__((always_inline)) bool score_query_neighbors(
         count = 0;
     }
     for (size_t i = 0; i < count; ++i) {
-        float estimate = vdb_simd_distance(query, vector_at(graph, pending[i]), VDB_SIMD_DIMENSIONS);
+        float estimate = vdb_simd_distance(query, vector_at(graph, pending[i]), dimensions);
         if (!offer_query_neighbor(search, list, ef, pending[i], estimate, order)) {
             return false;
         }
@@ -426,7 +433,7 @@ static size_t search_shortlist(const VdbGraph *graph, VdbSearchWorkspace *search
         size_t row = current->row;
         NeighborList links = neighbors_at(graph, row, 0, false);
         if (!score_query_neighbors(graph, search, ef, links, graph->nodes[row].degrees[0],
-                                   order, &list)) {
+                                   VDB_SIMD_DIMENSIONS, order, &list)) {
             return SIZE_MAX;
         }
     }
@@ -482,7 +489,12 @@ static bool search_layer(
         size_t degree = graph->nodes[current.row].degrees[level];
 #if VDB_ARM64_DISTANCE_SIMD
         if (order != NULL) {
-            if (!score_query_neighbors(graph, search, ef, links, degree, order, NULL)) {
+            bool scored = dimensions == SIMD_NARROW_DIMENSIONS
+                ? score_query_neighbors(graph, search, ef, links, degree, SIMD_NARROW_DIMENSIONS,
+                                        order, NULL)
+                : score_query_neighbors(graph, search, ef, links, degree, VDB_SIMD_DIMENSIONS,
+                                        order, NULL);
+            if (!scored) {
                 return false;
             }
             continue;
@@ -776,7 +788,8 @@ size_t vdb_graph_search_with_workspace(
 
 #if VDB_ARM64_DISTANCE_SIMD
     DistanceOrder distance_order = {.data = graph->data, .query = query};
-    const DistanceOrder *order = graph->data->dimensions == VDB_SIMD_DIMENSIONS
+    size_t dimensions = graph->data->dimensions;
+    const DistanceOrder *order = dimensions == VDB_SIMD_DIMENSIONS || dimensions == SIMD_NARROW_DIMENSIONS
         ? &distance_order : NULL;
 #else
     const DistanceOrder *order = NULL;
@@ -786,7 +799,7 @@ size_t vdb_graph_search_with_workspace(
         entry = greedy_descent(graph, query, entry, level, true, order);
     }
 #if VDB_ARM64_DISTANCE_SIMD
-    if (order != NULL && ef <= SHORTLIST_LIMIT && !wide_neighbors(count)) {
+    if (dimensions == VDB_SIMD_DIMENSIONS && ef <= SHORTLIST_LIMIT && !wide_neighbors(count)) {
         return search_shortlist(graph, workspace, entry, k, ef, tag, order, out);
     }
 #endif

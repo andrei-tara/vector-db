@@ -129,29 +129,29 @@ def verify_lance(table, rows):
         raise RuntimeError(f'LanceDB index is incomplete or incorrectly configured: {stats}')
 
 
-def measure_graph(engine, index, corpus, queries, truth):
+def measure_graph(engine, index, corpus, queries, truth, breadths):
     reports = {}
     if engine == 'faiss':
         matrices = [query.reshape(1, -1) for query in queries]
-        for ef in HNSW_BREADTHS:
+        for ef in breadths:
             index.hnsw.efSearch = ef
             reports[ef] = measure(lambda q: index.search(q, K), faiss_ids, matrices, truth, len(corpus))
     elif engine == 'hnswlib':
         index.set_num_threads(1)
-        for ef in HNSW_BREADTHS:
+        for ef in breadths:
             index.set_ef(ef)
             reports[ef] = measure(lambda q: index.knn_query(q, k=K, num_threads=1),
                                   lambda r: r[0][0], queries, truth, len(corpus))
     else:
-        for ef in HNSW_BREADTHS:
+        for ef in breadths:
             index.expansion_search = ef
             reports[ef] = measure(lambda q: index.search(q, K, threads=1),
                                   lambda r: r.keys, queries, truth, len(corpus))
     return reports
 
 
-def evaluate(engine, directory, indexes, library, corpus, queries, truth):
-    configs = {ef: {'ef': ef} for ef in HNSW_BREADTHS}
+def evaluate(engine, directory, indexes, library, corpus, queries, truth, replay=None):
+    configs = replay if replay is not None else {ef: {'ef': ef} for ef in HNSW_BREADTHS}
     rows, dimensions = corpus.shape
     if engine == 'vdb':
         index = NativeIndex(library, corpus)
@@ -162,7 +162,7 @@ def evaluate(engine, directory, indexes, library, corpus, queries, truth):
             search = index.library.vdb_graph_search_with_workspace
             search.argtypes = [c.c_void_p, *index.library.vdb_graph_search.argtypes]
             search.restype = c.c_size_t
-            for ef in HNSW_BREADTHS:
+            for ef in configs:
                 reports[ef] = measure(lambda q: search(index.graph, workspace, q, K, ef, None, index.hits),
                                       lambda found: native_ids(index, found), pointers, truth, rows)
     elif engine == 'lancedb':
@@ -170,8 +170,9 @@ def evaluate(engine, directory, indexes, library, corpus, queries, truth):
         session = lancedb.Session(index_cache_size_bytes=2 * 1024**3)
         table = lancedb.connect(indexes / 'lance', session=session).open_table('deep')
         verify_lance(table, rows)
-        configs = {p * 10_000 + ef: {'nprobes': p, 'ef': ef, 'refine_factor': 2}
-                   for p in (1, 2, 4, 8, 16, 32, 64, 96) for ef in (40, 80, 160, 320)}
+        if replay is None:
+            configs = {p * 10_000 + ef: {'nprobes': p, 'ef': ef, 'refine_factor': 2}
+                       for p in (1, 2, 4, 8, 16, 32, 64, 96) for ef in (40, 80, 160, 320)}
         release_mapped_pages(corpus)
 
         def measure_lance(settings):
@@ -187,7 +188,7 @@ def evaluate(engine, directory, indexes, library, corpus, queries, truth):
             reports[key] = measure_lance(settings)
             if settings['ef'] == 320:
                 print(f'LanceDB measured nprobes={settings["nprobes"]}', file=sys.stderr, flush=True)
-        if max(row['recall_at_10'] for row in reports.values()) < max(RECALL_TARGETS):
+        if replay is None and max(row['recall_at_10'] for row in reports.values()) < max(RECALL_TARGETS):
             for probes, ef, refinement in ((64, 512, 4), (96, 768, 8), (128, 1024, 8)):
                 key = probes * 10_000 + ef
                 settings = {'nprobes': probes, 'ef': ef, 'refine_factor': refinement}
@@ -210,12 +211,25 @@ def evaluate(engine, directory, indexes, library, corpus, queries, truth):
         if engine != 'faiss':
             graph_ready(engine, index, rows, dimensions)
             release_mapped_pages(corpus)
-        reports = measure_graph(engine, index, corpus, queries, truth)
+        reports = measure_graph(engine, index, corpus, queries, truth, configs)
     estimates = {str(target): interpolated_p95(reports, target) for target in RECALL_TARGETS}
     for value in estimates.values():
         if value is not None:
             value['bracketing_settings'] = [configs[n] for n in value.pop('bracketing_ef')]
     return {'configuration': configs, 'measurements': reports, 'interpolated_p95': estimates}
+
+
+def replay_configurations(path, engine, query_ids):
+    report = json.loads(path.read_text())
+    if report['query_ids'] != query_ids:
+        raise ValueError('Replay query IDs differ from the current holdout')
+    saved = report['engines'][engine]
+    settings = [setting for target in RECALL_TARGETS
+                for setting in saved['interpolated_p95'][str(target)]['bracketing_settings']]
+    configs = {int(key): config for key, config in saved['configuration'].items() if config in settings}
+    if any(setting not in configs.values() for setting in settings):
+        raise ValueError('Replay report is missing a recall-bracketing configuration')
+    return configs
 
 
 def main():
@@ -227,11 +241,14 @@ def main():
     parser.add_argument('--threads', type=int, default=4, help='Threads for hnswlib and USearch builds')
     parser.add_argument('--library', type=Path, default=Path('build/libvdb-benchmark.so'))
     parser.add_argument('--vdb-revision', default='local')
+    parser.add_argument('--replay', type=Path, help='Measure the settings that bracket both recall targets in a saved comparison')
     args = parser.parse_args()
     if args.threads < 1:
         parser.error('--threads must be positive')
     if args.action == 'build' and args.engine not in BUILD_ENGINES:
         parser.error('Use measure_deep10m.py to build the Vector DB and Faiss indexes')
+    if args.replay is not None and args.action != 'measure':
+        parser.error('--replay is available only when measuring search')
     indexes = args.indexes or args.directory / 'peers'
     corpus = base_vectors(args.directory)
     faiss.omp_set_num_threads(1)
@@ -247,11 +264,13 @@ def main():
         os.environ['LANCE_IO_THREADS'] = '1'
     ids, queries, truth = benchmark_queries(args.directory, corpus)
     split = CALIBRATION_QUERIES
-    result = evaluate(args.engine, args.directory, indexes, args.library, corpus, queries[split:], truth[split:])
+    query_ids = ids[split:].tolist()
+    replay = replay_configurations(args.replay, args.engine, query_ids) if args.replay is not None else None
+    result = evaluate(args.engine, args.directory, indexes, args.library, corpus, queries[split:], truth[split:], replay)
     package = {'faiss': 'faiss-cpu'}.get(args.engine, args.engine)
     engine_version = args.vdb_revision if args.engine == 'vdb' else version(package)
     metadata = {'engine': args.engine, 'version': engine_version, 'rows': len(corpus),
-                'dimensions': corpus.shape[1], 'query_ids': ids[split:].tolist(),
+                'dimensions': corpus.shape[1], 'query_ids': query_ids,
                 'oracle': 'official DEEP10M top-k, sampled distances verified in float64',
                 'k': K, 'passes': PASSES, 'search_workers': 1, 'hnsw_m': M}
     print(json.dumps(metadata | result, indent=2))
