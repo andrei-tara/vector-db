@@ -4,6 +4,7 @@
 | --- | --- |
 | [Filter-aware query planner](#filter-aware-query-planner) | Exact search, fixed HNSW, and adaptive routing over the same eligible sets |
 | [Unfiltered engine comparison](../results/engine-comparison.md) | Warm latency and recall against Faiss and sqlite-vec |
+| [SciFact chunk-size comparison](native-text-search.md#scifact-chunk-size-comparison) | How four chunk sizes affect document retrieval quality with fixed embeddings and exact search |
 | [Exact search at 200,000 and 1,000,000 vectors](performance.md#exact-search-at-larger-scales) | Exact-scan speedup and the HNSW crossover at a 95% recall target |
 | [DEEP10M](performance.md#deep10m) | Exact search, HNSW at shared recall targets, and planner routing by filter selectivity |
 | [Five-engine DEEP10M comparison](performance.md#five-engine-deep10m-comparison) | Vector DB, Faiss, hnswlib, USearch, and LanceDB at 95% and 99% recall@10 |

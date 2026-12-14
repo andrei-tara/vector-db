@@ -5,10 +5,14 @@ integer tags. It combines a checksummed append-only store, exact squared L2
 search, and HNSW. A query planner can select a search path using the number of
 rows that match a filter, and `--explain` shows the decision.
 
+The [native text quickstart](docs/native-text-search.md) shows how to embed
+text and search documents from the C CLI without Python.
+
 ## Quickstart
 
-Build from the repository root with CMake 3.20+, a C17 compiler, and Python
-3.10+. The same commands work on Linux, macOS, and Windows.
+Build from the repository root with CMake 3.20+ and a C17 compiler. The
+example below uses Python 3.10+. The same commands work on Linux, macOS,
+and Windows.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
