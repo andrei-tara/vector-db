@@ -260,6 +260,9 @@ flowchart LR
 3. **Reuse ingestion, read sessions, and the planner.** A text-aware CLI would embed first and then call the existing vector functions. Split vector query execution from CSV parsing so the text path passes a `float *` directly. Keep the encoder and search workspace loaded for the life of a read session. For a write, compute the embedding before acquiring the storage lock and validate the profile under the lock. With unit vectors, squared L2 yields the cosine ranking up to rounding. Refit planner policies on vectors from each profile. [C interfaces](../src/vdb.h) · [CLI](../src/main.c) · [Planner](../src/planner.c)
 4. **Validate relevance and search accuracy independently.** Compare models through exact retrieval on labeled questions. Use nDCG@10 and passage Recall@10 on documentation questions plus public BEIR workloads such as SciFact and FiQA. Add Romanian queries if multilingual support matters. Then measure HNSW Recall@10 against exact neighbors for each model. Time tokenization, encode, search, and end-to-end p50/p95 separately. Report batch throughput, warm and cold behavior, and memory on macOS, Linux, and Windows. Validate C token IDs and output vectors against pinned reference fixtures before enabling the text CLI. [BEIR](https://arxiv.org/abs/2104.08663) · [MTEB](https://arxiv.org/abs/2210.07316) · [MMTEB](https://arxiv.org/abs/2502.13595)
 
-## First implementation slice
+## Native text commands
 
-Build the static 256-dimensional path in C with UTF-8 tokenizer parity, a validated local model bundle, and a C `embed` command. Connect it to a tiny text-ingest and text-search example that uses the actual store and read-session paths. Keep the contextual C probe as the quality and latency reference. Use the labeled benchmark to decide which profile to offer as the default.
+The C CLI provides `embed`, `search-docs`, and `bench-chunks` for the static
+256-dimensional model. The document example builds an in-memory index.
+The chunk-size benchmark evaluates relevance over all 300 SciFact test
+queries. [Setup, tokenizer scope, and benchmark results](native-text-search.md)

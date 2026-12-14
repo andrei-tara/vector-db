@@ -51,6 +51,10 @@ printf '1,0,0\n2,0,0\n' | ./build/vector-db search "$db" 2 - --tag 7 --ef 32
 
 Use `vector-db --help` for command syntax.
 
+Use `embed` to turn text into a 256-dimensional CSV vector and `search-docs`
+to chunk, embed, and search UTF-8 files from the C CLI.
+[Native text search](native-text-search.md)
+
 ## Python adapter
 
 The [adapter](../vector_db.py) uses the Python standard library. Run it from
