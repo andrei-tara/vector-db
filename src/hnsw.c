@@ -715,6 +715,7 @@ void vdb_graph_free(VdbGraph *graph)
     free(graph);
 }
 
+#if VDB_ARM64_DISTANCE_SIMD
 static size_t score_query_hits(const VdbGraph *graph, const Heap *nearest, size_t k,
                               const uint32_t *tag, const DistanceOrder *order, VdbHit *out)
 {
@@ -744,6 +745,7 @@ static size_t score_query_hits(const VdbGraph *graph, const Heap *nearest, size_
     }
     return found;
 }
+#endif
 
 size_t vdb_graph_search_with_workspace(
     const VdbGraph *graph,
@@ -772,9 +774,13 @@ size_t vdb_graph_search_with_workspace(
         ef = count;
     }
 
+#if VDB_ARM64_DISTANCE_SIMD
     DistanceOrder distance_order = {.data = graph->data, .query = query};
-    const DistanceOrder *order = VDB_ARM64_DISTANCE_SIMD && graph->data->dimensions == VDB_SIMD_DIMENSIONS
+    const DistanceOrder *order = graph->data->dimensions == VDB_SIMD_DIMENSIONS
         ? &distance_order : NULL;
+#else
+    const DistanceOrder *order = NULL;
+#endif
     size_t entry = graph->entry;
     for (unsigned level = graph->top; level > 0; --level) {
         entry = greedy_descent(graph, query, entry, level, true, order);
@@ -787,9 +793,11 @@ size_t vdb_graph_search_with_workspace(
     if (!search_layer(graph, workspace, query, entry, 0, ef, true, order)) {
         return SIZE_MAX;
     }
+#if VDB_ARM64_DISTANCE_SIMD
     if (order != NULL) {
         return score_query_hits(graph, &workspace->nearest, k, tag, order, out);
     }
+#endif
 
     size_t found = 0;
     for (size_t i = 0; i < workspace->nearest.count && found < k; ++i) {
