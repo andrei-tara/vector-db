@@ -515,11 +515,11 @@ float32 HNSW with `M=12` and construction breadth 96.
 
 | Engine | Estimated p95 at 95% recall@10 | Estimated p95 at 99% recall@10 |
 | --- | ---: | ---: |
-| Vector DB HNSW | 0.65 ms | 1.73 ms |
-| Faiss HNSWFlat | 0.84 ms | 1.73 ms |
-| hnswlib | 0.51 ms | 2.52 ms |
-| USearch HNSW | 2.50 ms | 7.96 ms |
-| LanceDB IVF-HNSW-SQ | 18.20 ms | 61.91 ms |
+| Vector DB HNSW | 0.50 ms | 1.97 ms |
+| Faiss HNSWFlat | 1.04 ms | 3.33 ms |
+| hnswlib | 0.68 ms | 2.41 ms |
+| USearch HNSW | 2.23 ms | 7.09 ms |
+| LanceDB IVF-HNSW-SQ | 20.67 ms | 73.47 ms |
 
 [Homepage DEEP10M chart](../results/vector-db-deep10m.png) ·
 [Full comparison chart](../results/vector-db-comparison.png)
@@ -539,15 +539,41 @@ double distances for the returned hits. The paired replay used one
 cached graph and returned identical ranked IDs and distances at
 `ef=192,256,768,1024,1536` for all 128 held-out queries. [Profile counts and before/after results](../results/deep10m-arm64-simd.json)
 
-The five-engine rerun swept Vector DB's search breadth before and after
-the change. It replayed the settings bracketing each recall target for
-the other engines. The p95 values in the chart use the median of three
-warm passes per setting. [Recorded settings and measurements](../results/vector-db-deep10m-peer-comparison.json)
-
 | Vector DB recall@10 | Baseline p95 | Batched p95 | p95 reduction |
 | --- | ---: | ---: | ---: |
 | 95% | 0.860 ms | 0.649 ms | 24.5% |
 | 99% | 2.328 ms | 1.727 ms | 25.8% |
+
+### ARM64 candidate queue on DEEP10M
+
+In a seven-second profile of the batched ARM64 search at `ef=256`,
+the admission and heap functions occupied 3,620 of 5,903 search-thread
+samples (61.3%). At up to 256 candidates, 96-dimensional search now
+shares one sorted list between expansion and result selection. A SIMD
+cutoff check rejects clearly worse lanes before they reach the queue.
+Larger searches still use the heaps and share the batch cutoff check.
+
+The paired replay used the same cached graph and returned identical
+IDs and ordered distances at `ef=192,256,768,1024` for all 128 queries.
+The p95 fell by 14.5% at `ef=192` and 6.4% at `ef=256`, the settings
+bracketing 95% recall in the updated sweep.
+[Profile and paired results](../results/deep10m-arm64-shortlist.json)
+
+| Recall@10 | Previous Vector DB p95 | Updated Vector DB p95 | hnswlib p95 |
+| --- | ---: | ---: | ---: |
+| 95% | 1.009 ms | 0.503 ms | 0.683 ms |
+| 99% | 1.931 ms | 1.974 ms | 2.411 ms |
+
+In a separate repeat with both indexes resident, query order alternated
+between the two engines. At 95% recall, Vector DB measured 1.467 ms p95
+and hnswlib measured 2.368 ms. At 99% recall, Vector DB measured 4.644 ms
+p95 and hnswlib measured 5.524 ms.
+
+The rerun swept search breadth for both Vector DB builds and hnswlib.
+The other engines replayed settings bracketing the targets from the
+previous study, with a full sweep if the replay missed a bracket.
+Each setting used the median of three warm passes.
+[Recorded settings and measurements](../results/vector-db-deep10m-peer-comparison.json)
 
 ### Reproduce the DEEP10M chart
 

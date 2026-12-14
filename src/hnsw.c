@@ -398,8 +398,9 @@ static inline __attribute__((always_inline)) bool score_query_neighbors(
         uint32_t rejected[VDB_SIMD_BATCH] = {0};
         size_t retained = list == NULL ? search->nearest.count : list->count;
         if (dimensions == SIMD_NARROW_DIMENSIONS && retained == ef) {
-            /* Later offers can only improve this cutoff. Keep ties and
-             * nonfinite estimates on the regular comparison path. */
+            /* The worst retained distance can only decrease as the batch
+             * is admitted. A strict comparison keeps ties and nonfinite
+             * estimates on the regular comparison path. */
             float upper = list == NULL
                 ? search->nearest.items[0].bounds.upper
                 : list->items[ef - 1].bounds.upper;

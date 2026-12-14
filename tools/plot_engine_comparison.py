@@ -106,7 +106,8 @@ def draw_deep10m(report, output):
                 before = previous['interpolated_p95'][target]['p95_us'] / 1000
                 after = report['engines']['vdb']['interpolated_p95'][target]['p95_us'] / 1000
                 changes.append(f'{float(target):.0%} recall {before:.2f} → {after:.2f} ms')
-            fig.text(0.055, 0.057, 'Vector DB before and after ARM64 batching  ·  ' + '  ·  '.join(changes),
+            label = previous.get('change', 'ARM64 batching')
+            fig.text(0.055, 0.057, f'Vector DB before and after {label}  ·  ' + '  ·  '.join(changes),
                      fontsize=10, color=MUTED)
         fig.savefig(output, dpi=150)
         plt.close(fig)
