@@ -1,0 +1,162 @@
+{
+  "reference": "model2vec-rs 0.6.1",
+  "revision": "ba7762055430a762ddaa820f27ce1595a8832783",
+  "assets": {
+    "config.json": "daa72b103b89a3fe0a5620710f518b5723347301a0142eef7b0413600382fa9a",
+    "tokenizer.json": "37cd76732f3877bd1863b9dbc209984ebd70f8361e4e322f8d06426848e0ced1",
+    "model.safetensors": "9fb42e7cbc2991e70d8b0e617d5cd51a6f8acbef733a1c7ef86b458917ea870c"
+  },
+  "dimensions": 256,
+  "documents": [
+    {
+      "file": "recovery.txt",
+      "text": "A reader can recover the complete prefix of a database log after an interrupted write.",
+      "embedding_le_f32": "E51xvcKx3LySxgo8cohnvXH5nD0lo8+90ny3O2HERz2QkYe7GGfoveG8krstCoW9WrcLvYk3Pj2VRBg82suVPePiB7y9gvG7zTzWPONUQD444Xe8fiRlPRMllD3kw4G8/z+SvU+kLT1VHWC9+uy7vX8SHj3ifr49x0S+vVlrJb0aDrI7/3f2PU1ZAr27zDi92ckTvEZTHj5wVa68CUDSPeEpi72jCz08IuS3u+g8wLzcaIA9JulDvYfHMzyNqFI9idSevQAK7Lwcige9Xj+0vLL6uj0vC+o8jIk3uwzTLD2Rg8O8ZclVvTZTgTxJM7A7jS7ZvBxAdT1DlSc9n/CdvSOH1bsVSkM8b0CXuNYZG7uuere92x3ePUnqij0Sdzw9CV4uvY4e6zqYP+68a+VyvTf+672gCI+8gtQBPXCnojwBLoq99ov1PMGk+rvFmAe8KeQLvSuftj0piQQ95gv1PVasyD1pqL68S4VTvfMXXj2muKu8sNK/vX772DotkLe95SnLO6CtIT2AeBK9TrPBPFyY/z1AuUm9n+xxPVDmqbwwhIQ7aDyhvZwjp718jZy9PSaUvbpF6j0qnUS9RqDBPTKacz1roAc8vSHQPJVo0L1Ei5k9EOBmPZZEA73cjW69XerXvZ+L2b1s4C47haCMva9P073LtJG9qkMwPct1kD2AXf49YfzlvFYYVT09Wlq9M1MIPURMtzooNCE9d7MJPdt41rwwc8S8mx77vDSzyD0RHg29+l4dvfoBsLsh6S29fs28vMJEC775VZ09yoyRu6IXKTxE3e88RkZ2vbGZrD2zomG9LBb4vIfi+DzRJqm8N5IuPVLIsbxv/3m9T+S2PNnZPD2TJ8q8m+KDPfdDnL2PShQ+e4RFvWb6wTzi0kE9xHj1vK/eLD4lLQA8RiEFvS1+LbviF2q9PXjwvfOsnzxJ8EG9BBVJvYqt/jzE7mi85MDdPfya6rtoewc74zGtPD2zYTxSuiY8AnIEPpi/Rz3Vg/K9SrFfOifbE7wkxOK9dTaKvKKL+TxVL9O8cEnCPPtmoL01fkE9VBkfvLGP6T2TWLs9XZ1KvMi56bytFtY8rNeovFeNRD1NImQ9WUGgPNP3lr0A6AY9h7x6PSFKFbx97YG9bUqAPeNHPr1r/Vg9G0PQPdPUk7zRgg49l0IRvZEwLL3sN4Q9StcwPgXs9zrVuKm9CvXOvQGjhDmq0uS8ITyLPGfPnj357xS9C3ahvcEPtbyuAUe9599mPX5oAr3au6g9gdOzPSYWCrzB46I8rmo7PI3lEr5YWug9FrE5vBqfrbvsH289SqbwvSK5qbwvKY29W+/nPd8Itz0okQu83gr5vSf95rtaHyy9gEdzvA=="
+    },
+    {
+      "file": "planner.txt",
+      "text": "The query planner chooses exact search for small candidate sets and HNSW for larger ones.",
+      "embedding_le_f32": "MqxnPYkBmrwHXm69TIyTPK/XXT0W5Ts9RPYZvcHQcLvUWVe9VJgxvA1OmbzcTCC8uFCEPWfxOj35JBy8B5yCvbQEgz3lCI086JhxvV91zLzwz0w8ByWXPMjnmr1q6sG8lg2UvVj2Zz2jQP09iQiSPH1xUj1Brua86KTMvISrAL3mIDG6IuWyvZR+2T3OHxy+H4LdPAngB72eUqM9mmhLvX0/Qb3jiA6+4uYDPo2kfT1rlGu9OD5wPU2t1T2AvQa90l/gPGrQ9z0iQBy9XUZhvUORJD0sD+E9+mWovf4OnT0REPA8fKblPCzhVD3oYeM6RELduxlDeL1lq5+8xfKSvGYRirv7Wa28hrqNvbgiED3v0d28Q+5uPYfIP7zSwNM9wHazPNZftz3Dze684gWJvUzuHD3OFqw812MqPXalxDzDp8O9E3tmPQDHOL2kMeG8obwwvg/ymb3YBzq9V5z2vfk047xCfUs8OHIlvO4wzbxIuKs9zHJqPV3nlTuo1uC7TvmHPA2ilb2RMoS8VrW3OxW9lT2CWN+9ILWRveFM6rznpqI89E4+vMUpa70i+c+75wYKvOZmwz18Sg2+BVsRvXZH9bwc3ce9WLwdPnMSbr2WdjK9e9CgPAQdLjxWhM07aguTOQdUH71CoCK8GZpdvbKE3Ly3hDO9HBTWvccno71GIAk84gwTPZ827rt0qKy9ybktvVQUeTsStC69HVKjvbVkwbz9qT08scYgPalrAL18NTq95yNBvS1h/r2hPte9K8jPPNmoy7mOxh09PGQyPBTFPj0Vp3o9ff60vbzQvzyNU8E86WjSO6lflr28A3U9iT8oPNdBDr7sOum8QS17PZ2esTzs28M8j/guvZi61btv66C8kuNlvCwRvL3i/hE9wZUmvMemkT0A+CQ9hbdIOT6YLT0XyCG9omEkvQ2Whz3ZMcG845+WPTtNRbzoS0K9CxOdPNAvHb7nzVa6iD3qvR1Kx72bly+9oBWPvTlIrT0ZDpY9bC/oPTRXFL0NuUK9SB6lPUMVZby8Cmk9gmnpvVuGQD3p6RK8/BQnvcJnjDyjQpc9kC/Uu4aGvj0Tngc+lWY3vHpuqr1VY4Q6Zv7LvY19GT5vFKu8XnQpPfVBzbzGCSg8elMbvB8bsb3jV8I9aS4VPTccwD3ekhs8DHi/OzNDazyZ+Q4+0bWXvFMjn7382ua7Eh6bvaO0Az4Q/KS90i5MPLPfX71lBRY+/FyKvVYO3zsFrt09KkiaPQZRE7zdynS9wiFIO+SbELwKb6W7O06fPYGXZb04sew8o+/yvR3xVT2Bwq09GBJ4veiIPb0+ZUK9j/JdPUZLuz1BhkE9vSIHOdo8zjsHS1a9GHpevA=="
+    },
+    {
+      "file": "cafe.txt",
+      "text": "The caf\u00e9 serves coffee and pastries in the morning.",
+      "embedding_le_f32": "rpI0uv/BjT1Jw4U9C9sZPQGZ2TyR24692liHPWoQUj0JUjg8gV61PaXYkT0b8Wq9nnouvfHnXzypXSo8mnS7vUcqoz1uJtW81xGVPI5h5z2KXlO9oYyyPdX98juIqHg9hTfcvIF4cz2pzQk+j5J/PPBdjT0AjII9QwGqNxqQ3jy3Tc290SNsPUb2zbwtSDg9gqVkPUt+Ubxq5r29jeFUPKbOIDy3XbY7urCpPchMlzuvfxc9onrVO/i+UzmyU6q9fMvpvEhb9bvhvoK8lJABPX50nb2Wwu87jddIPSq/aD0zcuc7VvCgPKowM72tpbs8ZAu+PPNw17xIDPW7e9oDvP8rHL0bwtE7er+Xvaorkrwz9tY8NSsOPTwYBD4PeYs8aE+bOxs7Ur2co8i90QyBvVc+Q73an9o9NO6WPTeem73jy529pRWoPD+HYL1X8O08PCeFvXnC9ruuTKI8wwitvdmqk7y7F5u9PJxuveselzzq8AK+5AfcPHI/gr3oBPG9177quwIdxr16tdc9rEyDPZIh27tXtRE9BdgNvfKnkL3rLQs9BZDBPaTvvj3O7Xa9lfUHPcoBi72Wgvk9m/V6PVLvNT0ISoA8+fh0u7wwrT3kchm9MQztvWgNAjwQ9xO9qXn5PKuhpr1sRbe8Jrl1vTjm3r3YzwU9ynnLO8I2+TtyI+O7E06ZPU+dnr0cdTq9YAEfvfR+Sj3LraC7q4TlPV9PWz2GOQE8J0GtvGV4wL12/Is9R6PfvLcUYL1gHaM9V0NfPQWxnLwC76G9ENX7PNTlhD1iyyW+/cnFvTVfFb0feza9gaFVPN5Jwrw4I8c9+CqqPXrvAr75IY27A4nSPQHkmz3M1Ro+6JBuvTl+wD1FuD08yE+lvOSU4TzruLY81kInvdIbGDoxg4I9J9itPY3UlTudmh+7SfGCvYgLgjtSVdC8IfAmvfs2kjyunnA8fH6MvD0Y+r2gvdE9ab/nPQaeJz3nr2G8Xf49vV4MnjtiKPa8n/ivvI2Slj3Lv5W9guApvRRoxT0S1wO9f2GDPC+Laj2p6oS9X1KrPNTBYr2c5JO9Zy2QvLCgAr4jz3U9hR2RPefNx7wuKcc7edW+PXExBz5Kxl690gdSvZ7PVr4dJyY9ymF7PBggcr0xXoQ9lUE0PIUVw7vlq589Z0l4PaaFYL287qS9QGoGPQFUejwEodu9nSm1vQIrdz1jQDk9NVpCPQ4LlryIEzu9Dbc/PaT5dbwcxCc8e8BrvbTFLz0+ncU9Jqf+PFzQuzyusgU9P6C7vJzVED00Og691XkBvlciFT5DwqC9qJqVvZpOUT0GXem8x5PnPGF+vD16gSe71I+mvc5FMz3Enr08LCyHPQ=="
+    },
+    {
+      "file": "cells.txt",
+      "text": "Oxidative stress can affect pancreatic \u03b2-cells and insulin secretion.",
+      "embedding_le_f32": "igvcPBSP/buPAhS9wkKlvQKauDySkgq933R1PFu547xScTk9dj/vvHTAPLwpams9YmimOt/+xrzJkSG9NXuePH8sLj2N9tC9sOLePDCWxj0snJI9yCYHPg5C0juQK1M9ucAJvgX5qDubQNA9q4j5vZ3xE76WpAq9T30HvYaS+DzY8Z08RfgvPdIkwL3LfW89dVYFPbNJiD1rNJe9BoADPs7OEz27Aeo9kRyYvUI2iL1Frwk9scxlPTfryTyTXqI7aFtlO/FbFD3jPAA7zYDdvbbnQT2QY3E9N12CPaInwTxjHqQ8uK44vcfiT72o17Y9gj40vKe/Ej0mmMq8GcHIPUYzU70iVY499sKNPbEZbb1TQoy8M+UAvcCxKrzCvZW9EGLyuykxyzrRO1y96RNNPSh+SbwRYcA8e0DdPW+/iT3YIp08YNL8PGNPmD3cOkA9aOOOvf2d1T1I0Ie9sMlLvfJM4Dwsqny9HsRdPfRB0r2PU4C9wwN9vVNoPz2LmO47OfsIvQgqr7zn30E8Q8hPu6x/2zy72tM9cLcQvSsBs7x256E6mNTNPd2puzwmXye9BeDYO2mtxbywL4c81GpCPTg5s71uOi09jYaLvKH2szzUDU09ZkPTvH11uj1ydPA7N+fWPSL7iD1MXK29fy7ePIr3bbwNoZy9R+2DvQZTmT2Cq5E8oU3HPVcIkr1snNQ8/cRJvbi3o72r50q9Eo0YvnsPEz17zia8QFOLPZoe8LwoBCC8ZKfvPIIPoby/mlw9vSJHPdSxYj0Ygqq7uWKEPdVEcj33e688K6JfPKhfoL3DBsY8YVAKvcGxlD3UuMU9bt0JvncL6r3fCCm89j9JPZFLTLy1a7A9H+9SPdPk2T35v4a9Kf69PHGsmD3pUbK9wV13vQrQwTwcZ009hmyXPYzK472cqTy9ASicvGBNWr0jiVu7od2Gu9SCwz1rWle9+UyFPT7jzDvIBPQ9eynVPbaKtb1hVMQ9wEcgvbfKVLt0XlM9HtskvWrrf7uf05I76Hf7PXQHm70olWi87nu6O2mzRL3T1Y+98Df8PWs0D70SOaw94IvrPM7MhT0JpME96gH6PXGYqD0ss4Y7MxeMvX/bDD71bFA9GPfIvUGLqr2UtQy9ctZiPdSW07yF04u5Z2SHPMuRFb1FmjK6WSMIvWjlVT1JNAA90+TIPaDxiDySGBy9actUvHmCEj19ycw9D2UGPft4Yr3Tjni9ndWDvZqVLL0VBF69WmOfvALsqT3ALtk9hPHaulYT4zuhpZo86dd8vfCbLb2i9IE9EWjcOsDLxD23/de9nVeivYL1fL1gocU8xZ6oPdEGnD2OlL07jWm+Pao087wDph2+l4VcPA=="
+    },
+    {
+      "file": "storage.txt",
+      "text": "The immutable snapshot preserves document text and byte offsets on disk.",
+      "embedding_le_f32": "jhwmPWJ6Ij0amko8NUPQPUCXc7waEsw9EppDPAmhgj2puOw8LmdZvQA7HD2eQ8I7vJMDvTAUfz3IY8m9r8QJvt5Xx7zMhZE95kfZvPkadLtHgZG9KeHzvNKfCb3M8to75DXWvZOBDz2ipsK899DSPFK3zD3xw5g93RTsO1O8Mz0X5Cy93tsYPVfHLb2C2iO9OUh4PW3XSzyEg5A90+SNPeEi3Dzw4z49rRsoPegFBz06Boc9Rc/HvdR+Sz0WmZ48ZcIEvpF1zryv+rM9VZmyvGDHljyt1w89auNIPc0mJz3JTZI8scsUPP/mLD2apGc8PjSCOkSI3T1b8fi8K0U6vqqgtTxoYPE9PHYgPPRvxD10VZW92/xGu24kxb3CJDQ9MCEkvSynjj0Dj4m9Dj0OPPRBFD7BT7y8u2h/Pb7dpD1BmBW7S7Nwu1tadL3mCiE8rM/VvQpPB72VsQI9erMnPdmxFj20tyE8iYZ1vG1BrDyLR8o8nOFfPKGvxr3UPSc8Gbe2vPR+Rb2Bp/29XQ+8PKSyPD2bIZw8WN/NPF2IfrzPJWs95wUAPeSQkLpiqMa902YHva67Ej0/sX08tU83PuAqiL0BeTW8faWMPXngKDwlKeI9Zi2BvfVLCbw79JE8+/ulvUy6Tz25cGC7kYG3vYRnWLzI0cO85YUOPZctELwXDjA9yFFlPe4olD1rYnM8wJXRPUN4OD3+gny8vyzPPQWXTj2eLwO+lhP/O0ogZb3GICW9dQijvYhJ4zwZSci8yI8mvYAfP717iQG81rstPawN773yGB++/iFdvb0Cn70jR4s7Im0DvYeHor3mbe47dD7BPWhzNr5sWE48kd+oPKIpPT21oaW8trDmPdw8lD3vbFU9n1dyvaqWaD1Ox7e9TGdPvegpOT3bRL89yURLOwFuzDwmNJY90U5WPT8NmjyyW1e7G+ALvfFYlb0LG1K9HnEVPa467Lw6tZK9ymcJPRkQrLtpj5k8YFshPVx1uTwdTLG9AuekPNr0PLw3sMc9ahTRvBzI/LymAMS92LIIPl2Vkj0xR6O83SiwPMKip7wfU609OHrJPCO2n73cPOE81UwBPpstmT1WD2S9ybWivWj3pLxwA9A96QakPNRDOD0xmFu9vyknvYHbH7285BY8OSX5PUTtPr2Z5Qa9HrUeO42dp72ZBJi9OXkYPiK1pj3i6GU8ZPBCPQRoLj3L4dE7WTIHvbB5ND0RJI89lCIxvbmOF726fgo9uuYCPcEFK75szF68noaJPbGPDrt0w169nTsjPYlGD7xu6PU91oeDvD8yjz3Riyu9pSYDvl019j1sOhm99N6wvPDrTL1VFN08YecuvIlfF71XRJQ84lcnvQ=="
+    },
+    {
+      "file": "budget.txt",
+      "text": "The city council approved a budget for parks and public transit.",
+      "embedding_le_f32": "j6pcPKigLj2XHNO83e8bvbIQtrzQLvi8VGf3vMDrAjvk8ZY8gdpZvKtwJT0IVhO9eXyVvOcgWb1AKBy7gl4ZvtQVAb3YNLg8+PQePd4bs72gKXa7a1mAvM3Hy73iZYy9wU+YvO03mT2+8DE91/SSvUpd87ziYsI6ZeQlPYKfDD3j/wW9V42IPTzcST1l9bK9VXWHvZYjr71Phu294+3BvBfMZ707mwW+Ir18vd0prTvTXIO8h5WQPXeROz1Ffs296eglPuz5sb2ybAu9o02uOwtV8TxG/pC9f4/CvFyGFD0qnhK9lAgsvotJT7ur0v68BXnYPC6ddT0qF4i8c7POvZH9Tb1ydsy7fYJuvUtVNrz6IIK94O4RvUY40rwSdfw9RBWIve2DeD3SYP28+ceAuwuwCT2RmCq9WcVSO4RbZzslJ6U7Z8OYvTyc1b1rwiw9KyIVuxL7Jb2SnfU74A4DvRQM0r33hwG9hFg8PIujs71j69I8yI7BvTTxf72aRbw8/B25vd/eNTvswF89oMSSPDKH2b2J8LY8sr6uvHyxKr3FofU9HyKDPc69CjwBb9a9G724vS5f/7zCVFC9t04Cve7Rqj1UxFC8IK7EvTXAj71TUdM9S7LQPJFJprwGkds8xSJPPb9hm7ykuek9Uc0GvTp6KLxRq5c7XzUbvsntcbxFNZG8gn/iPCYL4b2WVwW+JzuEvdzHtT15OOq9tS0+vaz4wL2+5B2+Q/RTPOjh1btVmXe8Nvqcu3KJhj1BbXc9TmXPvGAdOz0A6rg9dp0uPHkWCL7TXnS8N1Tlvc3gYTuO4Bk9kz/mPG7h0LxwIRi9U2aWPZuThb1Z6BU9g9FsPVPoAD4oTgU9SDEQPNTXRD3Ky029sJpvvf2LEb2UBQi96SAPvaTtVz3Jv7q9f3SRu18iZj31pXG9S84uPWSEsj1/dgc+Y9NRvbDj4TyKr0y9i9ZtPHpnmjzSshQ7cqhlvVnCVzx4DxU9Uw2Duz0E5byK6vc8ip1JPdJj+rz8jCs7OGkjPbc4vj2NVJU9c7rcvYvBdz32XeE8hESiPBXraD0eg8I7gsZNO8T7Fz0fMSO9DzkiPCiOKL5zJng5k4D4PJCu3rtzFHc9EJW7vdhMgLtM5cU9glMCPmx8Cr2Ndfu7VLgSvZYcMr0qukS9Xs2+PT/e0TyuqZg8n6JAO84yhb1c8r09LYHKPEm5qjxnEps97T+OPdNwoj2vM989fWD7PHdSvb3O3hm9/8VTPPPSjj0x9R29IZkWvc6eXj3TFrq8sLgLPomEGjvhHIU9gxxtPYWDjjy29T09pGhRvVnA672d0Rs9h3bUPVQNgLypCvi8YfPmPLaejzxluxu+i1H6PA=="
+    }
+  ],
+  "queries": [
+    {
+      "text": "How does a database recover after an incomplete log write?",
+      "embedding_le_f32": "TaYxvaZ/kr2L6zQ9luoLvWx12j1Etwq9/E2CvSl7rj1DylU7O0nLvTuAqryVisW79dOWvWz9zbzvuqA8jrByPQn4kr0c1Kw7+tyAvFECCD6H7PO8SbKZPYYhQjyG8wG9XUZ6vVPkQTtkMzm7gqzdvXztYb0cuxE9YJgBvvRPdr0scoa8VUrNPcbBmT3dv7i8Wa4evS2FXzz9OBK9JpOQPTlIGz2u9OS9cctEPV3K1Tts0qk9pzCYvfkM1TnqdDM9ACfzPFbe3zzOOwS87VVovc91HT2dNSi8PSJLvToJxT3BgxI8uxqTPEG9Pj3jY4K9HSORPO7KvTxZCxM8o3nrvWN9HL3TGyQ8zePOvGsRnLt5dbO9/y7IPV1/8j0irWw8o9sTvdJeG7y5mJ88HOFPu1Goyr1zWLO8J2srPfUq+D0b8rK8/qEevYR8Mjzuk+y7gt3hvAi0gD2FMEO95z3xPHrxEj3n1em9CxowveijPT0jT3m97IY9vftLdT1n84+9uSEzu+EEjbwU6Im9mzHOuwXO3T1Mfhc8tzlVPUJE9bx5fYU9pEsTvexsqr0N/e+9oLNjvdEv4j1lSmq9oCbzPMP+qTz20+299TzpPe1BjzrbLIM9ZYCQu7iN5Ls3Shq+RMCavWFgFL1xwm+6wBmevJwrqby5now8X6bDPf8Nwj0SP/g9L1/zPCHesD04YQ89Zh3IPMV8ZL3uDKu8bPxXPVlN5DzR6uI8kx8DPA9zlD1qvmK9lYJWvQJJgr1ZJFS901fevCuV2b3ujNA9f7IjPQnbwj1FPnQ9o4aevSuZfz0GckO9cwgTPeCYsLzxGgI8QvuBPd566Llx0iU7hyaJPVq4WD0NdDm9ds8BPjI39r0TZsk9oxSZvIsjMj2zpgA93kF/PPf9Mz7Or788d6ljvYbih7znQPq9S8ufvZxdHL23rdm9W9JpvQoMBz3Cn62937yWO18I5DvDM+A8bondPAszBj2sB2W9uSHaPYP7fz0ln4a9tAIQvI0RxDsLtdu9L9/1PDm8UTsQdfi8FSfivKqDpbxW2gU+NluEvSma1j0Tn7k8xNT0PCsjbr0iyFU9gYlyvJsHozzadtW9VVooO9idrrvVcYk9Mj/XPNJk4Ty1Ag++r3rYOUvgTb3PUwQ9DDq3PYdAJD3kjW497PyZvZR4Ar0UuuI9btIHPt4NQLxtx3u9a9OBvV9gybwtft28uqiHvBsWDD1s8ek86UdxvYerjzz2Lo69dfdfPa/YL71ge+c9sLkLPnltyjycOv669ltDPVrcyb1prZE92yU7vRcoqzyIaSo9/JWPvaBMtzyHXmK9nLeDPRyqyT14mQO8rfPyvbQger3+c8K8j/17PQ==",
+      "ranked": [
+        {
+          "file": "recovery.txt",
+          "squared_l2": 0.5591484201828396,
+          "byte_start": 0,
+          "byte_end": 86,
+          "passage": "A reader can recover the complete prefix of a database log after an interrupted write."
+        },
+        {
+          "file": "storage.txt",
+          "squared_l2": 1.6544099615065764,
+          "byte_start": 0,
+          "byte_end": 72,
+          "passage": "The immutable snapshot preserves document text and byte offsets on disk."
+        },
+        {
+          "file": "planner.txt",
+          "squared_l2": 1.6676514181943534,
+          "byte_start": 0,
+          "byte_end": 89,
+          "passage": "The query planner chooses exact search for small candidate sets and HNSW for larger ones."
+        }
+      ]
+    },
+    {
+      "text": "When does the query planner choose HNSW over exact search?",
+      "embedding_le_f32": "iUMxPYDjUL0Pai+8j8e7vJzLZT0zZrg821kSPISVXr3gzcK8SOeRvfOb9Lpl5q29iSSlPcRjpz28eSC9RqscvTTr6TymvCM9vdxRvRiXljyoRIG8P72kPV+Isr1IEY+90DKHvcCMHr3NQ7c9OKbaPOEBojs1xOO83rRtvdmvF71ylsA8wCiAvfLmvj2V5h++GzSkPY8so73eaNE94ByxvRC4Mb32kn++YhCRPa8McT0G4j29SWUKvQgqUj0CAnI63IciPVRt3j2x3GW8/0OJvTf7RT3F6CA+UntTvfo1fD1BJrE8F5F+PdmHqz0+kXe8VxNwvTkhNr1/o6u8WW2uPPjfyrxJ/eG9/+58vdnI+TzyPuE8z/aCPZxBn72bk4I9zgQFPUFG2j1ofZW8u8DUvVsDRT2M+Wq8bshUPIm64DwKzGC9+vPEOe8B97xHI5W9lksOvjnReL3vjkK9rqEPvSCImL3X2wW9dsg8vRkfhzw9Jco9eVtEPR2Ttjy6KwW9c4rFPULU3LwskzS958yqvY3AIj3zepO9uWaFvCE4nr0fJGI9dpSOPL5lFb2VU0q9sRR7Pf2d5z2tfHO9po9mvUU0Rr1Wpra9dWIKPmxDgrwNs0I8Vo4JPMeVCjzuGe686wAFvVQyZL0cioc7IeyAvXxJgTxyPmu8ICH3vcZEub17gm49zB0BPVyRez2M7Zm9RGpDOwcwTj05tEe97ItDvRxtbrxV1D89EfUMPe6RLbzXXXS9ixSBvGNoAL5eWra9DhETPYqyqrub+Z49n6iLPFbBGz3UzYU9DutNvTfPATw4cAM9olPcPC8TyrwXlyQ8s22BPRAQCb6ktH+9rmpMPee6Fj1FtoE9ZVp3vB0Qirwu1NK8QveEPNVFtL2Gzz27CriPPSLVlD1SZZI9xLshvRYlM7xoKSi9TFGGu8qYxz0teMe6gI+8PR8MiDsaqc+82/TPvDN9/r2y3sC8OTqCvQyGwL22CuC9yrxfvQunED2O5HU9n0jXPf0qzbzJNZa8n/6rPa1Fozwfnac8SqAMvncKmjsC/Ii99xaxvbTqIb3YW009MejYPNsVrzxJxb49HBlYvS6z0L0GyVA7mulAvRS6iz2x+k68/tjrPMLhrbyotSC8c7ZePUglQb2mgp89USWfPLNeKz3xBVq9Y5AIPVexTTxLaMc9kQf7vPOy2L2d8Ry8OF6HvUQfTj39AYC95ztJPZkicrwwoYQ9mXEMvnrUCL0vUoo9e4AWPoGHTDxwwqs8QxpqvXPE4j3LDJu8FGvGPHW9Vr2Im5k96O3nvLTJwznTWos9IWOgvJR5mr0OUJi95pg2PTP1+T0C8yE9zPFZvF+q0jxeSJ29bVRyug==",
+      "ranked": [
+        {
+          "file": "planner.txt",
+          "squared_l2": 0.38513013420315617,
+          "byte_start": 0,
+          "byte_end": 89,
+          "passage": "The query planner chooses exact search for small candidate sets and HNSW for larger ones."
+        },
+        {
+          "file": "budget.txt",
+          "squared_l2": 1.6863966522607503,
+          "byte_start": 0,
+          "byte_end": 64,
+          "passage": "The city council approved a budget for parks and public transit."
+        },
+        {
+          "file": "recovery.txt",
+          "squared_l2": 1.820316836596723,
+          "byte_start": 0,
+          "byte_end": 86,
+          "passage": "A reader can recover the complete prefix of a database log after an interrupted write."
+        }
+      ]
+    },
+    {
+      "text": "Does oxidative stress affect pancreatic \u03b2-cells?",
+      "embedding_le_f32": "10mdvD0npDtUeeQ7cbmwvR2CwLzAdEW95zJ8OwwLwLwiRIw90HbmvX8rTb2Pw4g9KZgjvT8fObtmCrG9ULMpvTgOMT3+R+W9n1yWPNY0lD04Tys9l2r8Pa6WeLz6fNo9M+j1vX1sMjyMaoA9/dMWvs/nEb4Wwtq8inLiu9+RArsW8yU914u/Pef9tbz1cMs7hGwmvWnYkz3kPcC9mfrYPVmITz1WY6Q9D2KZvVxHhL308kw9kkm2PMr4z7pFwKU8vIPMPAEFjD3mn0y8Zt2Mverg37uQfAA9vpUcPWUAEDxgwqC7w398vJ6MHr35Nsc9xgr6vArMLDzi1eq8GA9BPe7XqLxsCpQ9oHRUPd1Tqb32F988a8ncvDIcDL38n5y9+xA2vWT0pzvCo169FphRPNPs7LzubvC8rcizPYSOKDwkSUK99gazPHueET7l9Qq9dNLlvflkAT39boO93kQgvfq9wzx9ZAa8MHD3PS6khr14e7q8RpN4vR6kiD23BnO8Cv+bO8ufjLyhji68mb+gvLD5cD1g98o9lSaPvfHbx7x/7O08kL6xPSgnWzvngFq9/kpMPX/X6rwUEAO7+JXtPGe8or3FOZo61fAEvFEZBz0Iz3c8kfGNvOpoCT1h0U89m0DMPXaclzzfeP+9FCGbPE7iubz+Vqm9D1jdvMxnxj3YxXU8YYBLPW78H71Ddqk9D3syvQm+tL0VlXq9NcMNvsIKoz0DbHC9lxiOPRyMFb138i+9pg2PPXpCEDxfioM9DaqaPVYTpz1toq+8b4KMPfLsY7mxqUw9xE/SvOxFur2Z5nc9A6F+vVVX9T1fdTk+JDO/vbUaZ70NVig9+I6gPbOIIr3uflM9OfKPPSMmrj1HGra9wHmyPLfPvT1jqay9yjBYvcd3QD3QX4Q92Z0TOxSBmb1/YBG9W9CHPITxcb3kdp+8WN4/Pb9N4T1NfJy9AxS6PZwwQD3sEp49mVPlPXnGqb0OYTM9BoiLPKeB+7wCtK49O5CTvJoWmTwf9Y83zgfhPRc8R72Da/q60yIjvQSn37xmRYG93I7rPU+EAjxtsro97PrWO67RUT2S1tM9C4K3PfiWnT0lcUa8pOaPve/SvT2JSzs9wGqwvRREjb1MLXC9LJusPZD1jTwkL1Q9mC6ZvDn4nLvDpdi8KIAgOo2IQz1F4y69zvHEPd0dCzzEuim8/braO2GynT0HlJ496SPqOxKvlb0Vux69HS2Ovd8ISzyuUsa8tySwu6q7xT0P/oo9NwdvvcSamj1B+CK7hsy8vasupzyj6oE9OfoOvfg5QD2PZ629fBq5vK07o71WhBM9NnlFPXMmkT15i4U85MRbPau4u7xlyDe+6CSYPQ==",
+      "ranked": [
+        {
+          "file": "cells.txt",
+          "squared_l2": 0.27439985496487956,
+          "byte_start": 0,
+          "byte_end": 70,
+          "passage": "Oxidative stress can affect pancreatic \u03b2-cells and insulin secretion."
+        },
+        {
+          "file": "cafe.txt",
+          "squared_l2": 1.7345207294273477,
+          "byte_start": 0,
+          "byte_end": 52,
+          "passage": "The caf\u00e9 serves coffee and pastries in the morning."
+        },
+        {
+          "file": "recovery.txt",
+          "squared_l2": 1.947193827649679,
+          "byte_start": 0,
+          "byte_end": 86,
+          "passage": "A reader can recover the complete prefix of a database log after an interrupted write."
+        }
+      ]
+    },
+    {
+      "text": "Where can I get coffee and pastries near the caf\u00e9?",
+      "embedding_le_f32": "nMZTPU9fjz2DjxI+9ZwzvK0+mDw+9Ty9OMawPd9h1TvalIm9kFaYPRciNj1Dil696cATvRsxJb3rMrc8oVXSvbiVKT1Cfmg9CkPHvAU8uz1yeru8PQyPPXof7LkxCF49+0tEvfIXaT0GaLw9HOYMPchVvz3XCiQ9wlccPGlSAjwgcIK9FI5pvbT3rzwhNLW7YVbTPcHINT3nbvS8EYfmuktJhr1CUxa8/WrFPEBAGT0DmOE9yM1CPTtNVr1U48u9mdGEuzrlbD2dMZk7A9lFvGAlnrxsh9G7x7fVPHiUnD0xuCs7jRpdvdDSDr1DTP28Lk8BvYOTCDx7YM+8KduxvGdNlr1hyFE9eBFXvf40XrwyV0U9+Al7Pb25zT1VeMs9ku/Nu9XKG7uDtwy+RbdVvSBKh70xDAE+QuFZPSgp0r1vpiK9e/VNPSeMiL0mHAE9jmlOvSvTWr03cPM8mJStvW2lh71jQPe9kBEaOofKXL191gK9JIolPUjvk71wLA2+NuGavc9vQ74ZmKU9yAJePe/h2DxTOu+6e8gTvdEw/bxDWdA8J0ppPRbHUT0yE5u9p6/3OrnUpLzRWkk936xHPS2fZD0Fkui7knnFvAbb8j2rmPo7mw7IvWx0nDzR1IC9xMkBPB/cRL2zL9K8vA5NuwAC771hFPU87XzHukZ86zvYgTO9fZUbPg3WFL3hQ6S9/qkvva0gCT0PxoM8jNaxPZF9VLzJD0C8rzs7vfe+gL3Ag3q825+gvYQxEL0JIh89LnzqPB7j9bs2Vyi9+4SOPbjEmz2MOvm9A6iivVwrfT1yH5q9iUIRPamRJr3MsIg8imT4PPSEGb4xqw69Yw6iPW3TxD1k77E9GqKVvINHQT0TqlW8i6tWvHaxVDzkBhg9+2y/PdxYvD1Dsgc9AuSIPSdJdTy3YDQ7BnMBvpMhrT2q5A29EJInvZWoEL0zd8M8uSo7PI7VD76tzts916QCPuoEPToSTs84lh9avY6727v78P28H9fnvFh/uz0Digy+w/c9vMSO1D0M8xG953BUPVkOpDzaifm9DOhHPdjCyrxK4re9PWz1PHkdC74AGhg9BtOBPfbCgj11g2y9JcuAPYfv3z3+6uy8xTKAvcsJMr6rQLU75DygPYFzgroSFYI9KIzUvBLdsbopMek8EloNvG76N73pI5e8+kpavW8b7zs644y9MvlVvWyOqD0oi5E9iRJqPb3XtrwehSO9CUi8uy0LE72EKKe8awKUvFN6arwBRu89xxVqO6huKr1XAhc93HlIvRk1GD2BujS8i5pivQfs7z0eP+S9JTqguZow4rx1oJe9M4eXPb90AzwSriM88OaevRXqJz3joAi8ciwJvQ==",
+      "ranked": [
+        {
+          "file": "cafe.txt",
+          "squared_l2": 0.4345334021656428,
+          "byte_start": 0,
+          "byte_end": 52,
+          "passage": "The caf\u00e9 serves coffee and pastries in the morning."
+        },
+        {
+          "file": "cells.txt",
+          "squared_l2": 1.6622616919639277,
+          "byte_start": 0,
+          "byte_end": 70,
+          "passage": "Oxidative stress can affect pancreatic \u03b2-cells and insulin secretion."
+        },
+        {
+          "file": "planner.txt",
+          "squared_l2": 1.7142511548689596,
+          "byte_start": 0,
+          "byte_end": 89,
+          "passage": "The query planner chooses exact search for small candidate sets and HNSW for larger ones."
+        }
+      ]
+    }
+  ],
+  "edge_cases": [
+    {
+      "text": "[UNK]",
+      "embedding_le_f32": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+    },
+    {
+      "text": "CAFE\u0301, caf\u00e9 and \u4e2d\u6587. [UNK]",
+      "embedding_le_f32": "/6A2vHQCYj2Tvs89D0bhvPissb2qBAi+t5b2vBclvTxj0Y+8wh3YPUBPsj2IA4m9RuuYvNzMGL6zoE27Y+XSvbSdpDsF1d+8UBnIvXCixj3tFQG9je98PD2+kr0M6aQ9ax6nOx3Moz0cvhQ9FFHDPGs/Cb3UXdY9GcmIO9j61bxkfz+9VVHlPO3ccz30PtQ8c6eKPdk+Ej2dkzy8Kja7O843v71caSy89yikPUhP0jym8sw9XZGZvZkUTbwAIDy8jGMcPeqgPL2ItOy9JUblPbstJr2adpG8aUC+PLjg4zyERK27XzK/vRFTAb6pDxw9Idl4vUN2yT1T78e8wfbQPVWMxr2iH8o84AtlPBAAyLxdSZI9RivmvMLY8j2d8028DcKFvfu+A700cGo8htOrvSEp4rwQZDI9STStPb4ZA759Y568yN+evMjSlLyI3dU9+WoXvE3wXb2cf6M8df2HvY3RJrwzz2Q8z1ZOu7Z6ab2O15y9hYwHPRh/f72UnOC9F77jvNqwRzxiOJQ8a/+PPdymtb1/XVE9G1aYvX9d7jz5cog9Czk6PUvanj02Drc7Dh6TvN+uoLzRALk7xZvUuhAL2T2SVx89WP26ve9DvjvVdOa8WevnvTKCrb1Sg6u9s/75O1+9sr1HrYA8YJG/vVAfAr6VjHC8eVmoPOBfn71s3tK7UGFvPP3wCr4L7io6iXhoPOLlUjyhrZg999AdPNmWhjwRzgY9dDyEvXhjMb0n8aQ9AxzouYxz3zwJiOk8nCQLPYgetb3eD/e8uMujPc0JpzqoKb697w2evRJMJ73m10C9cGQ0PG9FTj0FZwM9/Y0CPe+lIr5bWxe9w/+mPbPVkrx+NPo8WWUEvQoeujyJbhS9cd+OvNfXGD3k9XU9jwwQPGA4q7u9EgO9KIZiPV/3Czs5dCm8saB4vXwzxzzBXjo9PoXaPOR8gzyyfZs7+xvvvGYqBb1iUwE+vNYsPgdmjLv/E5k9o9IkPSy+SryRlCm9+ZSjvS31oT0YNc29WFScvEDirj3qRJg9lzhBvYA9+DyZV7G76LvcPaJmT72avUG9dCGmPcqtgb1Y8ow932DovDGv2D1JcyE89eGaPeGW9z0hfom9biyVuzmVGb7VDZY9Lpp1O5yag70QzdA92wxrPds2bTwGLte9or2CPKOmaLyJBSM8AE1Gu5QSST2rVpK9PKtFvLaSnj0L+PM9xPAVvIHXcbst5+I9UJvXvJlTKb0AT5y8688GvlKExjp8l+s9P6B+PTXv9jyMgZs9LVQhPWs0WLxHKpA8pICWvQFXrz1ulO27l3m8vFjrTj0Js5E8FmDYvFt5PT3vEXi94weru4o3qrwqROE9oz1+PQ=="
+    }
+  ]
+}

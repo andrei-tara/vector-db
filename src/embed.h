@@ -16,6 +16,7 @@ typedef enum {
     VDB_EMBED_TOO_LONG,
     VDB_EMBED_INVALID_NORM,
     VDB_EMBED_SINK_FAILED,
+    VDB_EMBED_NO_MEMORY,
 } VdbEmbedStatus;
 
 /* Byte offsets refer to the original UTF-8 text. The vector is borrowed for

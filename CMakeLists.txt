@@ -31,7 +31,7 @@ endfunction()
 set(engine_sources src/store.c "${store_backend}" src/log_hash.c src/platform.c
     src/search.c src/hnsw.c src/graph_cache.c src/planner.c)
 add_executable(vector-db src/main.c ${engine_sources} src/bench.c src/bench_real.c
-    src/embed.c src/doc_search.c src/doc_index.c src/bench_chunks.c)
+    src/embed.c src/blink_text.c src/doc_search.c src/doc_index.c src/bench_chunks.c)
 vdb_configure(vector-db)
 if(MINGW)
     target_link_options(vector-db PRIVATE -municode)
@@ -41,6 +41,7 @@ add_library(vdb-benchmark SHARED EXCLUDE_FROM_ALL ${engine_sources})
 set_target_properties(vdb-benchmark PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 vdb_configure(vdb-benchmark)
 
+option(BUILD_TESTING "Enable Vector DB integration tests" OFF)
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)

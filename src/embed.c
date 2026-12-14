@@ -1,8 +1,10 @@
 #include "embed.h"
+#include "blink_text.h"
 #include "encoding.h"
 #include "log_hash.h"
 #include "platform.h"
 #include "store_file.h"
+#include "text_utf8.h"
 
 #include <errno.h>
 #include <float.h>
@@ -17,11 +19,12 @@ enum {
     VOCAB_SLOT_COUNT = 65536, TOKEN_BYTES = 128, MAX_WORD_SCALARS = 100,
     UNK_ID = 100, CLS_ID = 101, SEP_ID = 102,
     PACKED_HEADER_BYTES = 40, PACKED_ROW_BYTES = VDB_TEXT_DIMENSIONS * 4,
-    PACKED_WEIGHT_BYTES = VOCAB_ROWS * PACKED_ROW_BYTES,
+    BLINK_HEADER_BYTES = 88, BLINK_VOCAB_BYTES = 718504, BLINK_CONFIG_BYTES = 200,
 };
 
 /* A little-endian header followed by LF-delimited tokens and packed FP32 rows. */
 static const unsigned char MODEL_MAGIC[8] = {'V', 'D', 'B', 'M', 'O', 'D', 0, 1};
+static const unsigned char BLINK_MAGIC[8] = {'V', 'D', 'B', 'M', 'O', 'D', 0, 2};
 
 _Static_assert(sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 &&
                FLT_MAX_EXP == 128, "The embedding model requires IEEE 754 binary32.");
@@ -40,6 +43,7 @@ struct VdbEmbedding {
     float *weights;
     uint64_t fingerprint;
     bool fingerprint_valid;
+    bool blink;
     Token vocabulary[VOCAB_ROWS];
     Slot slots[VOCAB_SLOT_COUNT];
 };
@@ -92,7 +96,12 @@ static int find_token(const VdbEmbedding *model, const char *text, size_t length
     return -1;
 }
 
-static FILE *open_asset(const char *directory, const char *name)
+static size_t vocabulary_rows(const VdbEmbedding *model)
+{
+    return model->blink ? VDB_BLINK_ROWS : VOCAB_ROWS;
+}
+
+static char *asset_path(const char *directory, const char *name)
 {
     size_t length = strlen(directory);
     size_t suffix = strlen(name) + 2;
@@ -104,6 +113,15 @@ static FILE *open_asset(const char *directory, const char *name)
     memcpy(path, directory, length);
     path[length] = '/';
     memcpy(path + length + 1, name, suffix - 1);
+    return path;
+}
+
+static FILE *open_asset(const char *directory, const char *name)
+{
+    char *path = asset_path(directory, name);
+    if (path == NULL) {
+        return NULL;
+    }
     FILE *file = vdb_fopen(path, "rb");
     if (file == NULL) {
         perror(path);
@@ -129,6 +147,9 @@ static bool insert_token(VdbEmbedding *model, size_t row)
 
 static bool valid_vocabulary(const VdbEmbedding *model)
 {
+    if (model->blink) {
+        return find_token(model, "[UNK]", 5, false) == 0;
+    }
     return find_token(model, "[UNK]", 5, false) == UNK_ID &&
            find_token(model, "[CLS]", 5, false) == CLS_ID &&
            find_token(model, "[SEP]", 5, false) == SEP_ID;
@@ -209,12 +230,17 @@ void vdb_embedding_close(VdbEmbedding *embedding)
     }
 }
 
-static VdbLogHash embedding_hash_start(void)
+static VdbLogHash embedding_hash_start(const VdbEmbedding *model)
 {
     /* Bump the profile version if tokenization or pooling changes. */
     static const unsigned char profile[] = "vector-db/wordpiece-static-256/1";
+    static const unsigned char blink_profile[] = "vector-db/blink-8m-fp32/1";
     VdbLogHash hash = vdb_log_hash_start();
-    vdb_log_hash_update(&hash, profile, sizeof(profile));
+    if (model->blink) {
+        vdb_log_hash_update(&hash, blink_profile, sizeof(blink_profile));
+    } else {
+        vdb_log_hash_update(&hash, profile, sizeof(profile));
+    }
     return hash;
 }
 
@@ -227,23 +253,30 @@ static void pack_weight_row(unsigned char *bytes, const float *weights)
     }
 }
 
+static VdbLogHash hash_vocabulary(const VdbEmbedding *model)
+{
+    static const unsigned char newline[] = "\n";
+    VdbLogHash hash = embedding_hash_start(model);
+    for (size_t i = 0; i < vocabulary_rows(model); ++i) {
+        const Token *token = &model->vocabulary[i];
+        vdb_log_hash_update(&hash, (const unsigned char *)token->text, token->length);
+        vdb_log_hash_update(&hash, newline, sizeof(newline) - 1);
+    }
+    return hash;
+}
+
 uint64_t vdb_embedding_fingerprint(const VdbEmbedding *embedding)
 {
     if (embedding->fingerprint_valid) {
         return embedding->fingerprint;
     }
-    static const unsigned char newline[] = "\n";
-    VdbLogHash hash = embedding_hash_start();
-    for (size_t i = 0; i < VOCAB_ROWS; ++i) {
-        const Token *token = &embedding->vocabulary[i];
-        vdb_log_hash_update(&hash, (const unsigned char *)token->text, token->length);
-        vdb_log_hash_update(&hash, newline, sizeof(newline) - 1);
-    }
+    VdbLogHash hash = hash_vocabulary(embedding);
+    size_t rows = vocabulary_rows(embedding);
     if (vdb_native_little_endian()) {
-        vdb_log_hash_update(&hash, (const unsigned char *)embedding->weights, PACKED_WEIGHT_BYTES);
+        vdb_log_hash_update(&hash, (const unsigned char *)embedding->weights, rows * PACKED_ROW_BYTES);
     } else {
         unsigned char encoded[PACKED_ROW_BYTES];
-        for (size_t row = 0; row < VOCAB_ROWS; ++row) {
+        for (size_t row = 0; row < rows; ++row) {
             pack_weight_row(encoded, embedding->weights + row * VDB_TEXT_DIMENSIONS);
             vdb_log_hash_update(&hash, encoded, sizeof(encoded));
         }
@@ -254,7 +287,7 @@ uint64_t vdb_embedding_fingerprint(const VdbEmbedding *embedding)
 static bool load_packed_vocabulary(VdbEmbedding *model, const unsigned char *bytes, size_t length)
 {
     const unsigned char *end = bytes + length;
-    for (size_t row = 0; row < VOCAB_ROWS; ++row) {
+    for (size_t row = 0; row < vocabulary_rows(model); ++row) {
         size_t remaining = (size_t)(end - bytes);
         const unsigned char *newline = memchr(bytes, '\n', remaining < TOKEN_BYTES ? remaining : TOKEN_BYTES);
         if (newline == NULL || newline == bytes) {
@@ -279,13 +312,14 @@ static bool load_packed_vocabulary(VdbEmbedding *model, const unsigned char *byt
 static bool load_packed_weights(VdbEmbedding *model, VdbFile file, int64_t offset, VdbLogHash *hash)
 {
     enum { BLOCK_ROWS = 512 };
-    model->weights = malloc(PACKED_WEIGHT_BYTES);
+    size_t rows = vocabulary_rows(model);
+    model->weights = malloc(rows * PACKED_ROW_BYTES);
     if (model->weights == NULL) {
         return false;
     }
     bool little_endian = vdb_native_little_endian();
-    for (size_t row = 0; row < VOCAB_ROWS;) {
-        size_t count = VOCAB_ROWS - row < BLOCK_ROWS ? VOCAB_ROWS - row : BLOCK_ROWS;
+    for (size_t row = 0; row < rows;) {
+        size_t count = rows - row < BLOCK_ROWS ? rows - row : BLOCK_ROWS;
         size_t length = count * PACKED_ROW_BYTES;
         float *weights = model->weights + row * VDB_TEXT_DIMENSIONS;
         unsigned char *bytes = (unsigned char *)weights;
@@ -318,18 +352,23 @@ static bool load_packed_model(VdbEmbedding *model, VdbFile file, int64_t size)
 {
     unsigned char header[PACKED_HEADER_BYTES];
     if (size < PACKED_HEADER_BYTES || !vdb_file_read_at(file, header, sizeof(header), 0) ||
-        memcmp(header, MODEL_MAGIC, sizeof(MODEL_MAGIC)) != 0 ||
-        vdb_unpack_le(header + 8, 8) != VOCAB_ROWS || vdb_unpack_le(header + 16, 8) != VDB_TEXT_DIMENSIONS) {
+        vdb_unpack_le(header + 16, 8) != VDB_TEXT_DIMENSIONS) {
+        return false;
+    }
+    model->blink = memcmp(header, BLINK_MAGIC, sizeof(BLINK_MAGIC)) == 0;
+    size_t rows = vocabulary_rows(model);
+    if ((!model->blink && memcmp(header, MODEL_MAGIC, sizeof(MODEL_MAGIC)) != 0) ||
+        vdb_unpack_le(header + 8, 8) != rows) {
         return false;
     }
     uint64_t vocabulary_bytes = vdb_unpack_le(header + 24, 8);
-    if (vocabulary_bytes < VOCAB_ROWS * 2 || vocabulary_bytes > VOCAB_ROWS * (TOKEN_BYTES - 1) ||
-        size != PACKED_HEADER_BYTES + (int64_t)vocabulary_bytes + PACKED_WEIGHT_BYTES) {
+    if (vocabulary_bytes < rows * 2 || vocabulary_bytes > rows * (TOKEN_BYTES - 1) ||
+        size != PACKED_HEADER_BYTES + (int64_t)vocabulary_bytes + (int64_t)(rows * PACKED_ROW_BYTES)) {
         return false;
     }
     size_t length = (size_t)vocabulary_bytes;
     unsigned char *vocabulary = malloc(length);
-    VdbLogHash hash = embedding_hash_start();
+    VdbLogHash hash = embedding_hash_start(model);
     bool ok = vocabulary != NULL && vdb_file_read_at(file, vocabulary, length, PACKED_HEADER_BYTES) &&
               load_packed_vocabulary(model, vocabulary, length);
     if (ok) {
@@ -342,6 +381,126 @@ static bool load_packed_model(VdbEmbedding *model, VdbFile file, int64_t size)
     model->fingerprint = vdb_log_hash_value(&hash);
     model->fingerprint_valid = model->fingerprint == vdb_unpack_le(header + 32, 8);
     return model->fingerprint_valid;
+}
+
+static bool read_blink_asset(const char *directory, const char *name, char *bytes, size_t length,
+                             uint64_t expected)
+{
+    FILE *file = open_asset(directory, name);
+    if (file == NULL) {
+        return false;
+    }
+    bool ok = fread(bytes, 1, length, file) == length && fgetc(file) == EOF && !ferror(file);
+    fclose(file);
+    if (ok) {
+        VdbLogHash hash = vdb_log_hash_start();
+        vdb_log_hash_update(&hash, (const unsigned char *)bytes, length);
+        ok = vdb_log_hash_value(&hash) == expected;
+    }
+    bytes[length] = '\0';
+    return ok;
+}
+
+static const char *skip_json_space(const char *at)
+{
+    return at + strspn(at, " \t\r\n");
+}
+
+static bool load_blink_vocabulary(VdbEmbedding *model, const char *directory)
+{
+    static const char key[] = "\"vocab\": {";
+    char *bytes = malloc(BLINK_VOCAB_BYTES + 1);
+    if (bytes == NULL) {
+        return false;
+    }
+    /* The pinned tokenizer fixes the vocabulary, WordPiece options, and BERT
+     * normalization rules. Only its vocabulary needs to be decoded here. */
+    bool ok = read_blink_asset(directory, "tokenizer.json", bytes, BLINK_VOCAB_BYTES,
+                               UINT64_C(0x05528e728f75f6c7));
+    const char *vocabulary = ok ? strstr(bytes, key) : NULL;
+    if (vocabulary == NULL) {
+        free(bytes);
+        return false;
+    }
+    const char *cursor = vocabulary + sizeof(key) - 1;
+    for (size_t row = 0; row < VDB_BLINK_ROWS; ++row) {
+        const char *token_bytes = skip_json_space(cursor);
+        if (*token_bytes++ != '"') {
+            ok = false;
+            break;
+        }
+        Token *token = &model->vocabulary[row];
+        while (*token_bytes != '"' && *token_bytes != '\0' && token->length < TOKEN_BYTES - 2) {
+            if (*token_bytes == '\\') {
+                ++token_bytes;
+                if (*token_bytes != '\\' && *token_bytes != '"') {
+                    break;
+                }
+            }
+            token->text[token->length++] = *token_bytes++;
+        }
+        if (*token_bytes != '"' || token->length == 0) {
+            ok = false;
+            break;
+        }
+        token_bytes = skip_json_space(token_bytes + 1);
+        if (*token_bytes++ != ':') {
+            ok = false;
+            break;
+        }
+        char *end;
+        unsigned long id = strtoul(token_bytes, &end, 10);
+        if (end == token_bytes || id != row || !insert_token(model, row)) {
+            ok = false;
+            break;
+        }
+        cursor = skip_json_space(end);
+        if (*cursor++ != (row + 1 == VDB_BLINK_ROWS ? '}' : ',')) {
+            ok = false;
+            break;
+        }
+    }
+    free(bytes);
+    return ok && valid_vocabulary(model);
+}
+
+static bool load_blink_model(VdbEmbedding *model, const char *directory)
+{
+    char config[BLINK_CONFIG_BYTES + 1];
+    model->blink = true;
+    if (!read_blink_asset(directory, "config.json", config, BLINK_CONFIG_BYTES,
+                          UINT64_C(0x2c3ba8d1c9b7aa93)) || !load_blink_vocabulary(model, directory)) {
+        return false;
+    }
+    char *path = asset_path(directory, "model.safetensors");
+    if (path == NULL) {
+        return false;
+    }
+    VdbFile file = vdb_file_open(path, false);
+    free(path);
+    if (file == VDB_FILE_INVALID) {
+        return false;
+    }
+
+    static const char expected[] =
+        "{\"embeddings\":{\"dtype\":\"F32\",\"shape\":[30000,256],\"data_offsets\":[0,30720000]}}  ";
+    _Static_assert(sizeof(expected) - 1 == BLINK_HEADER_BYTES - 8, "Blink SafeTensors header size");
+    unsigned char header[BLINK_HEADER_BYTES];
+    int64_t size;
+    bool regular;
+    VdbLogHash hash = hash_vocabulary(model);
+    bool ok = vdb_file_info(file, &size, &regular) && regular &&
+              size == BLINK_HEADER_BYTES + VDB_BLINK_ROWS * PACKED_ROW_BYTES &&
+              vdb_file_read_at(file, header, sizeof(header), 0) &&
+              vdb_unpack_le(header, 8) == BLINK_HEADER_BYTES - 8 &&
+              memcmp(header + 8, expected, sizeof(expected) - 1) == 0 &&
+              load_packed_weights(model, file, BLINK_HEADER_BYTES, &hash);
+    vdb_file_close(file);
+    if (ok) {
+        model->fingerprint = vdb_log_hash_value(&hash);
+        model->fingerprint_valid = true;
+    }
+    return ok;
 }
 
 VdbEmbedding *vdb_embedding_open(const char *path)
@@ -367,7 +526,20 @@ VdbEmbedding *vdb_embedding_open(const char *path)
         }
         vdb_file_close(input);
     }
-    FILE *file = open_asset(path, "vocab.txt");
+    char *vocabulary = asset_path(path, "vocab.txt");
+    if (vocabulary == NULL) {
+        vdb_embedding_close(model);
+        return NULL;
+    }
+    FILE *file = vdb_fopen(vocabulary, "rb");
+    int open_error = errno;
+    free(vocabulary);
+    if (file == NULL && open_error == ENOENT) {
+        if (load_blink_model(model, path)) {
+            return model;
+        }
+        fprintf(stderr, "%s: unable to load static model assets or the supported Blink-8M checkpoint.\n", path);
+    }
     if (file != NULL) {
         bool ok = load_vocabulary(model, file);
         fclose(file);
@@ -384,6 +556,9 @@ VdbEmbedding *vdb_embedding_open(const char *path)
         } else {
             fputs("Invalid or incomplete WordPiece vocabulary.\n", stderr);
         }
+    } else if (open_error != ENOENT) {
+        errno = open_error;
+        perror(path);
     }
     vdb_embedding_close(model);
     return NULL;
@@ -391,11 +566,12 @@ VdbEmbedding *vdb_embedding_open(const char *path)
 
 static bool write_packed_weights(VdbFile file, int64_t offset, const VdbEmbedding *model)
 {
+    size_t rows = vocabulary_rows(model);
     if (vdb_native_little_endian()) {
-        return vdb_file_write_at(file, (const unsigned char *)model->weights, PACKED_WEIGHT_BYTES, offset);
+        return vdb_file_write_at(file, (const unsigned char *)model->weights, rows * PACKED_ROW_BYTES, offset);
     }
     unsigned char encoded[PACKED_ROW_BYTES];
-    for (size_t row = 0; row < VOCAB_ROWS; ++row) {
+    for (size_t row = 0; row < rows; ++row) {
         pack_weight_row(encoded, model->weights + row * VDB_TEXT_DIMENSIONS);
         if (!vdb_file_write_at(file, encoded, sizeof(encoded), offset)) {
             return false;
@@ -407,8 +583,9 @@ static bool write_packed_weights(VdbFile file, int64_t offset, const VdbEmbeddin
 
 static bool write_packed_model(VdbFile file, const VdbEmbedding *model)
 {
+    size_t rows = vocabulary_rows(model);
     size_t length = 0;
-    for (size_t row = 0; row < VOCAB_ROWS; ++row) {
+    for (size_t row = 0; row < rows; ++row) {
         length += model->vocabulary[row].length + 1;
     }
     unsigned char *vocabulary = malloc(length);
@@ -416,7 +593,7 @@ static bool write_packed_model(VdbFile file, const VdbEmbedding *model)
         return false;
     }
     unsigned char *cursor = vocabulary;
-    for (size_t row = 0; row < VOCAB_ROWS; ++row) {
+    for (size_t row = 0; row < rows; ++row) {
         const Token *token = &model->vocabulary[row];
         memcpy(cursor, token->text, token->length);
         cursor += token->length;
@@ -424,8 +601,8 @@ static bool write_packed_model(VdbFile file, const VdbEmbedding *model)
     }
 
     unsigned char header[PACKED_HEADER_BYTES];
-    memcpy(header, MODEL_MAGIC, sizeof(MODEL_MAGIC));
-    vdb_pack_le(header + 8, 8, VOCAB_ROWS);
+    memcpy(header, model->blink ? BLINK_MAGIC : MODEL_MAGIC, sizeof(MODEL_MAGIC));
+    vdb_pack_le(header + 8, 8, rows);
     vdb_pack_le(header + 16, 8, VDB_TEXT_DIMENSIONS);
     vdb_pack_le(header + 24, 8, length);
     vdb_pack_le(header + 32, 8, vdb_embedding_fingerprint(model));
@@ -486,34 +663,6 @@ bool vdb_embedding_pack(const char *source, const char *destination)
     return ok;
 }
 
-/* Return the UTF-8 byte length, or zero for a malformed scalar. */
-static size_t read_scalar(const char *text, unsigned *scalar)
-{
-    unsigned first = (unsigned char)text[0];
-    if (first < 0x80) {
-        *scalar = first;
-        return 1;
-    }
-    if (first < 0xc2 || first > 0xf4) {
-        return 0;
-    }
-    size_t width = first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4;
-    unsigned value = first & (0x7fu >> width);
-    for (size_t i = 1; i < width; ++i) {
-        unsigned next = (unsigned char)text[i];
-        if ((next & 0xc0) != 0x80) {
-            return 0;
-        }
-        value = (value << 6) | (next & 0x3f);
-    }
-    if ((width == 3 && value < 0x800) || (width == 4 && value < 0x10000) ||
-        (value >= 0xd800 && value <= 0xdfff) || value > 0x10ffff) {
-        return 0;
-    }
-    *scalar = value;
-    return width;
-}
-
 static bool separator(unsigned cp)
 {
     return cp <= 0x20 || (cp >= 0x7f && cp <= 0xa0) || cp == 0x1680 ||
@@ -521,12 +670,14 @@ static bool separator(unsigned cp)
            cp == 0x202f || cp == 0x205f || cp == 0x3000 || cp == 0xfeff;
 }
 
-static bool isolated(unsigned cp)
+static bool isolated(const VdbEmbedding *model, unsigned cp)
 {
-    return (cp >= '!' && cp <= '/') || (cp >= ':' && cp <= '@') ||
-           (cp >= '[' && cp <= '`') || (cp >= '{' && cp <= '~') ||
-           (cp >= 0x2010 && cp <= 0x2027) || (cp >= 0x2030 && cp <= 0x205e) ||
-           (cp >= 0x3001 && cp <= 0x303f);
+    if (cp < 0x80) {
+        return (cp >= '!' && cp <= '/') || (cp >= ':' && cp <= '@') ||
+               (cp >= '[' && cp <= '`') || (cp >= '{' && cp <= '~');
+    }
+    return model->blink ? vdb_blink_punctuation(cp) :
+           (cp >= 0x2010 && cp <= 0x2027) || (cp >= 0x2030 && cp <= 0x205e) || (cp >= 0x3001 && cp <= 0x303f);
 }
 
 /* Greedy WordPiece over a basic token. Byte offsets are preserved by ASCII
@@ -541,25 +692,31 @@ static int next_pieces(const VdbEmbedding *model, const char **cursor, Piece *pi
         if (*begin == '\0') {
             return 0;
         }
-        width = read_scalar(begin, &cp);
+        width = vdb_read_scalar(begin, &cp);
         if (width == 0) {
             return -1;
         }
         end = begin + width;
-        if (!separator(cp)) {
+        if (!(model->blink ? cp == ' ' : separator(cp))) {
             break;
         }
         begin = end;
     } while (true);
 
+    if (model->blink && *begin == '[' && strncmp(begin, "[UNK]", 5) == 0) {
+        *cursor = begin + 5;
+        pieces[0] = (Piece){.id = 0, .begin = begin, .end = *cursor};
+        return 1;
+    }
+
     size_t scalars = 1;
-    if (!isolated(cp)) {
+    if (!isolated(model, cp)) {
         while (*end != '\0') {
-            width = read_scalar(end, &cp);
+            width = vdb_read_scalar(end, &cp);
             if (width == 0) {
                 return -1;
             }
-            if (separator(cp) || isolated(cp)) {
+            if ((model->blink ? cp == ' ' : separator(cp)) || isolated(model, cp)) {
                 break;
             }
             end += width;
@@ -570,24 +727,28 @@ static int next_pieces(const VdbEmbedding *model, const char **cursor, Piece *pi
     if (scalars <= MAX_WORD_SCALARS) {
         char word[MAX_WORD_SCALARS * 4];
         size_t length = (size_t)(end - begin);
-        for (size_t i = 0; i < length; ++i) {
-            char byte = begin[i];
-            word[i] = byte >= 'A' && byte <= 'Z' ? (char)(byte + ('a' - 'A')) : byte;
+        const char *source = begin;
+        if (!model->blink) {
+            for (size_t i = 0; i < length; ++i) {
+                char byte = begin[i];
+                word[i] = byte >= 'A' && byte <= 'Z' ? (char)(byte + ('a' - 'A')) : byte;
+            }
+            source = word;
         }
         int count = 0;
         for (size_t offset = 0; offset < length;) {
             size_t stop = length;
             int id;
             for (;;) {
-                id = find_token(model, word + offset, stop - offset, offset != 0);
+                id = find_token(model, source + offset, stop - offset, offset != 0);
                 if (id >= 0) {
                     break;
                 }
                 do {
                     --stop;
-                } while (stop > offset && ((unsigned char)word[stop] & 0xc0) == 0x80);
+                } while (stop > offset && ((unsigned char)source[stop] & 0xc0) == 0x80);
                 if (stop == offset) {
-                    pieces[0] = (Piece){.id = UNK_ID, .begin = begin, .end = end};
+                    pieces[0] = (Piece){.id = model->blink ? 0 : UNK_ID, .begin = begin, .end = end};
                     return 1;
                 }
             }
@@ -596,18 +757,51 @@ static int next_pieces(const VdbEmbedding *model, const char **cursor, Piece *pi
         }
         return count;
     }
-    pieces[0] = (Piece){.id = UNK_ID, .begin = begin, .end = end};
+    pieces[0] = (Piece){.id = model->blink ? 0 : UNK_ID, .begin = begin, .end = end};
     return 1;
 }
 
 static bool pool(const VdbEmbedding *model, const uint16_t *tokens, size_t count, float *out)
 {
     memset(out, 0, VDB_TEXT_DIMENSIONS * sizeof(*out));
+    size_t known = 0;
     for (size_t i = 0; i < count; ++i) {
+        if (model->blink && tokens[i] == 0) {
+            continue;
+        }
+        ++known;
         const float *row = model->weights + (size_t)tokens[i] * VDB_TEXT_DIMENSIONS;
         for (size_t axis = 0; axis < VDB_TEXT_DIMENSIONS; ++axis) {
             out[axis] += row[axis];
         }
+    }
+    if (model->blink) {
+        /* Model2Vec 0.6.1 averages first and accumulates the FP32 norm in
+         * sixteen lanes before its final reduction. */
+        enum { LANES = 16 };
+        float squared[VDB_TEXT_DIMENSIONS], lanes[LANES] = {0};
+        float divisor = known == 0 ? 1.0f : (float)known;
+        for (size_t axis = 0; axis < VDB_TEXT_DIMENSIONS; ++axis) {
+            out[axis] /= divisor;
+            squared[axis] = out[axis] * out[axis];
+        }
+        for (size_t i = 0; i < VDB_TEXT_DIMENSIONS; i += LANES) {
+            for (size_t lane = 0; lane < LANES; ++lane) {
+                lanes[lane] += squared[i + lane];
+            }
+        }
+        float sum = 0.0f;
+        for (size_t lane = 0; lane < LANES; ++lane) {
+            sum += lanes[lane];
+        }
+        if (!isfinite(sum)) {
+            return false;
+        }
+        float norm = fmaxf(sqrtf(sum), 1e-12f);
+        for (size_t axis = 0; axis < VDB_TEXT_DIMENSIONS; ++axis) {
+            out[axis] /= norm;
+        }
+        return true;
     }
     double norm = 0.0;
     for (size_t axis = 0; axis < VDB_TEXT_DIMENSIONS; ++axis) {
@@ -626,27 +820,55 @@ static bool pool(const VdbEmbedding *model, const uint16_t *tokens, size_t count
     return true;
 }
 
-VdbEmbedStatus vdb_embed_text(const VdbEmbedding *model, const char *text, float *out)
+static VdbEmbedStatus embed_text(const VdbEmbedding *model, const char *text,
+                                 uint16_t *tokens, size_t limit, float *out)
 {
-    uint16_t tokens[VDB_TEXT_MAX_TOKENS];
     size_t count = 0;
     Piece pieces[MAX_WORD_SCALARS];
     int n;
     while ((n = next_pieces(model, &text, pieces)) > 0) {
-        if ((size_t)n > VDB_TEXT_MAX_TOKENS - count) {
-            return VDB_EMBED_TOO_LONG;
+        if ((size_t)n > limit - count) {
+            if (!model->blink) {
+                return VDB_EMBED_TOO_LONG;
+            }
+            n = (int)(limit - count);
         }
         for (int i = 0; i < n; ++i) {
             tokens[count++] = pieces[i].id;
+        }
+        if (model->blink && count == limit) {
+            break;
         }
     }
     if (n < 0) {
         return VDB_EMBED_INVALID_UTF8;
     }
-    if (count == 0) {
+    if (count == 0 && !model->blink) {
         return VDB_EMBED_EMPTY;
     }
     return pool(model, tokens, count, out) ? VDB_EMBED_OK : VDB_EMBED_INVALID_NORM;
+}
+
+static VdbEmbedStatus embed_blink_text(const VdbEmbedding *model, const char *text, float *out)
+{
+    uint16_t tokens[VDB_BLINK_MAX_TOKENS];
+    VdbBlinkText normalized;
+    /* The reference first limits the input to six Unicode scalars per token. */
+    VdbEmbedStatus status = vdb_blink_normalize(&normalized, text, false, VDB_BLINK_MAX_TOKENS * 6);
+    if (status == VDB_EMBED_OK) {
+        status = embed_text(model, normalized.bytes, tokens, VDB_BLINK_MAX_TOKENS, out);
+    }
+    vdb_blink_text_free(&normalized);
+    return status;
+}
+
+VdbEmbedStatus vdb_embed_text(const VdbEmbedding *model, const char *text, float *out)
+{
+    if (model->blink) {
+        return embed_blink_text(model, text, out);
+    }
+    uint16_t tokens[VDB_TEXT_MAX_TOKENS];
+    return embed_text(model, text, tokens, VDB_TEXT_MAX_TOKENS, out);
 }
 
 static VdbEmbedStatus send_chunk(const VdbEmbedding *model, const uint16_t *tokens, size_t count,
@@ -659,14 +881,11 @@ static VdbEmbedStatus send_chunk(const VdbEmbedding *model, const uint16_t *toke
     return sink(context, begin, end, vector) ? VDB_EMBED_OK : VDB_EMBED_SINK_FAILED;
 }
 
-VdbEmbedStatus vdb_embed_chunks(const VdbEmbedding *model, const char *text,
-                               size_t limit, VdbChunkSink sink, void *context)
+static VdbEmbedStatus embed_chunks(const VdbEmbedding *model, const char *text, const VdbBlinkSpan *spans,
+                                   size_t limit, VdbChunkSink sink, void *context)
 {
-    if (limit == 0 || limit > VDB_TEXT_MAX_TOKENS) {
-        return VDB_EMBED_TOO_LONG;
-    }
     const char *cursor = text;
-    uint16_t tokens[VDB_TEXT_MAX_TOKENS];
+    uint16_t tokens[VDB_TEXT_MAX_TOKENS + MAX_WORD_SCALARS];
     size_t count = 0, begin = 0, end = 0;
     Piece pieces[MAX_WORD_SCALARS];
     int n;
@@ -680,12 +899,17 @@ VdbEmbedStatus vdb_embed_chunks(const VdbEmbedding *model, const char *text,
             count = 0;
         }
         for (int i = 0; i < n; ++i) {
+            size_t piece_begin = (size_t)(pieces[i].begin - text);
+            size_t piece_end = (size_t)(pieces[i].end - text);
             if (count == 0) {
-                begin = (size_t)(pieces[i].begin - text);
+                begin = spans == NULL ? piece_begin : spans[piece_begin].begin;
             }
             tokens[count++] = pieces[i].id;
-            end = (size_t)(pieces[i].end - text);
-            if (count == limit) {
+            end = spans == NULL ? piece_end : spans[piece_end - 1].end;
+            /* A decomposed scalar can contribute to consecutive pieces. A
+             * chunk boundary must stay between original source characters. */
+            if (count >= limit && (spans == NULL || i + 1 == n ||
+                                  spans[pieces[i + 1].begin - text].begin >= end)) {
                 VdbEmbedStatus status = send_chunk(model, tokens, count, begin, end, sink, context);
                 if (status != VDB_EMBED_OK) {
                     return status;
@@ -700,6 +924,24 @@ VdbEmbedStatus vdb_embed_chunks(const VdbEmbedding *model, const char *text,
     return count == 0 ? VDB_EMBED_OK : send_chunk(model, tokens, count, begin, end, sink, context);
 }
 
+VdbEmbedStatus vdb_embed_chunks(const VdbEmbedding *model, const char *text,
+                               size_t limit, VdbChunkSink sink, void *context)
+{
+    if (limit == 0 || limit > VDB_TEXT_MAX_TOKENS) {
+        return VDB_EMBED_TOO_LONG;
+    }
+    if (!model->blink) {
+        return embed_chunks(model, text, NULL, limit, sink, context);
+    }
+    VdbBlinkText normalized;
+    VdbEmbedStatus status = vdb_blink_normalize(&normalized, text, true, SIZE_MAX);
+    if (status == VDB_EMBED_OK) {
+        status = embed_chunks(model, normalized.bytes, normalized.spans, limit, sink, context);
+    }
+    vdb_blink_text_free(&normalized);
+    return status;
+}
+
 const char *vdb_embed_error(VdbEmbedStatus status)
 {
     switch (status) {
@@ -709,6 +951,7 @@ const char *vdb_embed_error(VdbEmbedStatus status)
         case VDB_EMBED_TOO_LONG: return "Text exceeds the 254 WordPiece token limit";
         case VDB_EMBED_INVALID_NORM: return "Embedding has an invalid norm";
         case VDB_EMBED_SINK_FAILED: return "Unable to index a passage";
+        case VDB_EMBED_NO_MEMORY: return "Unable to allocate tokenizer storage";
     }
     return "Embedding failed";
 }

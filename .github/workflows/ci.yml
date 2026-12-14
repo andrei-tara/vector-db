@@ -17,19 +17,16 @@ jobs:
         os: [ubuntu-24.04, windows-2022, macos-15]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: "3.12"
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - run: cmake --build build --config Release
-      - run: ctest --test-dir build -C Release --output-on-failure -V
-      - run: cmake --build build --config Release --target vdb-benchmark
       - name: Build the current and version 1 C-only CLIs on Windows
         if: matrix.os == 'windows-2022'
         shell: pwsh
         run: |
-          cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release
           if ($LASTEXITCODE -ne 0) { throw 'C-only configure failed' }
+          if (-not (Select-String -Path build-native/CMakeCache.txt -Pattern '^BUILD_TESTING:BOOL=OFF$') -or
+              (Select-String -Path build-native/CMakeCache.txt -Pattern '^_?Python3_')) {
+            throw 'The default native build must leave Python discovery disabled'
+          }
           cmake --build build-native --config Release
           if ($LASTEXITCODE -ne 0) { throw 'C-only build failed' }
 
@@ -45,6 +42,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Version 1 writer configure failed' }
           cmake --build build-native-v1 --config Release
           if ($LASTEXITCODE -ne 0) { throw 'Version 1 writer build failed' }
+      - name: Match native Blink against Rust reference results on Windows
+        if: matrix.os == 'windows-2022'
+        shell: pwsh
+        run: |
+          $fixturePath = 'tests/fixtures/blink-rust-0.6.1.json'
+          $reference = Get-Content -Raw $fixturePath | ConvertFrom-Json
+          $model = Join-Path $env:RUNNER_TEMP 'vector-db-blink-8m'
+          $scratch = Join-Path $env:RUNNER_TEMP 'vector-db-blink-parity'
+          New-Item -ItemType Directory -Path $model, $scratch | Out-Null
+          foreach ($asset in $reference.assets.PSObject.Properties) {
+            $path = Join-Path $model $asset.Name
+            $url = "https://huggingface.co/minishlab/blink-8M/resolve/$($reference.revision)/$($asset.Name)"
+            curl.exe --fail --silent --show-error --location --retry 2 --max-time 90 --output $path $url
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash $path -Algorithm SHA256).Hash -ne $asset.Value) {
+              throw "Blink model download or checksum failed for $($asset.Name)"
+            }
+          }
+          ./tests/verify_blink_reference.ps1 -Binary build-native/vector-db.exe -Assets $model `
+            -Fixture $fixturePath -Scratch $scratch
       - name: Compare document snapshots and packed models on Windows without Python
         if: matrix.os == 'windows-2022'
         shell: pwsh
@@ -128,3 +144,10 @@ jobs:
           } finally {
             $env:PATH = $originalPath
           }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure -V
+      - run: cmake --build build --config Release --target vdb-benchmark
