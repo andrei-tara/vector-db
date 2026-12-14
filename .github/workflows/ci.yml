@@ -24,3 +24,50 @@ jobs:
       - run: cmake --build build --config Release
       - run: ctest --test-dir build -C Release --output-on-failure -V
       - run: cmake --build build --config Release --target vdb-benchmark
+      - name: Build the C-only CLI on Windows
+        if: matrix.os == 'windows-2022'
+        run: |
+          cmake -S . -B build-native -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          if ($LASTEXITCODE -ne 0) { throw 'C-only configure failed' }
+          cmake --build build-native --config Release
+          if ($LASTEXITCODE -ne 0) { throw 'C-only build failed' }
+      - name: Search documents on Windows without Python
+        if: matrix.os == 'windows-2022'
+        shell: pwsh
+        run: |
+          $model = Join-Path $env:RUNNER_TEMP 'vector-db-static-model'
+          $emptyPath = Join-Path $env:RUNNER_TEMP 'vector-db-empty-path'
+          New-Item -ItemType Directory -Path $model, $emptyPath -Force | Out-Null
+
+          function Get-ModelFile($url, $name, $expected) {
+            $path = Join-Path $model $name
+            curl.exe --fail --silent --show-error --location --retry 2 --max-time 90 --output $path $url
+            if ($LASTEXITCODE -ne 0) { throw "Model download failed for $name" }
+            if ((Get-FileHash -Path $path -Algorithm SHA256).Hash -ne $expected) {
+              throw "Unexpected checksum for $name"
+            }
+          }
+
+          Get-ModelFile 'https://huggingface.co/sentence-transformers/static-retrieval-mrl-en-v1/resolve/f60985c706f192d45d218078e49e5a8b6f15283a/0_StaticEmbedding/model.safetensors?download=true' 'model.safetensors' '164fc63ee9f9267be7378fcbd7df99d09788a2f45244c92aa99ae5a574925716'
+          Get-ModelFile 'https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/d83dd3760b5bfe921f2fe125446b17bf0b7eda8c/vocab.txt' 'vocab.txt' '07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3'
+
+          $binary = (Resolve-Path 'build-native/vector-db.exe').Path
+          $originalPath = $env:PATH
+          try {
+            $env:PATH = $emptyPath
+            if (Get-Command python.exe, python3.exe, py.exe -CommandType Application -ErrorAction SilentlyContinue) {
+              throw 'Python is visible on the smoke-test PATH'
+            }
+            $results = & $binary search-docs $model 2 128 'What happens if a write is interrupted before a complete record is written?' docs/architecture.md docs/usage.md docs/local-rag.md
+            if ($LASTEXITCODE -ne 0 -or $results.Count -ne 3) {
+              throw 'Native document search failed or returned an unexpected result count'
+            }
+            $first = $results[1] -split "`t", 5
+            if ($first.Count -ne 5 -or $first[1] -ne 'docs/architecture.md' -or $first[4] -notlike '*Readers accept the complete prefix*') {
+              throw 'Native document search did not retrieve the expected recovery passage'
+            }
+            $results
+            Write-Output 'Native Windows document search verified with Python off PATH.'
+          } finally {
+            $env:PATH = $originalPath
+          }
