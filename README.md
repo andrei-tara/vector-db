@@ -12,6 +12,8 @@ at the same 94.97% recall@10. Vector DB measured **22.5 µs** and Faiss measured
 | USearch | 1.46 ms | 5.07 ms |
 | LanceDB | 16.89 ms | 60.98 ms |
 
+![DEEP10M estimated p95 search latency for Vector DB, Faiss, hnswlib, USearch, and LanceDB at 95% and 99% recall@10](results/vector-db-deep10m.png)
+
 All five engines searched the same 10 million vectors with one search worker
 each. The p95 values are interpolated at the two recall targets.
 [DEEP10M methodology and chart](docs/performance.md#five-engine-deep10m-comparison)
