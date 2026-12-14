@@ -57,6 +57,12 @@ The file contains the document text, source paths, passage offsets, and
 embeddings. It preserves the indexed text even if you move or edit the
 original files. Create an index at a new path to pick up document changes.
 
+New snapshots validate their metadata at reopen, load and validate the full
+vector section on the first exact query, and read source text only for documents
+that appear in the results. The open process caches vectors and the text it has
+retrieved. Existing version 1 snapshots still open through the original reader.
+Rebuild at a new path to use metadata-first reopening.
+
 ```sh
 ./build/vector-db index-docs build/manual.vdbdoc build/static-model 128 \
   docs/architecture.md docs/usage.md docs/local-rag.md
@@ -75,9 +81,9 @@ printf '%s\n' 'How are incomplete records recovered?' 'When does the planner cho
 
 ### Repeated search on SciFact
 
-On an Apple M4, building the 23.7 MiB snapshot took 0.49 s. The corpus
-contained 5,183 title-and-abstract documents and 16,205 passages at 128
-WordPiece tokens per chunk.
+In the original snapshot benchmark on an Apple M4, building the 23.7 MiB
+snapshot took 0.49 s. The corpus contained 5,183 title-and-abstract documents
+and 16,205 passages at 128 WordPiece tokens per chunk.
 All three modes returned identical output for 50 top-10 queries, including
 the ranked sources, distances, byte offsets, and passage text.
 
@@ -100,60 +106,71 @@ one-shot commands and send the same query lines to the batch command.
 
 ### Compare with LanceDB on SciFact
 
-The Apple M4 benchmark reopened the same 5,183 documents and 16,205 passages
-in Vector DB and LanceDB 0.42.1. Both used the same 256-dimensional float32
-vectors and the same native C query encoder. They returned the same ten ranked
-documents, passage texts, and byte ranges for all 300 labeled queries.
-Both achieved **0.5921 nDCG@10, 71.28% document recall@10, and 0.5613 MRR@10**.
-The largest squared L2 distance difference was `2.80e-7`.
+On an Apple M4 with a warm filesystem cache, all three paths searched the
+same 5,183 documents and 16,205 SciFact passages with one native C query
+encoder and identical 256-dimensional float32 embeddings. All 300 labeled
+queries returned identical ranked sources, passage text, and byte ranges.
+All paths scored **0.5921 nDCG@10, 71.28% document recall@10, and 0.5613 MRR@10**.
 
-| Operation | Vector DB p50 / p95 | LanceDB p50 / p95 |
-| --- | ---: | ---: |
-| Reopen store, model already loaded | 6.72 / 8.77 ms | 0.98 / 2.03 ms |
-| Reopen store through first result, model already loaded | 7.32 / 10.13 ms | 6.49 / 13.62 ms |
-| Load model and reopen store through first result | 24.73 / 34.64 ms | 24.15 / 54.25 ms |
-| Warm text query | **0.67 / 1.31 ms** | 4.92 / 7.62 ms |
+| Operation | Vector DB metadata-first p50 / p95 | Vector DB original p50 / p95 | LanceDB 0.42.1 p50 / p95 |
+| --- | ---: | ---: | ---: |
+| Reopen store with model loaded | **0.23 / 0.83 ms** | 6.59 / 9.92 ms | 1.25 / 2.38 ms |
+| Reopen store through first result with model loaded | **5.35 / 8.15 ms** | 7.35 / 11.83 ms | 8.14 / 12.57 ms |
+| Load model, reopen, and return first result | **22.83 / 30.58 ms** | 24.41 / 35.43 ms | 26.24 / 34.23 ms |
+| Warm text query | 0.72 / 2.32 ms | 0.70 / 2.36 ms | 5.19 / 13.30 ms |
 
-Vector DB loads and checksums the snapshot at open. LanceDB opens the table
-handle and reads passage data during search. With the stores and models open,
-LanceDB took 7.3× as long at the median and 5.8× as long at p95. With LanceDB's
-default thread settings, its warm latency was 4.72 / 6.54 ms against Vector DB's
-0.68 / 1.35 ms. A second single-worker run from a regenerated snapshot measured
-0.76 / 3.15 ms for Vector DB and 5.83 / 12.74 ms for LanceDB.
-[Recorded results](../results/scifact-document-reopen.json)
+The harness measures 30 paired reopens and 900 warm queries per engine with
+preloaded libraries. It uses exact squared L2 search and one worker in each of
+Lance's compute and I/O pools. LanceDB uses its Python and Arrow API and requests
+the exact top 109 passages in one scan, which guarantees ten distinct
+documents for this corpus. Vector DB calls the C document search via
+`ctypes`. All paths materialize the winning passage text and offsets.
+In a separate run with LanceDB's default thread settings, warm p50 was 6.03 ms
+for LanceDB and 0.89 ms for metadata-first Vector DB.
+[Metadata-first results](../results/scifact-document-lazy-reopen.json) · [Original comparison](../results/scifact-document-reopen.json) · [LanceDB exact scan API](https://lancedb.github.io/lancedb/python/python/)
 
-The benchmark uses a warm filesystem cache, preloaded libraries, 30 paired
-reopens, and 900 warm queries per engine. The main run sets Lance's compute
-and I/O pools to one worker each. For each query, both engines perform exact
-squared L2 search, keep the best passage per document, and materialize the
-passage text and offsets. LanceDB searches through its Python and Arrow API.
-It requests the top 109 passages in one scan, a corpus-specific bound that
-guarantees ten distinct documents. Vector DB calls its C document search via
-`ctypes`. The harness copies the LanceDB vectors directly from the checked C
-snapshot and verifies that they survive persistence bit for bit.
-[LanceDB exact scan API](https://lancedb.github.io/lancedb/python/python/) · [Lance threading](https://lance.org/guide/performance/)
+#### Reuse the CLI process
+
+A caller can keep `search-doc-index INDEX MODEL_DIR K -` running as a local
+worker. Send one line over stdin for each query and read through the blank line
+after each result table. The process keeps the model and the open index across
+requests. Close its stdin to shut it down.
+
+Using the same 300 questions, a fresh CLI process took **30.68 ms p50 /
+38.49 ms p95** over 30 queries. The resident process returned its first
+result in **30.99 ms**, then took **0.61 ms p50 / 1.17 ms p95** over the other
+299 queries. The measurements include command output and process launch where
+applicable. The fresh and resident processes returned identical output on
+all 30 paired queries.
 
 #### Reproduce the LanceDB comparison
 
-Prepare the pinned model and the [SciFact fixture](#reproduce). From the
-repository root on macOS or Linux, run the following with `uv`.
+Prepare the pinned model and the [SciFact fixture](#reproduce). The commands
+below build the current reader and the original CLI used to write a version 1
+snapshot. Run them from the repository root on macOS or Linux with `uv`.
 
 ```sh
 make all benchmark-doc-lib
 root=$PWD
 fixture=$root/build/scifact/scifact
 work=$(mktemp -d "$root/build/scifact-reopen.XXXXXX")
-mkdir "$work/corpus"
+mkdir "$work/corpus" "$work/eager-source"
+git archive 4443e3a | tar -x -C "$work/eager-source"
+make -C "$work/eager-source"
 awk -F '\t' -v corpus="$work/corpus" '{ path = corpus "/" $1 ".txt"; print $2 > path; close(path) }' \
   "$fixture/documents.tsv"
-(cd "$work" && "$root/build/vector-db" index-docs scifact.vdbdoc "$root/build/static-model" 128 corpus/*.txt)
+(
+  cd "$work" &&
+  "$root/build/vector-db" index-docs scifact.vdbdoc "$root/build/static-model" 128 corpus/*.txt &&
+  "$work/eager-source/build/vector-db" index-docs eager.vdbdoc "$root/build/static-model" 128 corpus/*.txt
+)
 uv run --script tools/measure_document_reopen.py build/libvdb-doc-benchmark.so \
   "$work/scifact.vdbdoc" build/static-model "$fixture/queries.tsv" "$fixture/qrels/test.tsv" \
-  "$work/lance" > "$work/timings.json"
+  "$work/lance" --eager-snapshot "$work/eager.vdbdoc" --cli build/vector-db > "$work/timings.json"
 ```
 
-Use `--lance-threads default` and a fresh LanceDB directory for the run with
-LanceDB's default thread settings.
+Use `--lance-threads default` and a fresh LanceDB directory to measure LanceDB
+with its default thread settings.
 
 ## SciFact chunk-size comparison
 
