@@ -1,5 +1,21 @@
 # Vector DB
 
+On SciFact, Vector DB's HNSW search had **18% lower p95 latency than Faiss**
+at the same 94.97% recall@10. Vector DB measured **22.5 µs** and Faiss measured
+**27.5 µs**. [SciFact benchmark](docs/native-embedding-research.md#a-sorted-candidate-list-for-low-ef-hnsw)
+
+| DEEP10M search | Estimated p95 at 95% recall@10 | Estimated p95 at 99% recall@10 |
+| --- | ---: | ---: |
+| **Vector DB** | 0.52 ms | 1.79 ms |
+| Faiss | 0.60 ms | 1.73 ms |
+| hnswlib | 0.47 ms | 2.27 ms |
+| USearch | 1.46 ms | 5.07 ms |
+| LanceDB | 16.89 ms | 60.98 ms |
+
+All five engines searched the same 10 million vectors with one search worker
+each. The p95 values are interpolated at the two recall targets.
+[DEEP10M methodology and chart](docs/performance.md#five-engine-deep10m-comparison)
+
 A local C17 vector database for semantic search over embeddings and
 integer tags. It combines a checksummed append-only store, exact squared L2
 search, and HNSW. A query planner can select a search path using the number of
@@ -7,6 +23,11 @@ rows that match a filter, and `--explain` shows the decision.
 
 The [native text quickstart](docs/native-text-search.md) shows how to embed
 text and search documents from the C CLI without Python.
+
+The CLI and Python adapter accept precomputed vectors. The
+[local RAG tutorial](docs/local-rag.md) shows how to turn documents and
+questions into embeddings with a local model and use Vector DB to retrieve
+passages.
 
 ## Quickstart
 
@@ -41,14 +62,27 @@ with TemporaryDirectory() as directory:
     # [(101, 0.0), (103, 1.0)]
 ```
 
-## Measured behavior
+## When the planner switches
+
+In a help center, a search scoped to one product category may match a small
+fraction of the catalog. Exact search scores only those matching vectors. A
+broader search may benefit from HNSW. With `--policy`, the planner selects the
+largest calibrated eligibility bucket at or below the share of rows that match
+the filter. The policy selects exact search or an HNSW search breadth for each
+bucket based on measured latency and recall.
+
+Exact search is the default. The planner also uses exact search when fewer
+than 1% of rows match, when fewer than `k` rows match, or when the policy's row
+count, dimensions, or `k` differ from the query and index. If HNSW returns too
+few matching hits, the planner falls back to exact search. Use `--explain` with
+`--policy` to see the selected route. [Planner design](docs/architecture.md#query-planner)
 
 On 25,000 GloVe embeddings, the calibrated planner chose exact search through
-the 20% eligibility bucket and HNSW starting at 35%. On a fresh holdout at 75%
-eligibility, the buffered policy reached **97.89% recall@10 at 27 µs p95**.
-Exact search took **116 µs p95**. These are warm, in-process timings on one
-corpus. The comparison with Faiss and sqlite-vec reports the latency and recall
-of each engine separately. [Benchmark results and reproduction](docs/benchmarks.md)
+the 20% eligibility bucket and switched to HNSW at **35%** on that workload.
+On a fresh holdout at 75% eligibility, the buffered policy reached **97.89%
+recall@10 at 27 µs p95**. Exact search took **116 µs p95**. These are warm,
+in-process timings. [GloVe planner benchmark](docs/benchmarks.md#filter-aware-query-planner) ·
+[Filtered DEEP10M benchmark](docs/performance.md#hnsw-workspaces-on-deep10m)
 
 ## Documentation
 
