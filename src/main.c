@@ -45,6 +45,8 @@ static int usage(FILE *stream)
           "  vector-db session FILE K [--tag TAG] [--ef N | --policy FILE [--explain]]\n"
           "  vector-db embed MODEL_DIR TEXT\n"
           "  vector-db search-docs MODEL_DIR K CHUNK_TOKENS QUERY DOCUMENT...\n"
+          "  vector-db index-docs INDEX MODEL_DIR CHUNK_TOKENS DOCUMENT...\n"
+          "  vector-db search-doc-index INDEX MODEL_DIR K QUERY|-\n"
           "  vector-db bench-chunks MODEL_DIR DOCUMENTS_TSV QUERIES_TSV QRELS_TSV CHUNK_TOKENS...\n"
           "  vector-db bench COUNT QUERIES DIMENSIONS\n"
           "  vector-db bench-real EMBEDDINGS [POLICY_OUT]\n"
@@ -493,6 +495,46 @@ static int embed(const char *directory, const char *text)
     return 0;
 }
 
+static bool search_document_batch(const VdbSavedDocumentIndex *saved, const VdbEmbedding *model, size_t k)
+{
+    if (!binary_input()) {
+        return false;
+    }
+    char *line = NULL;
+    size_t capacity = 0;
+    int status;
+    while ((status = read_query_line(&line, &capacity)) > 0) {
+        if (!vdb_search_saved_documents(saved, model, k, line)) {
+            status = -1;
+            break;
+        }
+        if (putchar('\n') == EOF || fflush(stdout) == EOF) {
+            fputs("Unable to write document search results.\n", stderr);
+            status = -1;
+            break;
+        }
+    }
+    free(line);
+    return status == 0;
+}
+
+static int search_document_index(const char *path, const char *directory, size_t k, const char *query)
+{
+    VdbEmbedding *model = vdb_embedding_open(directory);
+    if (model == NULL) {
+        return 1;
+    }
+    VdbSavedDocumentIndex saved;
+    bool ok = vdb_saved_document_index_open(&saved, path, vdb_embedding_fingerprint(model));
+    if (ok) {
+        ok = strcmp(query, "-") == 0 ? search_document_batch(&saved, model, k)
+                                     : vdb_search_saved_documents(&saved, model, k, query);
+    }
+    vdb_saved_document_index_close(&saved);
+    vdb_embedding_close(model);
+    return ok ? 0 : 1;
+}
+
 static int benchmark_chunks(int argc, char **argv)
 {
     size_t count = (size_t)(argc - 6);
@@ -551,6 +593,22 @@ static int run_cli(int argc, char **argv)
         }
         return vdb_search_documents(argv[2], (size_t)k, (size_t)limit, argv[5],
                                     argv + 6, (size_t)(argc - 6));
+    }
+    if (argc >= 6 && strcmp(argv[1], "index-docs") == 0) {
+        uintmax_t limit;
+        if (!unsigned_number(argv[4], 1, VDB_TEXT_MAX_TOKENS, &limit)) {
+            fprintf(stderr, "Chunk size must be between 1 and %d WordPiece tokens.\n", VDB_TEXT_MAX_TOKENS);
+            return 2;
+        }
+        return vdb_index_documents(argv[2], argv[3], (size_t)limit, argv + 5, (size_t)(argc - 5));
+    }
+    if (argc == 6 && strcmp(argv[1], "search-doc-index") == 0) {
+        uintmax_t k;
+        if (!unsigned_number(argv[4], 1, SIZE_MAX, &k)) {
+            fputs("Expected positive K.\n", stderr);
+            return 2;
+        }
+        return search_document_index(argv[2], argv[3], (size_t)k, argv[5]);
     }
     if (argc >= 7 && strcmp(argv[1], "bench-chunks") == 0) {
         return benchmark_chunks(argc, argv);

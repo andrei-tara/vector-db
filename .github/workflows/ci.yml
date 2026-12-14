@@ -58,7 +58,8 @@ jobs:
             if (Get-Command python.exe, python3.exe, py.exe -CommandType Application -ErrorAction SilentlyContinue) {
               throw 'Python is visible on the smoke-test PATH'
             }
-            $results = & $binary search-docs $model 2 128 'What happens if a write is interrupted before a complete record is written?' docs/architecture.md docs/usage.md docs/local-rag.md
+            $query = 'What happens if a write is interrupted before a complete record is written?'
+            $results = & $binary search-docs $model 2 128 $query docs/architecture.md docs/usage.md docs/local-rag.md
             if ($LASTEXITCODE -ne 0 -or $results.Count -ne 3) {
               throw 'Native document search failed or returned an unexpected result count'
             }
@@ -66,8 +67,15 @@ jobs:
             if ($first.Count -ne 5 -or $first[1] -ne 'docs/architecture.md' -or $first[4] -notlike '*Readers accept the complete prefix*') {
               throw 'Native document search did not retrieve the expected recovery passage'
             }
+            $snapshot = Join-Path $env:RUNNER_TEMP 'vector-db-documents.vdbdoc'
+            & $binary index-docs $snapshot $model 128 docs/architecture.md docs/usage.md docs/local-rag.md | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Saving the native document index failed' }
+            $reopened = & $binary search-doc-index $snapshot $model 2 $query
+            if ($LASTEXITCODE -ne 0 -or ($reopened -join "`n") -cne ($results -join "`n")) {
+              throw 'The reopened index changed the ranked document results'
+            }
             $results
-            Write-Output 'Native Windows document search verified with Python off PATH.'
+            Write-Output 'Native Windows document search and index reopen verified with Python off PATH.'
           } finally {
             $env:PATH = $originalPath
           }

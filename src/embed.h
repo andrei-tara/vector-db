@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 enum { VDB_TEXT_DIMENSIONS = 256, VDB_TEXT_MAX_TOKENS = 254 };
 
@@ -23,6 +24,7 @@ typedef bool (*VdbChunkSink)(void *context, size_t begin, size_t end, const floa
 
 VdbEmbedding *vdb_embedding_open(const char *directory);
 void vdb_embedding_close(VdbEmbedding *embedding);
+uint64_t vdb_embedding_fingerprint(const VdbEmbedding *embedding);
 VdbEmbedStatus vdb_embed_text(const VdbEmbedding *embedding, const char *text, float *out);
 VdbEmbedStatus vdb_embed_chunks(const VdbEmbedding *embedding, const char *text,
                                size_t limit, VdbChunkSink sink, void *context);

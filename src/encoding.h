@@ -1,10 +1,17 @@
 #ifndef VDB_ENCODING_H
 #define VDB_ENCODING_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #define VDB_FNV_OFFSET UINT64_C(14695981039346656037)
+
+static inline bool vdb_native_little_endian(void)
+{
+    const uint16_t one = 1;
+    return *(const unsigned char *)&one == 1;
+}
 
 static inline uint64_t vdb_unpack_le(const unsigned char *bytes, size_t length)
 {

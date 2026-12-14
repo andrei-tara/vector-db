@@ -1,5 +1,6 @@
 #include "embed.h"
 #include "encoding.h"
+#include "log_hash.h"
 #include "platform.h"
 
 #include <float.h>
@@ -165,8 +166,9 @@ static bool load_weights(VdbEmbedding *model, FILE *file)
         }
         for (size_t i = 0; i < count; ++i) {
             float *target = model->weights + (row + i) * VDB_TEXT_DIMENSIONS;
+            const unsigned char *source = block + i * ROW_BYTES;
             for (size_t axis = 0; axis < VDB_TEXT_DIMENSIONS; ++axis) {
-                uint32_t bits = (uint32_t)vdb_unpack_le(block + i * ROW_BYTES + axis * 4, 4);
+                uint32_t bits = (uint32_t)vdb_unpack_le(source + axis * 4, 4);
                 memcpy(&target[axis], &bits, sizeof(bits));
                 if (!isfinite(target[axis])) {
                     ok = false;
@@ -186,6 +188,35 @@ void vdb_embedding_close(VdbEmbedding *embedding)
         free(embedding->weights);
         free(embedding);
     }
+}
+
+uint64_t vdb_embedding_fingerprint(const VdbEmbedding *embedding)
+{
+    /* Bump the profile version if tokenization or pooling changes. */
+    static const unsigned char profile[] = "vector-db/wordpiece-static-256/1";
+    static const unsigned char newline[] = "\n";
+    VdbLogHash hash = vdb_log_hash_start();
+    vdb_log_hash_update(&hash, profile, sizeof(profile));
+    for (size_t i = 0; i < VOCAB_ROWS; ++i) {
+        const Token *token = &embedding->vocabulary[i];
+        vdb_log_hash_update(&hash, (const unsigned char *)token->text, token->length);
+        vdb_log_hash_update(&hash, newline, sizeof(newline) - 1);
+    }
+    if (vdb_native_little_endian()) {
+        vdb_log_hash_update(&hash, (const unsigned char *)embedding->weights,
+                            (size_t)VOCAB_ROWS * VDB_TEXT_DIMENSIONS * sizeof(float));
+    } else {
+        unsigned char encoded[VDB_TEXT_DIMENSIONS * 4];
+        for (size_t row = 0; row < VOCAB_ROWS; ++row) {
+            for (size_t axis = 0; axis < VDB_TEXT_DIMENSIONS; ++axis) {
+                uint32_t bits;
+                memcpy(&bits, &embedding->weights[row * VDB_TEXT_DIMENSIONS + axis], sizeof(bits));
+                vdb_pack_le(encoded + axis * 4, 4, bits);
+            }
+            vdb_log_hash_update(&hash, encoded, sizeof(encoded));
+        }
+    }
+    return vdb_log_hash_value(&hash);
 }
 
 VdbEmbedding *vdb_embedding_open(const char *directory)

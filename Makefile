@@ -7,7 +7,7 @@ BUILD ?= build
 
 ENGINE_SOURCES = src/store.c src/store_file_posix.c src/log_hash.c src/platform.c src/search.c src/hnsw.c src/graph_cache.c src/planner.c
 ENGINE_HEADERS = src/vdb.h src/store_file.h src/log_hash.h src/platform.h src/encoding.h src/hnsw_internal.h src/distance_screen.h
-SOURCES = src/main.c $(ENGINE_SOURCES) src/bench.c src/bench_real.c src/embed.c src/doc_search.c src/bench_chunks.c
+SOURCES = src/main.c $(ENGINE_SOURCES) src/bench.c src/bench_real.c src/embed.c src/doc_search.c src/doc_index.c src/bench_chunks.c
 HEADERS = $(ENGINE_HEADERS) src/embed.h src/doc_search.h
 BIN     = $(BUILD)/vector-db
 
