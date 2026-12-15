@@ -134,11 +134,14 @@ See [measured startup times](performance.md#hnsw-cache-startup-benchmark).
 
 For repeated HNSW queries, `--reorder-graph` groups neighboring graph rows
 and vectors in memory when opening or refreshing a snapshot. It works with
-`--ef` or a `--policy` that selects HNSW. The layout is built in memory on
-each open. The `.vdb` log and `.hnsw` cache retain their existing format.
+`--ef` or a `--policy` that selects HNSW. The first such open saves the
+graph and vectors to `FILE.hnsw.layout` when the directory is writable.
+Later opens reuse the layout if it matches the log. An append causes the
+next open or refresh to regenerate it. `--explain` reports `layout_cache`
+when the policy selects HNSW.
 
 ```sh
 ./build/vector-db session "$db" 2 --ef 32 --reorder-graph
 ```
 
-[DEEP10M layout benchmark](performance.md#hnsw-row-locality-on-deep10m)
+[DEEP10M layout and reopen benchmarks](performance.md#hnsw-row-locality-on-deep10m)

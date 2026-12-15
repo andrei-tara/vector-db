@@ -3,3 +3,5 @@
 __pycache__/
 *.hnsw
 *.hnsw.tmp.*
+*.hnsw.layout
+*.hnsw.layout.tmp.*

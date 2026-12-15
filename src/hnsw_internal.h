@@ -11,9 +11,10 @@ enum {
 };
 
 typedef struct {
-    size_t  upper_offset;
+    uint64_t upper_offset;
     uint8_t level;
     uint8_t degrees[MAX_LAYER + 1];
+    uint8_t reserved[6];
 } Node;
 
 struct VdbGraph {

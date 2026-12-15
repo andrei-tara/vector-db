@@ -559,9 +559,63 @@ class VectorDatabaseCLI(unittest.TestCase):
         reordered = self._run(*query, "--policy", str(policy), "--reorder-graph", "--explain")
         self.assertIn("graph_cache=hit", reordered.stderr)
         self.assertIn("graph_layout=reordered", reordered.stderr)
+        self.assertIn("layout_cache=miss saved=yes", reordered.stderr)
         self.assertIn("fallback=exact reason=insufficient_hnsw_hits", reordered.stderr)
         self.assertEqual(reordered.stdout, expected.stdout)
         self.assertEqual(cache.read_bytes(), saved)
+        reopened = self._run(*query, "--policy", str(policy), "--reorder-graph", "--explain")
+        self.assertIn("layout_cache=hit", reopened.stderr)
+        self.assertIn("fallback=exact reason=insufficient_hnsw_hits", reopened.stderr)
+        self.assertEqual(reopened.stdout, expected.stdout)
+
+    def test_layout_cache_invalidates_after_append_and_recovers_from_damage(self) -> None:
+        self._seed_search_corpus()
+        cache = self.database.with_suffix(".vdb.hnsw.layout")
+
+        def search(count: int) -> subprocess.CompletedProcess[str]:
+            policy = self._write_policy((count,) * 8, count=count)
+            return self._run("search", str(self.database), "2", "4,4", "--policy", str(policy),
+                             "--reorder-graph", "--explain")
+
+        original = search(5)
+        self.assertIn("layout_cache=miss saved=yes", original.stderr)
+        saved = cache.read_bytes()
+        with self.database.open("ab") as log:
+            log.write(b"\x01\x02\x03")
+        hit = search(5)
+        self.assertIn("layout_cache=hit", hit.stderr)
+        self.assertEqual(hit.stdout, original.stdout)
+        self.assertEqual(cache.read_bytes(), saved)
+
+        self._add(99, "4,4", tag=1)
+        rebuilt = search(6)
+        self.assertIn("layout_cache=miss saved=yes", rebuilt.stderr)
+        self.assertEqual(rebuilt.stdout.splitlines()[0], "99\t0")
+        self.assertNotEqual(cache.read_bytes(), saved)
+        hit = search(6)
+        self.assertIn("layout_cache=hit", hit.stderr)
+        self.assertEqual(hit.stdout, rebuilt.stdout)
+
+        damaged = bytearray(cache.read_bytes())
+        damaged[len(damaged) // 2] ^= 1
+        for payload in (damaged, damaged[:-1]):
+            with self.subTest(length=len(payload)):
+                cache.write_bytes(payload)
+                recovered = search(6)
+                self.assertIn("layout_cache=miss saved=yes", recovered.stderr)
+                self.assertEqual(recovered.stdout, rebuilt.stdout)
+                self.assertEqual(list(cache.parent.glob("*.hnsw.layout.tmp.*")), [])
+
+        payload = struct.pack("<QI2f", 99, 1, 30, 30)
+        frame = payload + struct.pack("<I", zlib.crc32(payload))
+        length = self.database.stat().st_size
+        with self.database.open("r+b") as log:
+            log.seek(-len(frame), os.SEEK_END)
+            log.write(frame)
+        self.assertEqual(self.database.stat().st_size, length)
+        updated = search(6)
+        self.assertIn("layout_cache=miss saved=yes", updated.stderr)
+        self.assertEqual(updated.stdout, self._run("search", str(self.database), "2", "4,4").stdout)
 
     def test_malformed_policy_is_rejected(self) -> None:
         self._seed_search_corpus()

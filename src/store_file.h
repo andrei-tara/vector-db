@@ -5,6 +5,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "vdb.h"
+
+/* Validate the complete log prefix under its read lock, then allocate an
+ * unfilled snapshot for the derived layout reader to populate. */
+VdbStore *vdb_store_restore_layout(const char *path, size_t dimensions, size_t count,
+                                   uint64_t fingerprint, VdbData **data);
+
 #ifdef _WIN32
 typedef void *VdbFile;
 #define VDB_FILE_INVALID ((VdbFile)(intptr_t)-1)

@@ -48,6 +48,10 @@ VdbGraph *vdb_graph_cached(const VdbStore *snapshot, const char *path, bool expl
  * exposing the snapshot to readers. Requires compact row positions and at
  * most VDB_MAX_DIMENSIONS dimensions. Failure leaves the input intact. */
 bool vdb_graph_reorder(VdbGraph *graph);
+/* Load both reordered rows and graph from the same validated snapshot. A
+ * cache miss leaves snapshot untouched. Free the graph before the snapshot. */
+VdbGraph *vdb_graph_load_layout(const char *path, VdbStore **snapshot);
+bool vdb_graph_save_layout(const char *path, const VdbStore *snapshot, const VdbGraph *graph);
 void vdb_graph_free(VdbGraph *graph);
 size_t vdb_graph_search(const VdbGraph *graph, const float *query, size_t k,
                         size_t ef, const uint32_t *tag, VdbHit *out);

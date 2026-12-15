@@ -380,7 +380,13 @@ static bool open_search(SearchState *state, const char *path,
 {
     *state = (SearchState){.options = *requested};
     bool may_use_graph = requested->ef != 0 || requested->policy_path != NULL;
-    state->store = vdb_store_snapshot(path, may_use_graph);
+    if (requested->reorder_graph) {
+        state->graph = vdb_graph_load_layout(path, &state->store);
+    }
+    bool layout_hit = state->graph != NULL;
+    if (!layout_hit) {
+        state->store = vdb_store_snapshot(path, may_use_graph);
+    }
     if (state->store == NULL) {
         return false;
     }
@@ -402,21 +408,29 @@ static bool open_search(SearchState *state, const char *path,
         return true;
     }
     state->hits = malloc(options->k * sizeof(*state->hits));
-    state->graph = options->ef != 0 ? vdb_graph_cached(state->store, path, options->explain) : NULL;
+    if (options->ef == 0) {
+        vdb_graph_free(state->graph);
+        state->graph = NULL;
+    } else if (!layout_hit) {
+        state->graph = vdb_graph_cached(state->store, path, options->explain);
+    }
     if (state->hits == NULL || (options->ef != 0 && state->graph == NULL)) {
         fputs("Unable to allocate vector index or results.\n", stderr);
         close_search(state);
         return false;
     }
-    if (state->graph != NULL && options->reorder_graph) {
+    if (state->graph != NULL && options->reorder_graph && !layout_hit) {
         if (!vdb_graph_reorder(state->graph)) {
             fputs("Unable to reorder the HNSW graph.\n", stderr);
             close_search(state);
             return false;
         }
+        bool saved = vdb_graph_save_layout(path, state->store, state->graph);
         if (options->explain) {
-            fputs("graph_layout=reordered\n", stderr);
+            fprintf(stderr, "graph_layout=reordered\nlayout_cache=miss saved=%s\n", saved ? "yes" : "no");
         }
+    } else if (state->graph != NULL && layout_hit && options->explain) {
+        fputs("layout_cache=hit\n", stderr);
     }
     if (!collect_plan_rows(data, options)) {
         close_search(state);

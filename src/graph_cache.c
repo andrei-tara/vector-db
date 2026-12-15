@@ -1,5 +1,6 @@
 #include "encoding.h"
 #include "hnsw_internal.h"
+#include "log_hash.h"
 #include "store_file.h"
 
 #include <stdio.h>
@@ -276,4 +277,215 @@ VdbGraph *vdb_graph_cached(const VdbStore *snapshot, const char *path, bool expl
     }
     free(cache_path);
     return graph;
+}
+
+/* The layout cache stores fixed-width little-endian arrays. The format
+ * version also identifies the row permutation and the Node encoding. */
+enum { LAYOUT_HEADER_SIZE = 52, LAYOUT_BLOCK = 4 * 1024 * 1024 };
+static const unsigned char LAYOUT_MAGIC[8] = {'V', 'D', 'B', 'L', 'A', 'Y', 'T', 1};
+_Static_assert(sizeof(Node) == 32 && offsetof(Node, level) == 8 &&
+               offsetof(Node, degrees) == 9 && offsetof(Node, reserved) == 26,
+               "The layout cache requires fixed-width nodes.");
+
+static bool layout_supported(void)
+{
+    const uint16_t one = 1;
+    return *(const unsigned char *)&one == 1;
+}
+
+static bool layout_sizes(uint32_t dimensions, uint32_t count, uint64_t upper,
+                         size_t sizes[6], int64_t *length)
+{
+    if (dimensions == 0 || dimensions > VDB_MAX_DIMENSIONS || count == 0 ||
+        upper > (uint64_t)count * MAX_LAYER * M) {
+        return false;
+    }
+    const uint64_t widths[] = {
+        (uint64_t)count * sizeof(uint64_t), (uint64_t)count * sizeof(uint32_t),
+        (uint64_t)count * dimensions * sizeof(float), (uint64_t)count * sizeof(Node),
+        (uint64_t)count * BASE_DEGREE * sizeof(uint32_t), upper * sizeof(uint32_t),
+    };
+    *length = LAYOUT_HEADER_SIZE + 8;
+    for (size_t i = 0; i < sizeof(widths) / sizeof(widths[0]); ++i) {
+        if (widths[i] > SIZE_MAX) {
+            return false;
+        }
+        sizes[i] = (size_t)widths[i];
+        *length += (int64_t)widths[i];
+    }
+    return true;
+}
+
+static bool layout_payload(VdbFile file, const unsigned char header[LAYOUT_HEADER_SIZE],
+                           const VdbGraph *graph, const size_t sizes[6], bool write)
+{
+    const VdbData *data = graph->data;
+    void *sections[] = {data->ids, data->tags, data->vectors, graph->nodes,
+                        graph->base_links, graph->upper_links};
+    VdbLogHash hash = vdb_log_hash_start();
+    vdb_log_hash_update(&hash, header, LAYOUT_HEADER_SIZE);
+    int64_t offset = LAYOUT_HEADER_SIZE;
+    for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) {
+        unsigned char *bytes = sections[i];
+        for (size_t done = 0; done < sizes[i];) {
+            size_t block = sizes[i] - done < LAYOUT_BLOCK ? sizes[i] - done : LAYOUT_BLOCK;
+            bool ok = write ? vdb_file_write_at(file, bytes + done, block, offset)
+                            : vdb_file_read_at(file, bytes + done, block, offset);
+            if (!ok) {
+                return false;
+            }
+            vdb_log_hash_update(&hash, bytes + done, block);
+            done += block;
+            offset += (int64_t)block;
+        }
+    }
+    unsigned char footer[8];
+    if (write) {
+        vdb_pack_le(footer, sizeof(footer), vdb_log_hash_value(&hash));
+        return vdb_file_write_at(file, footer, sizeof(footer), offset);
+    }
+    return vdb_file_read_at(file, footer, sizeof(footer), offset) &&
+           vdb_unpack_le(footer, sizeof(footer)) == vdb_log_hash_value(&hash);
+}
+
+static bool layout_graph_valid(const VdbGraph *graph, uint64_t upper)
+{
+    size_t count = graph->data->count;
+    for (size_t row = 0; row < count; ++row) {
+        const Node *node = &graph->nodes[row];
+        if (node->level > graph->top || node->degrees[0] > BASE_DEGREE ||
+            node->upper_offset > upper || (uint64_t)node->level * M > upper - node->upper_offset) {
+            return false;
+        }
+    }
+    if (graph->nodes[graph->entry].level != graph->top) {
+        return false;
+    }
+    /* Scan compact base IDs sequentially, including the initialized spare slots. */
+    for (size_t i = 0; i < count * BASE_DEGREE; ++i) {
+        if (graph->base_links[i] >= count) {
+            return false;
+        }
+    }
+    for (size_t row = 0; row < count; ++row) {
+        const Node *node = &graph->nodes[row];
+        for (unsigned level = 1; level <= node->level; ++level) {
+            unsigned degree = node->degrees[level];
+            if (degree > M) {
+                return false;
+            }
+            const uint32_t *links = neighbors_at(graph, row, level, false).words;
+            for (size_t i = 0; i < degree; ++i) {
+                if (links[i] >= count || graph->nodes[links[i]].level < level) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+static VdbGraph *read_layout(VdbFile file, const char *path, VdbStore **snapshot)
+{
+    unsigned char header[LAYOUT_HEADER_SIZE];
+    int64_t actual;
+    bool regular;
+    if (!vdb_file_info(file, &actual, &regular) || !regular || actual < LAYOUT_HEADER_SIZE + 8 ||
+        !vdb_file_read_at(file, header, sizeof(header), 0) ||
+        memcmp(header, LAYOUT_MAGIC, sizeof(LAYOUT_MAGIC)) != 0 ||
+        vdb_unpack_le(header + 24, 4) != M || vdb_unpack_le(header + 28, 4) != EF_CONSTRUCTION ||
+        vdb_unpack_le(header + 32, 4) != MAX_LAYER) {
+        return NULL;
+    }
+    uint32_t dimensions = (uint32_t)vdb_unpack_le(header + 8, 4);
+    uint32_t count = (uint32_t)vdb_unpack_le(header + 12, 4);
+    uint32_t entry = (uint32_t)vdb_unpack_le(header + 36, 4);
+    uint32_t top = (uint32_t)vdb_unpack_le(header + 40, 4);
+    uint64_t upper = vdb_unpack_le(header + 44, 8);
+    size_t sizes[6];
+    int64_t expected;
+    if (entry >= count || top > MAX_LAYER || !layout_sizes(dimensions, count, upper, sizes, &expected) ||
+        actual != expected) {
+        return NULL;
+    }
+    VdbData *data;
+    VdbStore *store = vdb_store_restore_layout(path, dimensions, count, vdb_unpack_le(header + 16, 8), &data);
+    if (store == NULL) {
+        return NULL;
+    }
+    VdbGraph *graph = calloc(1, sizeof(*graph));
+    if (graph != NULL) {
+        graph->data = data;
+        graph->entry = entry;
+        graph->top = top;
+        graph->nodes = malloc(sizes[3]);
+        graph->base_links = malloc(sizes[4]);
+        graph->upper_links = upper == 0 ? NULL : malloc(sizes[5]);
+        if (graph->nodes != NULL && graph->base_links != NULL &&
+            (upper == 0 || graph->upper_links != NULL) && layout_payload(file, header, graph, sizes, false) &&
+            layout_graph_valid(graph, upper)) {
+            *snapshot = store;
+            return graph;
+        }
+    }
+    vdb_graph_free(graph);
+    vdb_store_close(store);
+    return NULL;
+}
+
+VdbGraph *vdb_graph_load_layout(const char *path, VdbStore **snapshot)
+{
+    char *cache = layout_supported() ? append_suffix(path, ".hnsw.layout") : NULL;
+    if (cache == NULL) {
+        return NULL;
+    }
+    VdbFile file = vdb_file_open(cache, false);
+    free(cache);
+    if (file == VDB_FILE_INVALID) {
+        return NULL;
+    }
+    VdbGraph *graph = read_layout(file, path, snapshot);
+    vdb_file_close(file);
+    return graph;
+}
+
+bool vdb_graph_save_layout(const char *path, const VdbStore *snapshot, const VdbGraph *graph)
+{
+    const VdbData *data = vdb_store_data(snapshot);
+    if (!layout_supported() || data != graph->data || data->count == 0 || wide_neighbors(data->count)) {
+        return false;
+    }
+    uint64_t upper = 0;
+    for (size_t row = 0; row < data->count; ++row) {
+        upper += (uint64_t)graph->nodes[row].level * M;
+    }
+    size_t sizes[6];
+    int64_t length;
+    if (!layout_sizes((uint32_t)data->dimensions, (uint32_t)data->count, upper, sizes, &length)) {
+        return false;
+    }
+    unsigned char header[LAYOUT_HEADER_SIZE];
+    cache_header(header, snapshot);
+    memcpy(header, LAYOUT_MAGIC, sizeof(LAYOUT_MAGIC));
+    vdb_pack_le(header + 36, 4, graph->entry);
+    vdb_pack_le(header + 40, 4, graph->top);
+    vdb_pack_le(header + 44, 8, upper);
+    char *cache = append_suffix(path, ".hnsw.layout");
+    char *temporary = cache == NULL ? NULL : append_suffix(cache, ".tmp.XXXXXX");
+    bool saved = false;
+    if (temporary != NULL) {
+        VdbFile file = vdb_file_temporary(temporary);
+        if (file != VDB_FILE_INVALID) {
+            bool written = vdb_file_write_at(file, header, sizeof(header), 0) &&
+                           layout_payload(file, header, graph, sizes, true) && vdb_file_sync(file);
+            bool closed = vdb_file_close(file);
+            saved = written && closed && vdb_store_publish_cache(snapshot, path, temporary, cache);
+            if (!saved) {
+                vdb_file_remove_temp(temporary);
+            }
+        }
+    }
+    free(temporary);
+    free(cache);
+    return saved;
 }

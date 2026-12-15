@@ -45,6 +45,12 @@ per position. The engine resolves row positions to unsigned 64-bit application
 IDs when scoring candidates. Existing sidecars supply the same 32-bit positions
 to the compact graph on reopen.
 
+The optional `FILE.hnsw.layout` sidecar stores reordered vectors, IDs, tags,
+and graph arrays together. On a hit, the reader verifies the complete log
+prefix against the recorded XXH64 fingerprint. It validates the sidecar and
+loads the arrays directly. On a miss, the reader can use `FILE.hnsw` as the
+source graph, reorder the snapshot, and atomically publish a new layout.
+
 A successful append changes the next snapshot's cache identity. An incomplete
 tail leaves the identity of the complete prefix intact. When rebuilding, the
 engine writes a sibling temporary file and verifies the log prefix again under

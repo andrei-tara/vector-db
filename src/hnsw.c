@@ -708,7 +708,7 @@ static bool allocate_links(VdbGraph *graph)
         return false;
     }
     graph->nodes      = calloc(count, sizeof(*graph->nodes));
-    graph->base_links = malloc(count * BASE_DEGREE * width);
+    graph->base_links = calloc(count, BASE_DEGREE * width);
     if (graph->nodes == NULL || graph->base_links == NULL) {
         return false;
     }
@@ -729,7 +729,7 @@ static bool allocate_links(VdbGraph *graph)
     if (upper_count == 0) {
         return true;
     }
-    graph->upper_links = malloc(upper_count * width);
+    graph->upper_links = calloc(upper_count, width);
     return graph->upper_links != NULL;
 }
 
