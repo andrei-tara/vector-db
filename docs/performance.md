@@ -638,6 +638,51 @@ LanceDB replayed the settings that bracketed the targets.
 
 [Same-graph timings and locality measurements](../results/deep10m-hnsw-row-locality.json)
 
+### Reopening a persisted HNSW layout
+
+The `--reorder-graph` path saves the graph and its reordered rows to
+`FILE.hnsw.layout`. On a hit, Vector DB checks the log fingerprint and
+loads the saved arrays directly. This skips decoding the log's vector
+records, loading the original adjacency sidecar, and reordering the rows.
+
+On Apple M4, the repeated DEEP10M benchmark measured a median reopen of
+**4.75 seconds**, down from **10.96 seconds** when reordering on each
+open. The preceding three-pass run measured 5.09 versus 10.81 seconds.
+Both measurements time the C snapshot and graph open with the system's
+file cache left in place. The layout occupies 4.92 GiB. The first CLI
+open, including creating and publishing the sidecar, took 21.39 seconds.
+
+The paired warm run kept both layouts resident and alternated query
+order. All 128 queries returned identical ranked IDs and distances at
+each of four breadths. Separate runs immediately after reopening had
+higher p95 on the persisted path. An alternating fresh-process repeat
+with a full warmup pass at each breadth showed mixed p95 changes.
+
+| Search breadth | Recall@10 | Reorder on open p50 / p95 | Persisted p50 / p95 |
+| --- | ---: | ---: | ---: |
+| `ef=192` | 94.45% | 0.473 / 0.956 ms | 0.464 / 0.865 ms |
+| `ef=256` | 95.94% | 0.450 / 0.789 ms | 0.441 / 0.836 ms |
+| `ef=768` | 98.83% | 1.065 / 1.621 ms | 1.103 / 1.781 ms |
+| `ef=1024` | 99.22% | 1.360 / 2.837 ms | 1.345 / 2.623 ms |
+
+The DEEP10M copy rejected the stale layout after row 10,000,001 was
+appended. Exact search returned the new row at distance zero. The CLI
+integration tests also verify regeneration on a small fixture, partial
+tail handling, same-length log changes, and recovery from a damaged
+sidecar. [Reopen and warm-query samples](../results/deep10m-hnsw-layout-cache.json)
+
+Run against a [DEEP10M fixture](#deep10m) with its original graph sidecar.
+`--paired-warm` keeps two full indexes in memory.
+
+```sh
+git worktree add --detach build/layout-before 88b358c
+make -C build/layout-before benchmark-lib
+make benchmark-lib
+export PYTHONPATH="$PWD"
+uv run --python 3.12 --script tools/measure_layout_cache.py build/deep10m \
+  --baseline-library build/layout-before/build/libvdb-benchmark.so --paired-warm
+```
+
 ### Reproduce the DEEP10M chart
 
 Run this command from the repository root using the
