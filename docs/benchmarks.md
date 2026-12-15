@@ -5,6 +5,7 @@
 | [Filter-aware query planner](#filter-aware-query-planner) | Exact search, fixed HNSW, and adaptive routing over the same eligible sets |
 | [Unfiltered engine comparison](../results/engine-comparison.md) | Warm latency and recall against Faiss and sqlite-vec |
 | [SciFact chunk-size comparison](native-text-search.md#scifact-chunk-size-comparison) | How four chunk sizes affect document retrieval quality with fixed embeddings and exact search |
+| [Document collection compaction](#document-collection-compaction) | File size and reopen latency after reclaiming SciFact update and delete history |
 | [Exact search at 200,000 and 1,000,000 vectors](performance.md#exact-search-at-larger-scales) | Exact-scan speedup and the HNSW crossover at a 95% recall target |
 | [DEEP10M](performance.md#deep10m) | Exact search, HNSW at shared recall targets, and planner routing by filter selectivity |
 | [Five-engine DEEP10M comparison](performance.md#five-engine-deep10m-comparison) | Vector DB, Faiss, hnswlib, USearch, and LanceDB at 95% and 99% recall@10 |
@@ -22,6 +23,36 @@
 
 The recorded timings are specific to the host, corpus, query distribution, and
 timing boundaries of each experiment.
+
+## Document collection compaction
+
+The benchmark ingests all 5,183 SciFact abstracts, updates every document
+four times, and deletes 1,331 IDs divisible by four. The two files contain
+the same 3,852 live documents and use Blink-8M with 128-token chunks.
+The compacted copy retains the stored chunks and embeddings.
+
+On macOS arm64, 11 paired reopens alternate file order with the OS file
+cache warm. Each timed open includes model loading, checksum validation,
+and replay. Compaction itself takes 133 ms in this run.
+
+| Metric | Before compaction | After compaction |
+| --- | ---: | ---: |
+| Collection file | 117.1 MB | 17.4 MB |
+| Median reopen | 144.0 ms | 32.6 ms |
+
+Python and Node.js compare 200 ranked hits on 20 queries,
+including tag-filtered queries. IDs, tags, distances, byte offsets, and
+passage text match before and after compaction in both SDKs.
+
+To reproduce, build the [embedded SDK with Node.js enabled](sdk.md#build)
+and [prepare the SciFact fixture](native-text-search.md#reproduce).
+
+```sh
+PYTHONPATH=bindings/python python tools/measure_collection_compaction.py \
+  build/scifact/scifact --output build/scifact-collection-compaction.json
+```
+
+[Raw timings and corpus checksum](../results/scifact-collection-compaction.json)
 
 ## Filter-aware query planner
 
