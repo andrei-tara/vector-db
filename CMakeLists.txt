@@ -29,7 +29,7 @@ function(vdb_configure target)
 endfunction()
 
 set(engine_sources src/store.c "${store_backend}" src/log_hash.c src/platform.c
-    src/search.c src/hnsw.c src/graph_cache.c src/planner.c)
+    src/search.c src/hnsw.c src/graph_cache.c src/graph_layout.c src/planner.c)
 add_executable(vector-db src/main.c ${engine_sources} src/bench.c src/bench_real.c
     src/embed.c src/blink_text.c src/doc_search.c src/doc_index.c src/bench_chunks.c)
 vdb_configure(vector-db)

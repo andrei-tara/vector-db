@@ -22,6 +22,7 @@ typedef struct {
     bool use_tag;
     const char *policy_path;
     bool explain;
+    bool reorder_graph;
     size_t eligible;
     size_t *rows;
 } SearchOptions;
@@ -41,8 +42,9 @@ static int usage(FILE *stream)
           "  vector-db add FILE ID TAG VECTOR_CSV\n"
           "  vector-db info FILE\n"
           "  vector-db search FILE K VECTOR_CSV|- [--tag TAG]\n"
-          "                   [--ef N | --policy FILE [--explain]]\n"
-          "  vector-db session FILE K [--tag TAG] [--ef N | --policy FILE [--explain]]\n"
+          "                   [--ef N | --policy FILE [--explain]] [--reorder-graph]\n"
+          "  vector-db session FILE K [--tag TAG]\n"
+          "                   [--ef N | --policy FILE [--explain]] [--reorder-graph]\n"
           "  vector-db pack-model MODEL_DIR PACKED_MODEL\n"
           "  vector-db embed MODEL TEXT\n"
           "  vector-db search-docs MODEL K CHUNK_TOKENS QUERY DOCUMENT...\n"
@@ -164,6 +166,10 @@ static bool parse_search(int argc, char **argv, int first_flag, SearchOptions *o
             options->explain = true;
             continue;
         }
+        if (strcmp(flag, "--reorder-graph") == 0 && !options->reorder_graph) {
+            options->reorder_graph = true;
+            continue;
+        }
         if (index + 1 >= argc) {
             fprintf(stderr, "Missing argument for %s.\n", flag);
             return false;
@@ -191,6 +197,10 @@ static bool parse_search(int argc, char **argv, int first_flag, SearchOptions *o
         fputs("--explain requires --policy.\n", stderr);
         return false;
     }
+    if (options->reorder_graph && options->ef == 0 && options->policy_path == NULL) {
+        fputs("--reorder-graph requires --ef or --policy.\n", stderr);
+        return false;
+    }
     return true;
 }
 
@@ -210,19 +220,6 @@ static bool resolve_plan(const VdbData *data, size_t requested_k, SearchOptions 
         for (size_t row = 0; row < data->count; ++row) {
             options->eligible += data->tags[row] == options->tag;
         }
-        if (options->eligible != 0) {
-            options->rows = malloc(options->eligible * sizeof(*options->rows));
-            if (options->rows == NULL) {
-                fputs("Unable to allocate matching row list.\n", stderr);
-                return false;
-            }
-            size_t index = 0;
-            for (size_t row = 0; row < data->count; ++row) {
-                if (data->tags[row] == options->tag) {
-                    options->rows[index++] = row;
-                }
-            }
-        }
     }
     options->ef = vdb_plan_ef(&policy, data, requested_k, options->eligible);
     if (options->explain) {
@@ -231,6 +228,29 @@ static bool resolve_plan(const VdbData *data, size_t requested_k, SearchOptions 
         fprintf(stderr, "plan=%s eligible=%zu total=%zu bucket_min_pct=%u ef=%zu target_recall=%.6g\n",
                 options->ef == 0 ? "exact" : "hnsw", options->eligible, data->count,
                 minimum, options->ef, policy.target_recall);
+    }
+    return true;
+}
+
+static bool collect_plan_rows(const VdbData *data, SearchOptions *options)
+{
+    if (options->policy_path == NULL || !options->use_tag || options->eligible == 0) {
+        return true;
+    }
+    if (options->eligible > SIZE_MAX / sizeof(*options->rows)) {
+        fputs("Matching row list exceeds addressable memory.\n", stderr);
+        return false;
+    }
+    options->rows = malloc(options->eligible * sizeof(*options->rows));
+    if (options->rows == NULL) {
+        fputs("Unable to allocate matching row list.\n", stderr);
+        return false;
+    }
+    size_t index = 0;
+    for (size_t row = 0; row < data->count; ++row) {
+        if (data->tags[row] == options->tag) {
+            options->rows[index++] = row;
+        }
     }
     return true;
 }
@@ -385,6 +405,20 @@ static bool open_search(SearchState *state, const char *path,
     state->graph = options->ef != 0 ? vdb_graph_cached(state->store, path, options->explain) : NULL;
     if (state->hits == NULL || (options->ef != 0 && state->graph == NULL)) {
         fputs("Unable to allocate vector index or results.\n", stderr);
+        close_search(state);
+        return false;
+    }
+    if (state->graph != NULL && options->reorder_graph) {
+        if (!vdb_graph_reorder(state->graph)) {
+            fputs("Unable to reorder the HNSW graph.\n", stderr);
+            close_search(state);
+            return false;
+        }
+        if (options->explain) {
+            fputs("graph_layout=reordered\n", stderr);
+        }
+    }
+    if (!collect_plan_rows(data, options)) {
         close_search(state);
         return false;
     }

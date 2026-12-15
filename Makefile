@@ -5,7 +5,7 @@ CHECKS = -std=c17 -Wall -Wextra -Wpedantic -Werror
 LDLIBS += -lm
 BUILD ?= build
 
-ENGINE_SOURCES = src/store.c src/store_file_posix.c src/log_hash.c src/platform.c src/search.c src/hnsw.c src/graph_cache.c src/planner.c
+ENGINE_SOURCES = src/store.c src/store_file_posix.c src/log_hash.c src/platform.c src/search.c src/hnsw.c src/graph_cache.c src/graph_layout.c src/planner.c
 ENGINE_HEADERS = src/vdb.h src/store_file.h src/log_hash.h src/platform.h src/encoding.h src/hnsw_internal.h src/distance_screen.h
 DOCUMENT_SOURCES = src/embed.c src/blink_text.c src/doc_search.c src/doc_index.c
 DOCUMENT_HEADERS = src/embed.h src/blink_text.h src/blink_unicode.inc src/text_utf8.h src/doc_search.h

@@ -554,6 +554,14 @@ class VectorDatabaseCLI(unittest.TestCase):
         self.assertTrue(planned.stderr.startswith("plan=hnsw "), planned.stderr)
         self.assertIn("fallback=exact reason=insufficient_hnsw_hits", planned.stderr)
         self.assertEqual(planned.stdout, expected.stdout)
+        cache = self.database.with_suffix(".vdb.hnsw")
+        saved = cache.read_bytes()
+        reordered = self._run(*query, "--policy", str(policy), "--reorder-graph", "--explain")
+        self.assertIn("graph_cache=hit", reordered.stderr)
+        self.assertIn("graph_layout=reordered", reordered.stderr)
+        self.assertIn("fallback=exact reason=insufficient_hnsw_hits", reordered.stderr)
+        self.assertEqual(reordered.stdout, expected.stdout)
+        self.assertEqual(cache.read_bytes(), saved)
 
     def test_malformed_policy_is_rejected(self) -> None:
         self._seed_search_corpus()
@@ -589,6 +597,7 @@ class VectorDatabaseCLI(unittest.TestCase):
             ("--explain",),
             ("--policy", str(policy), "--ef", "5"),
             ("--ef", "5", "--policy", str(policy)),
+            ("--reorder-graph",),
         )
         for flags in invalid_flags:
             with self.subTest(flags=flags):
@@ -645,6 +654,15 @@ class VectorDatabaseCLI(unittest.TestCase):
         for query in ("1,0\0garbage\n", "1,0\x1agarbage\n"):
             with self.subTest(query=query):
                 self._run("search", str(self.database), "1", "-", input_text=query, succeeds=False)
+
+    def test_reordered_session_preserves_filtered_hits_on_refresh(self) -> None:
+        self._seed_search_corpus()
+        args = ("session", str(self.database), "2", "--tag", "1", "--ef", "5")
+        queries = "0,0\nrefresh\n3,0\n"
+        original = self._run(*args, input_text=queries)
+        reordered = self._run(*args, "--reorder-graph", input_text=queries)
+        self.assertIn("hits\t2\n10\t1\n20\t1\n", original.stdout)
+        self.assertEqual(reordered.stdout, original.stdout)
 
     def test_concurrent_unique_writers_preserve_every_record(self) -> None:
         with ThreadPoolExecutor(max_workers=4) as workers:

@@ -150,22 +150,60 @@ def measure_graph(engine, index, corpus, queries, truth, breadths):
     return reports
 
 
-def evaluate(engine, directory, indexes, library, corpus, queries, truth, replay=None):
+def recall_report(configs, reports):
+    estimates = {str(target): interpolated_p95(reports, target) for target in RECALL_TARGETS}
+    for value in estimates.values():
+        if value is not None:
+            value['bracketing_settings'] = [configs[n] for n in value.pop('bracketing_ef')]
+    return {'configuration': configs, 'measurements': reports, 'interpolated_p95': estimates}
+
+
+def measure_native(directory, library, corpus, queries, truth, configs, reorder_graph):
+    index = NativeIndex(library, corpus)
+    search = index.library.vdb_graph_search_with_workspace
+    search.argtypes = [c.c_void_p, *index.library.vdb_graph_search.argtypes]
+    search.restype = c.c_size_t
+    pointers = [query.ctypes.data_as(FLOATS) for query in queries]
+    layout = {}
+    with open_graph(index, directory / 'deep-10m.vdb', corpus):
+        release_mapped_pages(corpus)
+
+        def timed():
+            rankings = []
+
+            def decode(found):
+                if reorder_graph:
+                    rankings.append(tuple((hit.id, hit.distance) for hit in index.hits[:found]))
+                return native_ids(index, found)
+
+            with native_workspace(index) as workspace:
+                reports = {ef: measure(lambda q: search(index.graph, workspace, q, K, ef, None, index.hits),
+                                       decode, pointers, truth, len(corpus)) for ef in configs}
+            return reports, rankings
+
+        if reorder_graph:
+            baseline, reference = timed()
+            reorder = index.library.vdb_graph_reorder
+            reorder.argtypes = [c.c_void_p]
+            reorder.restype = c.c_bool
+            start = monotonic()
+            if not reorder(index.graph):
+                raise RuntimeError('Could not reorder the Vector DB graph')
+            seconds = monotonic() - start
+            layout = {'original_layout': recall_report(configs, baseline),
+                      'reorder_seconds': seconds, 'identical_ranked_ids_and_distances': True}
+        reports, rankings = timed()
+        if reorder_graph and rankings != reference:
+            raise RuntimeError('Graph reordering changed ranked IDs or distances')
+    return recall_report(configs, reports) | layout
+
+
+def evaluate(engine, directory, indexes, library, corpus, queries, truth, replay=None, reorder_graph=False):
     configs = replay if replay is not None else {ef: {'ef': ef} for ef in HNSW_BREADTHS}
     rows, dimensions = corpus.shape
     if engine == 'vdb':
-        index = NativeIndex(library, corpus)
-        reports = {}
-        with open_graph(index, directory / 'deep-10m.vdb', corpus), native_workspace(index) as workspace:
-            release_mapped_pages(corpus)
-            pointers = [query.ctypes.data_as(FLOATS) for query in queries]
-            search = index.library.vdb_graph_search_with_workspace
-            search.argtypes = [c.c_void_p, *index.library.vdb_graph_search.argtypes]
-            search.restype = c.c_size_t
-            for ef in configs:
-                reports[ef] = measure(lambda q: search(index.graph, workspace, q, K, ef, None, index.hits),
-                                      lambda found: native_ids(index, found), pointers, truth, rows)
-    elif engine == 'lancedb':
+        return measure_native(directory, library, corpus, queries, truth, configs, reorder_graph)
+    if engine == 'lancedb':
         import lancedb
         session = lancedb.Session(index_cache_size_bytes=2 * 1024**3)
         table = lancedb.connect(indexes / 'lance', session=session).open_table('deep')
@@ -212,11 +250,7 @@ def evaluate(engine, directory, indexes, library, corpus, queries, truth, replay
             graph_ready(engine, index, rows, dimensions)
             release_mapped_pages(corpus)
         reports = measure_graph(engine, index, corpus, queries, truth, configs)
-    estimates = {str(target): interpolated_p95(reports, target) for target in RECALL_TARGETS}
-    for value in estimates.values():
-        if value is not None:
-            value['bracketing_settings'] = [configs[n] for n in value.pop('bracketing_ef')]
-    return {'configuration': configs, 'measurements': reports, 'interpolated_p95': estimates}
+    return recall_report(configs, reports)
 
 
 def replay_configurations(path, engine, query_ids):
@@ -242,6 +276,7 @@ def main():
     parser.add_argument('--library', type=Path, default=Path('build/libvdb-benchmark.so'))
     parser.add_argument('--vdb-revision', default='local')
     parser.add_argument('--replay', type=Path, help='Measure the settings that bracket both recall targets in a saved comparison')
+    parser.add_argument('--reorder-graph', action='store_true', help='Measure both Vector DB layouts and verify identical rankings')
     args = parser.parse_args()
     if args.threads < 1:
         parser.error('--threads must be positive')
@@ -249,6 +284,8 @@ def main():
         parser.error('Use measure_deep10m.py to build the Vector DB and Faiss indexes')
     if args.replay is not None and args.action != 'measure':
         parser.error('--replay is available only when measuring search')
+    if args.reorder_graph and (args.action, args.engine) != ('measure', 'vdb'):
+        parser.error('--reorder-graph is available only when measuring Vector DB')
     indexes = args.indexes or args.directory / 'peers'
     corpus = base_vectors(args.directory)
     faiss.omp_set_num_threads(1)
@@ -266,7 +303,8 @@ def main():
     split = CALIBRATION_QUERIES
     query_ids = ids[split:].tolist()
     replay = replay_configurations(args.replay, args.engine, query_ids) if args.replay is not None else None
-    result = evaluate(args.engine, args.directory, indexes, args.library, corpus, queries[split:], truth[split:], replay)
+    result = evaluate(args.engine, args.directory, indexes, args.library, corpus, queries[split:], truth[split:],
+                      replay, args.reorder_graph)
     package = {'faiss': 'faiss-cpu'}.get(args.engine, args.engine)
     engine_version = args.vdb_revision if args.engine == 'vdb' else version(package)
     metadata = {'engine': args.engine, 'version': engine_version, 'rows': len(corpus),

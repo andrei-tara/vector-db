@@ -43,6 +43,11 @@ size_t vdb_exact_rows(const VdbData *data, const float *query, size_t k,
  * on allocation failure. An optional tag filters the discovered candidates. */
 VdbGraph *vdb_graph_build(const VdbData *data);
 VdbGraph *vdb_graph_cached(const VdbStore *snapshot, const char *path, bool explain);
+/* Reorder a private graph and its exclusively owned, mutable rows with
+ * unique IDs. Call after cache loading and before collecting row positions or
+ * exposing the snapshot to readers. Requires compact row positions and at
+ * most VDB_MAX_DIMENSIONS dimensions. Failure leaves the input intact. */
+bool vdb_graph_reorder(VdbGraph *graph);
 void vdb_graph_free(VdbGraph *graph);
 size_t vdb_graph_search(const VdbGraph *graph, const float *query, size_t k,
                         size_t ef, const uint32_t *tag, VdbHit *out);
