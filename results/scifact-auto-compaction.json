@@ -1,0 +1,234 @@
+{
+  "host": {
+    "system": "Darwin",
+    "release": "27.2.0",
+    "machine": "arm64"
+  },
+  "corpus": {
+    "name": "BEIR SciFact",
+    "corpus_sha256": "dec31c8182f3d744c7d2c09423756fd1d17cbef75808db13ba01cc0aab4d1ac6",
+    "documents": 5183,
+    "updates_per_trial": 20732,
+    "deletes_per_trial": 1331,
+    "chunk_tokens": 128
+  },
+  "policy": {
+    "min_obsolete_bytes": 8388608,
+    "min_obsolete_share": 0.5
+  },
+  "base_bytes": 23237180,
+  "query_schedule": "Separate reader waits 10 ms after each query while writes run",
+  "parity": {
+    "queries_per_trial": 20,
+    "sdks": [
+      "Python",
+      "Node.js"
+    ]
+  },
+  "trials": [
+    {
+      "manual_only": {
+        "peak_bytes": 117109964,
+        "after_update_rounds_bytes": [
+          46689404,
+          70141628,
+          93593852,
+          117046076
+        ],
+        "final_bytes": 117109964,
+        "compactions": [],
+        "updates": {
+          "samples": 20732,
+          "p50_ms": 0.15164550859481096,
+          "p95_ms": 0.7823329913662747,
+          "p99_ms": 2.6208967348793424,
+          "max_ms": 66.35679199825972
+        },
+        "deletes": {
+          "samples": 1331,
+          "p50_ms": 0.09029201464727521,
+          "p95_ms": 0.8246669895015657,
+          "p99_ms": 2.020266180625186,
+          "max_ms": 6.961624952964485
+        },
+        "concurrent_queries": {
+          "samples": 416,
+          "p50_ms": 2.953062008600682,
+          "p95_ms": 12.615312007255852,
+          "p99_ms": 29.0382124425378,
+          "max_ms": 78.5614590276964
+        },
+        "warm_queries": {
+          "samples": 120,
+          "p50_ms": 1.8333540065214038,
+          "p95_ms": 6.400554190622642,
+          "p99_ms": 9.525826541357674,
+          "max_ms": 12.533208995591849
+        }
+      },
+      "automatic": {
+        "peak_bytes": 46899546,
+        "after_update_rounds_bytes": [
+          46689404,
+          46689385,
+          46689385,
+          46689385
+        ],
+        "final_bytes": 23405261,
+        "compactions": [
+          {
+            "write_ms": 61.084791959729046,
+            "previous_bytes": 46899546,
+            "after_bytes": 23452256
+          },
+          {
+            "write_ms": 192.52629100810736,
+            "previous_bytes": 46899527,
+            "after_bytes": 23452256
+          },
+          {
+            "write_ms": 56.49024999001995,
+            "previous_bytes": 46899527,
+            "after_bytes": 23452256
+          },
+          {
+            "write_ms": 45.205958012957126,
+            "previous_bytes": 46690393,
+            "after_bytes": 23342429
+          }
+        ],
+        "updates": {
+          "samples": 20732,
+          "p50_ms": 0.14349998673424125,
+          "p95_ms": 0.6393667077645661,
+          "p99_ms": 2.1702200378058403,
+          "max_ms": 207.6009580050595
+        },
+        "deletes": {
+          "samples": 1331,
+          "p50_ms": 0.0838330015540123,
+          "p95_ms": 0.455541507108137,
+          "p99_ms": 1.2723749154247346,
+          "max_ms": 45.205958012957126
+        },
+        "concurrent_queries": {
+          "samples": 358,
+          "p50_ms": 2.693270507734269,
+          "p95_ms": 12.400876852916548,
+          "p99_ms": 66.49302480975167,
+          "max_ms": 210.79262503189966
+        },
+        "warm_queries": {
+          "samples": 120,
+          "p50_ms": 1.3690000341739506,
+          "p95_ms": 4.250725684687494,
+          "p99_ms": 5.43376368295867,
+          "max_ms": 6.148250016849488
+        }
+      },
+      "matching_hits": 200
+    },
+    {
+      "automatic": {
+        "peak_bytes": 46899546,
+        "after_update_rounds_bytes": [
+          46689404,
+          46689385,
+          46689385,
+          46689385
+        ],
+        "final_bytes": 23405261,
+        "compactions": [
+          {
+            "write_ms": 103.9898750022985,
+            "previous_bytes": 46899546,
+            "after_bytes": 23452256
+          },
+          {
+            "write_ms": 105.16012500738725,
+            "previous_bytes": 46899527,
+            "after_bytes": 23452256
+          },
+          {
+            "write_ms": 84.92062502773479,
+            "previous_bytes": 46899527,
+            "after_bytes": 23452256
+          },
+          {
+            "write_ms": 122.70200002240017,
+            "previous_bytes": 46690393,
+            "after_bytes": 23342429
+          }
+        ],
+        "updates": {
+          "samples": 20732,
+          "p50_ms": 0.15924999024719,
+          "p95_ms": 1.0157103097299116,
+          "p99_ms": 3.040056762401931,
+          "max_ms": 105.16012500738725
+        },
+        "deletes": {
+          "samples": 1331,
+          "p50_ms": 0.07995800115168095,
+          "p95_ms": 0.2822084934450686,
+          "p99_ms": 0.7954580942168833,
+          "max_ms": 122.70200002240017
+        },
+        "concurrent_queries": {
+          "samples": 455,
+          "p50_ms": 3.2007499830797315,
+          "p95_ms": 12.300425209104995,
+          "p99_ms": 34.14125502109521,
+          "max_ms": 168.38987497612834
+        },
+        "warm_queries": {
+          "samples": 120,
+          "p50_ms": 2.5447914958931506,
+          "p95_ms": 7.392064575105905,
+          "p99_ms": 16.99979249213357,
+          "max_ms": 18.447584006935358
+        }
+      },
+      "manual_only": {
+        "peak_bytes": 117109964,
+        "after_update_rounds_bytes": [
+          46689404,
+          70141628,
+          93593852,
+          117046076
+        ],
+        "final_bytes": 117109964,
+        "compactions": [],
+        "updates": {
+          "samples": 20732,
+          "p50_ms": 0.15337500371970236,
+          "p95_ms": 0.6906203750986607,
+          "p99_ms": 2.0332052855519565,
+          "max_ms": 179.54612500034273
+        },
+        "deletes": {
+          "samples": 1331,
+          "p50_ms": 0.07750000804662704,
+          "p95_ms": 0.27752097230404615,
+          "p99_ms": 0.680820527486505,
+          "max_ms": 2.116457966621965
+        },
+        "concurrent_queries": {
+          "samples": 390,
+          "p50_ms": 2.72808299632743,
+          "p95_ms": 7.833379507064816,
+          "p99_ms": 19.53715396462952,
+          "max_ms": 186.86175002949312
+        },
+        "warm_queries": {
+          "samples": 120,
+          "p50_ms": 1.405311981216073,
+          "p95_ms": 4.459773568669333,
+          "p99_ms": 6.053936844691637,
+          "max_ms": 6.8359579890966415
+        }
+      },
+      "matching_hits": 200
+    }
+  ]
+}

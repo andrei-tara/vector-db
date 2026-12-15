@@ -6,6 +6,7 @@
 | [Unfiltered engine comparison](../results/engine-comparison.md) | Warm latency and recall against Faiss and sqlite-vec |
 | [SciFact chunk-size comparison](native-text-search.md#scifact-chunk-size-comparison) | How four chunk sizes affect document retrieval quality with fixed embeddings and exact search |
 | [Document collection compaction](#document-collection-compaction) | File size and reopen latency after reclaiming SciFact update and delete history |
+| [Automatic compaction under load](#automatic-compaction-under-load) | File growth and operation latency during concurrent document updates and queries |
 | [Exact search at 200,000 and 1,000,000 vectors](performance.md#exact-search-at-larger-scales) | Exact-scan speedup and the HNSW crossover at a 95% recall target |
 | [DEEP10M](performance.md#deep10m) | Exact search, HNSW at shared recall targets, and planner routing by filter selectivity |
 | [Five-engine DEEP10M comparison](performance.md#five-engine-deep10m-comparison) | Vector DB, Faiss, hnswlib, USearch, and LanceDB at 95% and 99% recall@10 |
@@ -53,6 +54,46 @@ PYTHONPATH=bindings/python python tools/measure_collection_compaction.py \
 ```
 
 [Raw timings and corpus checksum](../results/scifact-collection-compaction.json)
+
+## Automatic compaction under load
+
+The automatic compaction workload starts from the same 5,183 SciFact
+documents with 128-token Blink-8M chunks. Each trial updates the entire
+corpus four times and deletes 1,331 records. One Python handle applies
+the writes while another queries the same file. The query handle waits
+10 ms after each query and alternates between unfiltered and tag-filtered
+queries. Warm queries are sampled again after all writes have finished.
+The manual-only baseline disables automatic compaction and leaves the
+obsolete records in place. Two trials reverse the order of the modes.
+
+The macOS arm64 run produced the same file sizes in both trials. Latency
+ranges show the two measured percentiles for each mode.
+
+| Metric | Automatic compaction disabled | Automatic compaction enabled |
+| --- | ---: | ---: |
+| Peak collection file | 117.1 MB | 46.9 MB |
+| Final collection file | 117.1 MB | 23.4 MB |
+| Update p95 | 0.69–0.78 ms | 0.64–1.02 ms |
+| Delete p95 | 0.28–0.82 ms | 0.28–0.46 ms |
+| Warm query p95 | 4.46–6.40 ms | 4.25–7.39 ms |
+| Concurrent query p95 | 7.83–12.62 ms | 12.30–12.40 ms |
+| Concurrent query p99 | 19.54–29.04 ms | 34.14–66.49 ms |
+
+Automatic compaction ran four times per trial. Writes that triggered a
+compaction took 45–193 ms, including the original mutation. The scratch
+file consumes additional space during a rewrite. Python and Node.js
+agreed on all 200 ranked hits in each trial, including IDs, tags,
+distances, offsets, and passage text.
+
+Reproduce with the [embedded SDK and Node.js addon](sdk.md#build) and the
+[SciFact fixture](native-text-search.md#reproduce).
+
+```sh
+PYTHONPATH=bindings/python python tools/measure_collection_auto_compaction.py \
+  build/scifact/scifact --output build/scifact-auto-compaction.json
+```
+
+[Raw timings and corpus checksum](../results/scifact-auto-compaction.json)
 
 ## Filter-aware query planner
 
