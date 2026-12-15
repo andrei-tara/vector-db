@@ -1,6 +1,7 @@
 #include "encoding.h"
 #include "hnsw_internal.h"
 #include "log_hash.h"
+#include "platform.h"
 #include "store_file.h"
 
 #include <stdio.h>
@@ -351,24 +352,25 @@ static bool layout_payload(VdbFile file, const unsigned char header[LAYOUT_HEADE
 static bool layout_graph_valid(const VdbGraph *graph, uint64_t upper)
 {
     size_t count = graph->data->count;
+    if (graph->nodes[graph->entry].level != graph->top) {
+        return false;
+    }
+    /* Reduce the compact base IDs, including the initialized spare slots,
+     * so the compiler can check several IDs at once. */
+    uint32_t largest = 0;
+    for (size_t i = 0; i < count * BASE_DEGREE; ++i) {
+        uint32_t row = graph->base_links[i];
+        largest = row > largest ? row : largest;
+    }
+    if (largest >= count) {
+        return false;
+    }
     for (size_t row = 0; row < count; ++row) {
         const Node *node = &graph->nodes[row];
         if (node->level > graph->top || node->degrees[0] > BASE_DEGREE ||
             node->upper_offset > upper || (uint64_t)node->level * M > upper - node->upper_offset) {
             return false;
         }
-    }
-    if (graph->nodes[graph->entry].level != graph->top) {
-        return false;
-    }
-    /* Scan compact base IDs sequentially, including the initialized spare slots. */
-    for (size_t i = 0; i < count * BASE_DEGREE; ++i) {
-        if (graph->base_links[i] >= count) {
-            return false;
-        }
-    }
-    for (size_t row = 0; row < count; ++row) {
-        const Node *node = &graph->nodes[row];
         for (unsigned level = 1; level <= node->level; ++level) {
             unsigned degree = node->degrees[level];
             if (degree > M) {
@@ -383,6 +385,26 @@ static bool layout_graph_valid(const VdbGraph *graph, uint64_t upper)
         }
     }
     return true;
+}
+
+typedef struct {
+    VdbFile file;
+    const unsigned char *header;
+    VdbGraph *graph;
+    const size_t *sizes;
+    uint64_t upper;
+} LayoutRead;
+
+static bool restore_layout_payload(void *arg)
+{
+    const LayoutRead *read = arg;
+    return layout_payload(read->file, read->header, read->graph, read->sizes, false) &&
+           layout_graph_valid(read->graph, read->upper);
+}
+
+static bool validate_layout_log(void *arg)
+{
+    return vdb_store_validate_layout(arg);
 }
 
 static VdbGraph *read_layout(VdbFile file, const char *path, VdbStore **snapshot)
@@ -409,7 +431,7 @@ static VdbGraph *read_layout(VdbFile file, const char *path, VdbStore **snapshot
         return NULL;
     }
     VdbData *data;
-    VdbStore *store = vdb_store_restore_layout(path, dimensions, count, vdb_unpack_le(header + 16, 8), &data);
+    VdbStore *store = vdb_store_prepare_layout(path, dimensions, count, vdb_unpack_le(header + 16, 8), &data);
     if (store == NULL) {
         return NULL;
     }
@@ -421,9 +443,9 @@ static VdbGraph *read_layout(VdbFile file, const char *path, VdbStore **snapshot
         graph->nodes = malloc(sizes[3]);
         graph->base_links = malloc(sizes[4]);
         graph->upper_links = upper == 0 ? NULL : malloc(sizes[5]);
-        if (graph->nodes != NULL && graph->base_links != NULL &&
-            (upper == 0 || graph->upper_links != NULL) && layout_payload(file, header, graph, sizes, false) &&
-            layout_graph_valid(graph, upper)) {
+        LayoutRead read = {.file = file, .header = header, .graph = graph, .sizes = sizes, .upper = upper};
+        if (graph->nodes != NULL && graph->base_links != NULL && (upper == 0 || graph->upper_links != NULL) &&
+            vdb_run_parallel(validate_layout_log, store, restore_layout_payload, &read)) {
             *snapshot = store;
             return graph;
         }

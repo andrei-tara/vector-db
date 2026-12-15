@@ -7,10 +7,11 @@
 
 #include "vdb.h"
 
-/* Validate the complete log prefix under its read lock, then allocate an
- * unfilled snapshot for the derived layout reader to populate. */
-VdbStore *vdb_store_restore_layout(const char *path, size_t dimensions, size_t count,
+/* Check the log length and allocate rows with the log read lock held.
+ * Validating the fingerprint releases the lock, as does closing the store. */
+VdbStore *vdb_store_prepare_layout(const char *path, size_t dimensions, size_t count,
                                    uint64_t fingerprint, VdbData **data);
+bool vdb_store_validate_layout(VdbStore *snapshot);
 
 #ifdef _WIN32
 typedef void *VdbFile;

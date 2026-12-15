@@ -1,16 +1,46 @@
 #include "platform.h"
 
 #include <errno.h>
+#include <stdlib.h>
+
+typedef struct {
+    bool (*task)(void *);
+    void *context;
+    bool result;
+} ParallelWork;
 
 #ifdef _WIN32
 
 #include <fcntl.h>
 #include <io.h>
+#include <process.h>
 #include <share.h>
-#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <windows.h>
+
+static unsigned __stdcall run_work(void *arg)
+{
+    ParallelWork *work = arg;
+    work->result = work->task(work->context);
+    return 0;
+}
+
+bool vdb_run_parallel(bool (*task)(void *), void *context,
+                      bool (*other)(void *), void *other_context)
+{
+    ParallelWork work = {.task = task, .context = context};
+    HANDLE thread = (HANDLE)_beginthreadex(NULL, 0, run_work, &work, 0, NULL);
+    if (thread == NULL) {
+        return task(context) && other(other_context);
+    }
+    bool result = other(other_context);
+    if (WaitForSingleObject(thread, INFINITE) != WAIT_OBJECT_0) {
+        abort();
+    }
+    CloseHandle(thread);
+    return work.result && result;
+}
 
 wchar_t *vdb_wide_path(const char *path)
 {
@@ -92,8 +122,31 @@ bool vdb_monotonic_seconds(double *seconds)
 
 #else
 
+#include <pthread.h>
 #include <sys/stat.h>
 #include <time.h>
+
+static void *run_work(void *arg)
+{
+    ParallelWork *work = arg;
+    work->result = work->task(work->context);
+    return NULL;
+}
+
+bool vdb_run_parallel(bool (*task)(void *), void *context,
+                      bool (*other)(void *), void *other_context)
+{
+    ParallelWork work = {.task = task, .context = context};
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, run_work, &work) != 0) {
+        return task(context) && other(other_context);
+    }
+    bool result = other(other_context);
+    if (pthread_join(thread, NULL) != 0) {
+        abort();
+    }
+    return work.result && result;
+}
 
 FILE *vdb_fopen(const char *path, const char *mode)
 {

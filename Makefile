@@ -2,7 +2,7 @@ CC = cc
 CPPFLAGS += -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64
 CFLAGS ?= -O3
 CHECKS = -std=c17 -Wall -Wextra -Wpedantic -Werror
-LDLIBS += -lm
+LDLIBS += -lm -pthread
 BUILD ?= build
 
 ENGINE_SOURCES = src/store.c src/store_file_posix.c src/log_hash.c src/platform.c src/search.c src/hnsw.c src/graph_cache.c src/graph_layout.c src/planner.c

@@ -5,6 +5,9 @@ set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
+set(THREADS_PREFER_PTHREAD_FLAG TRUE)
+find_package(Threads REQUIRED)
+
 if(WIN32)
     set(store_backend src/store_file_windows.c)
 else()
@@ -33,6 +36,7 @@ set(engine_sources src/store.c "${store_backend}" src/log_hash.c src/platform.c
 add_executable(vector-db src/main.c ${engine_sources} src/bench.c src/bench_real.c
     src/embed.c src/blink_text.c src/doc_search.c src/doc_index.c src/bench_chunks.c)
 vdb_configure(vector-db)
+target_link_libraries(vector-db PRIVATE Threads::Threads)
 if(MINGW)
     target_link_options(vector-db PRIVATE -municode)
 endif()
@@ -71,6 +75,7 @@ endif()
 add_library(vdb-benchmark SHARED EXCLUDE_FROM_ALL ${engine_sources})
 set_target_properties(vdb-benchmark PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 vdb_configure(vdb-benchmark)
+target_link_libraries(vdb-benchmark PRIVATE Threads::Threads)
 
 option(BUILD_TESTING "Enable Vector DB integration tests" OFF)
 include(CTest)

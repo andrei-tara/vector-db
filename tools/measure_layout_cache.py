@@ -76,14 +76,21 @@ def warm_queries(index, pointers, truth):
         return [record_id for record_id, _ in hits]
 
     with native_workspace(index) as workspace:
-        rows = {ef: measure(lambda q: search(index.graph, workspace, q, K, ef, None, index.hits),
-                            decode, pointers, truth, index.data.count) for ef in BREADTHS}
+        rows = {}
+        for ef in BREADTHS:
+            def run_query(query):
+                return search(index.graph, workspace, query, K, ef, None, index.hits)
+
+            for query in pointers:
+                if run_query(query) != K:
+                    raise RuntimeError(f'Could not warm layout search at ef={ef}')
+            rows[ef] = measure(run_query, decode, pointers, truth, index.data.count)
     return {'measurements': rows, 'estimated_p95': {str(t): interpolated_p95(rows, t) for t in (0.95, 0.99)}}, rankings
 
 
-def paired_warm_queries(baseline, current, database, pointers, truth):
+def paired_warm_queries(baseline, current, database, pointers, truth, baseline_persisted):
     old, new = bind_search(baseline), bind_search(current)
-    with (open_layout(baseline, database, persisted=False), open_layout(current, database, persisted=True),
+    with (open_layout(baseline, database, persisted=baseline_persisted), open_layout(current, database, persisted=True),
           native_workspace(baseline) as before, native_workspace(current) as after):
         return {ef: measure_pair(
             lambda q: old(baseline.graph, before, q, K, ef, None, current.hits),
@@ -96,6 +103,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('fixture', type=Path, help='DEEP10M fixture with its original .hnsw sidecar')
     parser.add_argument('--baseline-library', required=True, type=Path)
+    parser.add_argument('--persisted-baseline', action='store_true', help='Reopen the saved layout with both libraries')
     parser.add_argument('--library', type=Path, default=Path('build/libvdb-benchmark.so'))
     parser.add_argument('--paired-warm', action='store_true', help='Also alternate queries with both layouts resident')
     args = parser.parse_args()
@@ -119,7 +127,8 @@ def main():
                 raise RuntimeError('Could not prime the reordered sidecar')
             build_ms = (perf_counter_ns() - start) / 1e6
     cache_stamp = cache.stat()
-    modes = {'reorder_on_open': (baseline, False), 'persisted': (current, True)}
+    baseline_mode = 'baseline_persisted' if args.persisted_baseline else 'reorder_on_open'
+    modes = {baseline_mode: (baseline, args.persisted_baseline), 'persisted': (current, True)}
     samples = {mode: [] for mode in modes}
     warm = {}
     reference = None
@@ -135,7 +144,8 @@ def main():
                         raise RuntimeError('The reopened layout changed ranked IDs or distances')
                     reference = rankings
             print(f'{mode} open {turn + 1}: {startup:.1f} ms', file=sys.stderr, flush=True)
-    paired = paired_warm_queries(baseline, current, database, pointers, truth[split:]) if args.paired_warm else None
+    paired = (paired_warm_queries(baseline, current, database, pointers, truth[split:], args.persisted_baseline)
+              if args.paired_warm else None)
     actual = cache.stat()
     if (actual.st_mtime_ns, actual.st_size) != (cache_stamp.st_mtime_ns, cache_stamp.st_size):
         raise RuntimeError('A cache hit rewrote the sidecar')
