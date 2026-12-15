@@ -1,0 +1,307 @@
+#include <node_api.h>
+#include "vector_db.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    VdbReader *reader;
+} ReaderHandle;
+
+static const napi_type_tag reader_tag = {UINT64_C(0x7802fa212ee578a5), UINT64_C(0x32707072d7e3d622)};
+
+static napi_value error(napi_env env, const char *message)
+{
+    napi_throw_error(env, NULL, message);
+    return NULL;
+}
+
+static napi_value status_error(napi_env env, VdbStatus status)
+{
+    char code[24];
+    (void)snprintf(code, sizeof(code), "VDB_%d", (int)status);
+    napi_throw_error(env, code, vdb_sdk_status_message(status));
+    return NULL;
+}
+
+static bool arguments(napi_env env, napi_callback_info info, size_t length, napi_value *values)
+{
+    size_t actual = length;
+    return napi_get_cb_info(env, info, &actual, values, NULL, NULL) == napi_ok && actual == length;
+}
+
+static bool size_value(napi_env env, napi_value value, size_t *number)
+{
+    double result;
+    if (napi_get_value_double(env, value, &result) != napi_ok || !isfinite(result) ||
+        result < 0 || result > 9007199254740991.0 || result > (double)SIZE_MAX || floor(result) != result) {
+        return false;
+    }
+    *number = (size_t)result;
+    return true;
+}
+
+static char *path_value(napi_env env, napi_value value)
+{
+    size_t length;
+    if (napi_get_value_string_utf8(env, value, NULL, 0, &length) != napi_ok || length == SIZE_MAX) {
+        return NULL;
+    }
+    char *path = malloc(length + 1);
+    if (path == NULL) {
+        return NULL;
+    }
+    if (napi_get_value_string_utf8(env, value, path, length + 1, NULL) != napi_ok ||
+        memchr(path, '\0', length) != NULL) {
+        free(path);
+        return NULL;
+    }
+    return path;
+}
+
+static bool vector_value(napi_env env, napi_value value, const float **vector, size_t *dimensions)
+{
+    napi_typedarray_type type;
+    void *data;
+    if (napi_get_typedarray_info(env, value, &type, dimensions, &data, NULL, NULL) != napi_ok ||
+        type != napi_float32_array) {
+        return false;
+    }
+    *vector = data;
+    return true;
+}
+
+static void finalize_reader(napi_env env, void *data, void *hint)
+{
+    (void)env;
+    (void)hint;
+    ReaderHandle *handle = data;
+    vdb_sdk_close(handle->reader);
+    free(handle);
+}
+
+static ReaderHandle *unwrap_reader(napi_env env, napi_value value)
+{
+    bool matches;
+    void *data;
+    if (napi_check_object_type_tag(env, value, &reader_tag, &matches) != napi_ok || !matches ||
+        napi_unwrap(env, value, &data) != napi_ok) {
+        return NULL;
+    }
+    return data;
+}
+
+static napi_value undefined(napi_env env)
+{
+    napi_value value;
+    return napi_get_undefined(env, &value) == napi_ok ? value : NULL;
+}
+
+static napi_value create(napi_env env, napi_callback_info info)
+{
+    napi_value args[2];
+    size_t dimensions;
+    if (!arguments(env, info, 2, args) || !size_value(env, args[1], &dimensions)) {
+        return error(env, "Expected a path and dimensions");
+    }
+    char *path = path_value(env, args[0]);
+    if (path == NULL) {
+        return error(env, "Expected a valid database path");
+    }
+    VdbStatus status = vdb_sdk_create(path, dimensions);
+    free(path);
+    return status == VDB_OK ? undefined(env) : status_error(env, status);
+}
+
+static napi_value add(napi_env env, napi_callback_info info)
+{
+    napi_value args[4];
+    uint64_t id;
+    bool lossless;
+    size_t tag, dimensions;
+    const float *vector;
+    if (!arguments(env, info, 4, args) ||
+        napi_get_value_bigint_uint64(env, args[1], &id, &lossless) != napi_ok || !lossless ||
+        !size_value(env, args[2], &tag) || tag > UINT32_MAX ||
+        !vector_value(env, args[3], &vector, &dimensions)) {
+        return error(env, "Expected a path, uint64 ID, uint32 tag, and Float32Array");
+    }
+    char *path = path_value(env, args[0]);
+    if (path == NULL) {
+        return error(env, "Expected a valid database path");
+    }
+    VdbStatus status = vdb_sdk_add(path, id, (uint32_t)tag, vector, dimensions);
+    free(path);
+    return status == VDB_OK ? undefined(env) : status_error(env, status);
+}
+
+static napi_value open_reader(napi_env env, napi_callback_info info)
+{
+    napi_value args[3], value;
+    size_t ef;
+    bool reorder;
+    if (!arguments(env, info, 3, args) || !size_value(env, args[1], &ef) ||
+        napi_get_value_bool(env, args[2], &reorder) != napi_ok) {
+        return error(env, "Expected a path, ef, and reorder flag");
+    }
+    if (napi_create_object(env, &value) != napi_ok ||
+        napi_type_tag_object(env, value, &reader_tag) != napi_ok) {
+        return error(env, "Could not create a read session");
+    }
+    char *path = path_value(env, args[0]);
+    if (path == NULL) {
+        return error(env, "Expected a valid database path");
+    }
+    ReaderHandle *handle = malloc(sizeof(*handle));
+    if (handle == NULL) {
+        free(path);
+        return status_error(env, VDB_ALLOCATION_FAILED);
+    }
+    VdbStatus status = vdb_sdk_open(path, ef, reorder, &handle->reader);
+    free(path);
+    if (status != VDB_OK) {
+        free(handle);
+        return status_error(env, status);
+    }
+    if (napi_wrap(env, value, handle, finalize_reader, NULL, NULL) != napi_ok) {
+        finalize_reader(env, handle, NULL);
+        return error(env, "Could not attach the read session");
+    }
+    return value;
+}
+
+static ReaderHandle *reader_argument(napi_env env, napi_callback_info info)
+{
+    napi_value value;
+    return arguments(env, info, 1, &value) ? unwrap_reader(env, value) : NULL;
+}
+
+static napi_value close_reader(napi_env env, napi_callback_info info)
+{
+    ReaderHandle *handle = reader_argument(env, info);
+    if (handle == NULL) {
+        return error(env, "Expected a read session");
+    }
+    vdb_sdk_close(handle->reader);
+    handle->reader = NULL;
+    return undefined(env);
+}
+
+static napi_value reader_info(napi_env env, ReaderHandle *handle)
+{
+    VdbInfo state;
+    VdbStatus status = vdb_sdk_info(handle->reader, &state);
+    if (status != VDB_OK) {
+        return status_error(env, status);
+    }
+    napi_value value, dimensions, records;
+    if (napi_create_object(env, &value) != napi_ok ||
+        napi_create_double(env, (double)state.dimensions, &dimensions) != napi_ok ||
+        napi_create_double(env, (double)state.records, &records) != napi_ok ||
+        napi_set_named_property(env, value, "dimensions", dimensions) != napi_ok ||
+        napi_set_named_property(env, value, "records", records) != napi_ok) {
+        return error(env, "Could not create snapshot information");
+    }
+    return value;
+}
+
+static napi_value get_info(napi_env env, napi_callback_info info)
+{
+    ReaderHandle *handle = reader_argument(env, info);
+    return handle == NULL || handle->reader == NULL ? error(env, "The read session is closed") : reader_info(env, handle);
+}
+
+static napi_value refresh(napi_env env, napi_callback_info info)
+{
+    ReaderHandle *handle = reader_argument(env, info);
+    if (handle == NULL || handle->reader == NULL) {
+        return error(env, "The read session is closed");
+    }
+    VdbStatus status = vdb_sdk_refresh(handle->reader);
+    return status == VDB_OK ? reader_info(env, handle) : status_error(env, status);
+}
+
+static napi_value encode_results(napi_env env, const VdbResult *results, size_t count)
+{
+    napi_value array;
+    if (napi_create_array_with_length(env, count, &array) != napi_ok) {
+        return error(env, "Could not create the result array");
+    }
+    for (size_t i = 0; i < count; ++i) {
+        napi_value hit, id, distance;
+        if (napi_create_object(env, &hit) != napi_ok ||
+            napi_create_bigint_uint64(env, results[i].id, &id) != napi_ok ||
+            napi_create_double(env, results[i].squared_distance, &distance) != napi_ok ||
+            napi_set_named_property(env, hit, "id", id) != napi_ok ||
+            napi_set_named_property(env, hit, "squaredDistance", distance) != napi_ok ||
+            napi_set_element(env, array, (uint32_t)i, hit) != napi_ok) {
+            return error(env, "Could not encode a search hit");
+        }
+    }
+    return array;
+}
+
+static napi_value search(napi_env env, napi_callback_info info)
+{
+    napi_value args[4];
+    size_t dimensions, k;
+    const float *vector;
+    napi_valuetype type;
+    if (!arguments(env, info, 4, args) || !vector_value(env, args[1], &vector, &dimensions) ||
+        !size_value(env, args[2], &k) || k == 0 || napi_typeof(env, args[3], &type) != napi_ok) {
+        return error(env, "Expected a read session, Float32Array, positive k, and optional tag");
+    }
+    ReaderHandle *handle = unwrap_reader(env, args[0]);
+    if (handle == NULL || handle->reader == NULL) {
+        return error(env, "The read session is closed");
+    }
+    uint32_t tag = 0;
+    if (type != napi_null) {
+        size_t value;
+        if (!size_value(env, args[3], &value) || value > UINT32_MAX) {
+            return error(env, "Expected a uint32 tag");
+        }
+        tag = (uint32_t)value;
+    }
+    VdbInfo state;
+    VdbStatus status = vdb_sdk_info(handle->reader, &state);
+    if (status != VDB_OK) {
+        return status_error(env, status);
+    }
+    if (state.records != 0 && k > state.records) {
+        k = state.records;
+    } else if (state.records == 0) {
+        k = 1;
+    }
+    if (k > UINT32_MAX || k > SIZE_MAX / sizeof(VdbResult)) {
+        return error(env, "Result set is too large");
+    }
+    VdbResult *results = malloc(k * sizeof(*results));
+    if (results == NULL) {
+        return status_error(env, VDB_ALLOCATION_FAILED);
+    }
+    size_t count;
+    status = vdb_sdk_search(handle->reader, vector, dimensions, k, type == napi_null ? NULL : &tag,
+                            results, &count);
+    napi_value output = status == VDB_OK ? encode_results(env, results, count) : status_error(env, status);
+    free(results);
+    return output;
+}
+
+#define METHOD(name, handler) {name, NULL, handler, NULL, NULL, NULL, napi_default, NULL}
+
+NAPI_MODULE_INIT()
+{
+    if (vdb_sdk_abi_version() != VDB_SDK_ABI_VERSION) {
+        return error(env, "Incompatible Vector DB SDK ABI");
+    }
+    const napi_property_descriptor properties[] = {
+        METHOD("create", create), METHOD("add", add), METHOD("open", open_reader),
+        METHOD("close", close_reader), METHOD("info", get_info), METHOD("refresh", refresh),
+        METHOD("search", search),
+    };
+    return napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties) == napi_ok
+        ? exports : error(env, "Could not initialize the Vector DB addon");
+}

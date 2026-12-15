@@ -1,0 +1,70 @@
+#ifndef VECTOR_DB_SDK_H
+#define VECTOR_DB_SDK_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#if defined(_WIN32) && defined(VDB_SDK_BUILD)
+#define VDB_SDK_API __declspec(dllexport)
+#elif defined(_WIN32)
+#define VDB_SDK_API __declspec(dllimport)
+#else
+#define VDB_SDK_API __attribute__((visibility("default")))
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define VDB_SDK_ABI_VERSION 1
+
+typedef struct VdbReader VdbReader;
+typedef int32_t VdbStatus;
+
+enum {
+    VDB_OK = 0,
+    VDB_INVALID_ARGUMENT = 1,
+    VDB_OPEN_FAILED = 2,
+    VDB_WRITE_FAILED = 3,
+    VDB_INDEX_FAILED = 4,
+    VDB_ALLOCATION_FAILED = 5,
+};
+
+typedef struct {
+    size_t dimensions;
+    size_t records;
+} VdbInfo;
+
+typedef struct {
+    uint64_t id;
+    double squared_distance;
+} VdbResult;
+
+VDB_SDK_API uint32_t vdb_sdk_abi_version(void);
+VDB_SDK_API const char *vdb_sdk_status_message(VdbStatus status);
+
+/* Paths are UTF-8. Create is exclusive and add rejects duplicate IDs. */
+VDB_SDK_API VdbStatus vdb_sdk_create(const char *path, size_t dimensions);
+VDB_SDK_API VdbStatus vdb_sdk_add(const char *path, uint64_t id, uint32_t tag,
+                                  const float *vector, size_t dimensions);
+
+/* A reader holds a snapshot until refresh succeeds. ef=0 selects exact
+ * search. A positive ef selects HNSW and enables optional reordering.
+ * Serialize calls on a reader, including close. Separate readers may
+ * search concurrently. */
+VDB_SDK_API VdbStatus vdb_sdk_open(const char *path, size_t ef, int32_t reorder,
+                                   VdbReader **out);
+VDB_SDK_API VdbStatus vdb_sdk_refresh(VdbReader *reader);
+VDB_SDK_API void vdb_sdk_close(VdbReader *reader);
+VDB_SDK_API VdbStatus vdb_sdk_info(const VdbReader *reader, VdbInfo *info);
+
+/* Results have capacity k. A NULL tag searches all rows. Keep the query
+ * and tag valid and unchanged until the call returns. */
+VDB_SDK_API VdbStatus vdb_sdk_search(VdbReader *reader, const float *query, size_t dimensions,
+                                     size_t k, const uint32_t *tag, VdbResult *results, size_t *written);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

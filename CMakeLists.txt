@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(vector_db LANGUAGES C)
 
+include(GNUInstallDirs)
+
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
@@ -33,6 +35,53 @@ endfunction()
 
 set(engine_sources src/store.c "${store_backend}" src/log_hash.c src/platform.c
     src/search.c src/hnsw.c src/graph_cache.c src/graph_layout.c src/planner.c)
+
+add_library(vdb-sdk SHARED src/sdk.c ${engine_sources})
+vdb_configure(vdb-sdk)
+target_link_libraries(vdb-sdk PRIVATE Threads::Threads)
+target_compile_definitions(vdb-sdk PRIVATE VDB_SDK_BUILD)
+target_include_directories(vdb-sdk PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+set_target_properties(vdb-sdk PROPERTIES OUTPUT_NAME vector_db SOVERSION 1 C_VISIBILITY_PRESET hidden)
+install(TARGETS vdb-sdk)
+install(FILES include/vector_db.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+
+option(VDB_BUILD_NODE "Build the optional Node-API addon" OFF)
+if(VDB_BUILD_NODE)
+    find_program(VDB_NODE_EXECUTABLE NAMES node nodejs REQUIRED)
+    execute_process(COMMAND "${VDB_NODE_EXECUTABLE}" -p
+        "require('node:path').resolve(process.execPath, '../../include/node')"
+        OUTPUT_VARIABLE node_headers OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    find_path(VDB_NODE_INCLUDE_DIR node_api.h HINTS "${node_headers}")
+    if(NOT VDB_NODE_INCLUDE_DIR)
+        message(FATAL_ERROR "Set VDB_NODE_INCLUDE_DIR to the directory containing node_api.h")
+    endif()
+    add_library(vdb-node MODULE bindings/node/addon.c)
+    vdb_configure(vdb-node)
+    target_include_directories(vdb-node SYSTEM PRIVATE "${VDB_NODE_INCLUDE_DIR}")
+    target_compile_definitions(vdb-node PRIVATE NAPI_VERSION=8)
+    target_link_libraries(vdb-node PRIVATE vdb-sdk)
+    set_target_properties(vdb-node PROPERTIES PREFIX "" SUFFIX ".node" OUTPUT_NAME vector-db-native)
+    if(WIN32)
+        set(VDB_NODE_IMPORT_LIBRARY "" CACHE FILEPATH "Node SDK import library")
+        if(NOT EXISTS "${VDB_NODE_IMPORT_LIBRARY}")
+            message(FATAL_ERROR "Set VDB_NODE_IMPORT_LIBRARY to node.lib for the target architecture")
+        endif()
+        target_link_libraries(vdb-node PRIVATE "${VDB_NODE_IMPORT_LIBRARY}")
+        install(TARGETS vdb-node LIBRARY DESTINATION "${CMAKE_INSTALL_BINDIR}"
+            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    else()
+        if(APPLE)
+            target_link_options(vdb-node PRIVATE "LINKER:-undefined,dynamic_lookup")
+            set_target_properties(vdb-node PROPERTIES INSTALL_RPATH "@loader_path")
+        else()
+            set_target_properties(vdb-node PROPERTIES INSTALL_RPATH "$ORIGIN")
+        endif()
+        install(TARGETS vdb-node LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+    endif()
+endif()
+
 add_executable(vector-db src/main.c ${engine_sources} src/bench.c src/bench_real.c
     src/embed.c src/blink_text.c src/doc_search.c src/doc_index.c src/bench_chunks.c)
 vdb_configure(vector-db)
@@ -81,12 +130,18 @@ option(BUILD_TESTING "Enable Vector DB integration tests" OFF)
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+    set(sdk_test_env "VDB_LIBRARY=$<TARGET_FILE:vdb-sdk>"
+        "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/bindings/python")
+    if(VDB_BUILD_NODE)
+        list(APPEND sdk_test_env "VDB_NODE_ADDON=$<TARGET_FILE:vdb-node>"
+            "VDB_NODE_EXECUTABLE=${VDB_NODE_EXECUTABLE}")
+    endif()
     add_executable(test-document-search tests/test_document_search.c src/search.c)
     target_include_directories(test-document-search PRIVATE src)
     vdb_configure(test-document-search)
     add_test(NAME native-document-search COMMAND test-document-search)
     add_test(NAME integration
-        COMMAND "${CMAKE_COMMAND}" -E env "VECTOR_DB_BIN=$<TARGET_FILE:vector-db>"
+        COMMAND "${CMAKE_COMMAND}" -E env "VECTOR_DB_BIN=$<TARGET_FILE:vector-db>" ${sdk_test_env}
             "${Python3_EXECUTABLE}" -B -m unittest discover -s tests -v)
     set_tests_properties(integration PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME python-document-search

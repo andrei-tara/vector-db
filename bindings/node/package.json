@@ -1,0 +1,10 @@
+{
+  "name": "vector-db-native",
+  "version": "0.1.0",
+  "description": "Node.js bindings for the embedded Vector DB C SDK",
+  "main": "index.cjs",
+  "types": "index.d.ts",
+  "engines": {
+    "node": ">=18"
+  }
+}

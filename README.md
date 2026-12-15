@@ -91,6 +91,10 @@ with TemporaryDirectory() as directory:
     # [(101, 0.0), (103, 1.0)]
 ```
 
+To keep searches in-process, use the [embedded SDK](docs/sdk.md). Python,
+Node.js, and C can open the same database files and reuse a read session
+across queries.
+
 ## When the planner switches
 
 In a help center, a search scoped to one product category may match a small
@@ -118,6 +122,7 @@ in-process timings. [GloVe planner benchmark](docs/benchmarks.md#filter-aware-qu
 | Guide | What you’ll find |
 | --- | --- |
 | [Build and use Vector DB](docs/usage.md) | Platform setup, CLI and Python examples, batch search, persistent read sessions |
+| [Embedded SDK](docs/sdk.md) | Shared C library, Python and Node.js bindings, and application integration |
 | [Local RAG tutorial](docs/local-rag.md) | Index real documents, rerank passages, and generate answers from cited passages offline after setup |
 | [Engine design](docs/architecture.md) | File format, recovery, HNSW, and planner behavior |
 | [Benchmarks](docs/benchmarks.md) | Filtered and unfiltered results, recall, and reproduction |
