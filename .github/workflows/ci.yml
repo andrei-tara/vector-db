@@ -138,7 +138,44 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DVDB_BUILTIN_BLINK=ON
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.14.0"
+      - name: Prepare Node-API build files and configure integration tests
+        shell: python
+        run: |
+          import hashlib
+          import io
+          import os
+          from pathlib import Path
+          import subprocess
+          import tarfile
+          from urllib.request import urlopen
+
+          sdk = Path(os.environ["RUNNER_TEMP"]) / "vector-db-node-sdk"
+          sdk.mkdir()
+
+          def download(name, expected):
+              with urlopen(f"https://nodejs.org/dist/v22.14.0/{name}", timeout=60) as response:
+                  content = response.read()
+              if hashlib.sha256(content).hexdigest() != expected:
+                  raise RuntimeError(f"Checksum mismatch for {name}")
+              return content
+
+          headers = download("node-v22.14.0-headers.tar.gz",
+                             "715aedf641a024efdeeccd545ce4acdc4759155e08c32efdfe9069921fcfa86b")
+          with tarfile.open(fileobj=io.BytesIO(headers)) as archive:
+              archive.extractall(sdk, filter="data")
+
+          configure = ["cmake", "-S", ".", "-B", "build", "-DCMAKE_BUILD_TYPE=Release",
+                       "-DBUILD_TESTING=ON", "-DVDB_BUILTIN_BLINK=ON", "-DVDB_BUILD_NODE=ON",
+                       f"-DVDB_NODE_INCLUDE_DIR={sdk / 'node-v22.14.0' / 'include' / 'node'}"]
+          if os.name == "nt":
+              node_lib = sdk / "node.lib"
+              node_lib.write_bytes(download("win-x64/node.lib",
+                                            "65e45757c026c93a170743a811ef1b921ae12d6d9dd62d258bbbca0626687626"))
+              configure.extend(["-A", "x64", f"-DVDB_NODE_IMPORT_LIBRARY={node_lib}"])
+          subprocess.run(configure, check=True)
       - run: cmake --build build --config Release
       - run: ctest --test-dir build -C Release --output-on-failure -V
       - run: cmake --build build --config Release --target vdb-benchmark
