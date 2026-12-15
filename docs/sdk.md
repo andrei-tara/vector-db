@@ -136,6 +136,21 @@ with DocumentCollection("help.vdbcol") as help_center:
     assert help_center.search("password recovery", tag=8) == []
 ```
 
+The same exchange is available as runnable [Python](../examples/editable_collection.py)
+and [TypeScript](../examples/editable_collection.cts) examples. With the shared
+library and addon built under `build`, run these from the checkout with Python
+3.10+ and Node.js 22.7+. Set `PYTHONPATH` to `bindings/python` as shown, or
+install the Python wrapper first. Start with a new `help.vdbcol` path.
+
+```sh
+PYTHONPATH=bindings/python python -m examples.editable_collection create help.vdbcol
+node --experimental-strip-types examples/editable_collection.cts help.vdbcol
+PYTHONPATH=bindings/python python -m examples.editable_collection verify help.vdbcol
+```
+
+In PowerShell, set `$env:PYTHONPATH = "bindings/python"` once, then run the
+Python commands starting with `python`.
+
 An upsert replaces the text, tag, and all chunks for that ID. Deleting an
 absent ID is safe to retry. Search uses exact squared L2 on the selected
 tag (or all tags when omitted). Each result contains the document ID,
@@ -149,6 +164,20 @@ or replacing a collection file yourself. The
 [CLI text snapshot commands](usage.md) use a separate file format.
 
 ### Compact a collection
+
+Automatic compaction runs after a committed upsert or delete when at
+least half of the log's record bytes are obsolete and at least **8 MiB**
+can be reclaimed. The triggering write performs the
+rewrite, so it can take longer and briefly delay queries waiting on the
+collection lock. Queries do not trigger compaction. If the rewrite
+fails, the committed write stays valid and that handle retries after
+another threshold's worth of bytes has been appended.
+
+Configure the minimum on a writer with
+`help_center.set_auto_compaction(min_obsolete_bytes)` in Python or
+`help.setAutoCompaction(minObsoleteBytes)` in Node.js. Use zero to
+disable automatic compaction on that handle and compact on demand.
+The setting lasts until the handle closes.
 
 Call `help_center.compact()` in Python or `help.compact()` in Node.js.
 Python returns `before_bytes` and `after_bytes` as integers. Node.js
@@ -167,7 +196,8 @@ The collection data is still stored in the single `.vdbcol` file. Update
 all SDK clients before compacting an older collection. An actual rewrite
 uses a new header version to identify the replacement.
 
-[SciFact compaction benchmark](benchmarks.md#document-collection-compaction)
+[Manual compaction benchmark](benchmarks.md#document-collection-compaction) ·
+[Automatic compaction benchmark](benchmarks.md#automatic-compaction-under-load)
 
 With `-DBUILD_TESTING=ON -DVDB_BUILD_NODE=ON`, CTest exercises edits and
 reopening from both languages, as well as incomplete-tail recovery and

@@ -42,6 +42,7 @@ def read_jsonl(path):
 
 def build_history(path, documents, rounds):
     with DocumentCollection.create(path, chunk_tokens=128) as db:
+        db.set_auto_compaction(0)
         for revision in range(rounds + 1):
             for id, text in documents:
                 content = text if revision == 0 else f"{text}\nRevision {revision}."

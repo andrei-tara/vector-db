@@ -240,6 +240,7 @@ class DocumentCollection:
         self._upsert = bind("upsert", C.c_int32, C.c_void_p, C.c_uint64, C.c_uint32, C.c_char_p)
         self._delete = bind("delete", C.c_int32, C.c_void_p, C.c_uint64)
         self._compact = bind("compact", C.c_int32, C.c_void_p, C.POINTER(_CompactionStats))
+        self._set_auto_compaction = bind("set_auto_compaction", C.c_int32, C.c_void_p, C.c_uint64)
         self._search = bind("search", C.c_int32, C.c_void_p, C.c_char_p, C.c_size_t,
                             C.POINTER(C.c_uint32), C.POINTER(C.POINTER(_DocumentHit)), C.POINTER(C.c_size_t))
         self._free_results = bind("results_free", None, C.POINTER(_DocumentHit), C.c_size_t)
@@ -275,6 +276,13 @@ class DocumentCollection:
             self._require_open()
             self._sdk.check(self._compact(self._handle, C.byref(stats)))
         return CompactionStats(stats.before_bytes, stats.after_bytes)
+
+    def set_auto_compaction(self, min_obsolete_bytes: int) -> None:
+        """Configure the minimum obsolete bytes on this handle. Zero disables it."""
+        minimum = _uint(min_obsolete_bytes, C.c_uint64, "min_obsolete_bytes")
+        with self._lock:
+            self._require_open()
+            self._sdk.check(self._set_auto_compaction(self._handle, minimum))
 
     def search(self, query: str, *, k: int = 5, tag: int | None = None) -> list[DocumentHit]:
         limit = _uint(k, C.c_size_t, "k")

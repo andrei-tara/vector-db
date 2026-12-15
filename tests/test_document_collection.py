@@ -111,6 +111,90 @@ class DocumentCollectionTests(unittest.TestCase):
                 self.assertTrue(alias.is_symlink())
                 self.assertEqual(db.search("Restore the staging snapshot.")[0].squared_distance, 0.0)
 
+    def test_automatic_compaction_checks_both_thresholds(self):
+        with DocumentCollection.create(self.path) as db:
+            db.set_auto_compaction(1)
+            for id in range(3):
+                db.upsert(id, "Recovery code alpha.")
+            original = self.path.stat().st_size
+            db.upsert(0, "Recovery code bravo.")
+            grown = self.path.stat().st_size
+            self.assertGreater(grown, original)
+            db.upsert(1, "Recovery code gamma.")
+            self.assertGreater(self.path.stat().st_size, grown)
+            db.upsert(2, "Recovery code delta.")
+            self.assertEqual(self.path.stat().st_size, original)
+            self.assertEqual(db.search("Recovery code delta.")[0].id, 2)
+
+            db.set_auto_compaction(original)
+            db.upsert(0, "Recovery code alpha.")
+            db.upsert(1, "Recovery code bravo.")
+            db.upsert(2, "Recovery code gamma.")
+            self.assertGreater(self.path.stat().st_size, original)
+            db.set_auto_compaction(0)
+            db.delete(1)
+            db.delete(2)
+            self.assertGreater(self.path.stat().st_size, original)
+        with DocumentCollection(self.path) as reopened:
+            self.assertEqual([hit.id for hit in reopened.search("recovery code")], [0])
+
+    def test_compaction_batches_small_records_around_a_large_record(self):
+        with DocumentCollection.create(self.path, chunk_tokens=1) as db:
+            db.upsert(1, "Snapshot.")
+            db.upsert(2, "Recovery " * 1100)
+            db.upsert(3, "Database.")
+            db.upsert(1, "Backup.")
+            before = db.search("recovery")
+            stats = db.compact()
+            self.assertGreater(stats.after_bytes, 1024 * 1024)
+            self.assertLess(stats.after_bytes, stats.before_bytes)
+        with DocumentCollection(self.path) as reopened:
+            self.assertEqual(reopened.search("recovery"), before)
+
+    def test_write_survives_failed_automatic_compaction(self):
+        with DocumentCollection.create(self.path) as db:
+            db.set_auto_compaction(1)
+            db.upsert(1, "Recovery code alpha.")
+            before = self.path.stat().st_size
+            alias = self.path.with_name("hardlink.vdbcol")
+            os.link(self.path, alias)
+            db.upsert(1, "Recovery code bravo.")
+            self.assertGreater(self.path.stat().st_size, before)
+            with self.assertRaises(VectorDBError):
+                db.compact()
+            self.assertEqual(db.search("Recovery code bravo.")[0].squared_distance, 0)
+            alias.unlink()
+            self.assertEqual(db.compact().after_bytes, before)
+
+    @unittest.skipUnless(os.environ.get("VDB_NODE_ADDON"), "requires a Node-API build")
+    def test_automatic_compaction_reloads_the_other_sdk(self):
+        with DocumentCollection.create(self.path) as python:
+            python.upsert(1, "Recovery code alpha.", tag=7)
+            with DocumentCollection(self.path) as stale:
+                self.run_node("""
+                  const assert = require('node:assert/strict');
+                  const { statSync } = require('node:fs');
+                  const { DocumentCollection } = require('./bindings/node');
+                  const path = process.argv[1];
+                  const db = new DocumentCollection(path);
+                  const size = statSync(path).size;
+                  db.setAutoCompaction(0);
+                  db.upsert(1, 'Recovery code bravo.', { tag: 7 });
+                  assert.ok(statSync(path).size > size);
+                  db.setAutoCompaction(1n);
+                  db.upsert(1, 'Recovery code delta.', { tag: 8 });
+                  assert.equal(statSync(path).size, size);
+                  const before = db.search('Recovery code delta.', { tag: 8 });
+                  assert.equal(before[0].squaredDistance, 0);
+                  db.close();
+                  const reopened = new DocumentCollection(path);
+                  assert.deepEqual(reopened.search('Recovery code delta.', { tag: 8 }), before);
+                  assert.deepEqual(reopened.search('Recovery code alpha.', { tag: 7 }), []);
+                  reopened.close();
+                """)
+                self.assertEqual(stale.search("Recovery code delta.", tag=8)[0].squared_distance, 0)
+                self.assertEqual(stale.search("Recovery code alpha.", tag=7), [])
+
     @unittest.skipUnless(os.environ.get("VDB_NODE_ADDON"), "requires a Node-API build")
     def test_cross_sdk_compaction_invalidates_live_replay_cursor(self):
         query = "Restore the database backup."

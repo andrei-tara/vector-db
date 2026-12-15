@@ -94,6 +94,11 @@ typedef struct {
 /* Replace history with live records while retaining their stored embeddings.
  * Use compaction-aware SDKs for concurrent access to the same pathname. */
 VDB_SDK_API VdbStatus vdb_collection_compact(VdbCollection *collection, VdbCompactionStats *stats);
+/* Set the minimum obsolete bytes on this handle, initially 8 MiB. Zero disables automatic
+ * compaction. A committed write can compact when at least half the log
+ * record bytes are obsolete and the configured minimum has been reached. */
+VDB_SDK_API VdbStatus vdb_collection_set_auto_compaction(VdbCollection *collection,
+                                                        uint64_t min_obsolete_bytes);
 
 /* Results are owned by the caller. Each hit is the closest passage from one
  * document. A NULL tag searches all documents. Results survive handle close. */

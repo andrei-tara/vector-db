@@ -16,7 +16,9 @@
  * frame is a tombstone. Readers recognize a partial final frame by length.
  * Version 2 uses six header bytes for a compaction generation. */
 enum { HEADER_BYTES = 32, FRAME_BYTES = 40, CHECKSUM_BYTES = 8,
-       CHUNK_BYTES = 16 + VDB_TEXT_DIMENSIONS * 4 };
+       CHUNK_BYTES = 16 + VDB_TEXT_DIMENSIONS * 4,
+       AUTO_COMPACT_MIN_BYTES = 8 * 1024 * 1024,
+       COMPACTION_BLOCK_BYTES = 1024 * 1024 };
 static const unsigned char MAGIC_V1[8] = {'V', 'D', 'B', 'C', 'O', 'L', 1, 0};
 static const unsigned char MAGIC_V2[8] = {'V', 'D', 'B', 'C', 'O', 'L', 2, 0};
 #define MAX_GENERATION UINT64_C(0xffffffffffff)
@@ -34,6 +36,7 @@ typedef struct {
     Chunk *chunks;
     size_t count;
     size_t capacity;
+    size_t frame_bytes;
 } Document;
 
 struct VdbCollection {
@@ -46,6 +49,9 @@ struct VdbCollection {
     size_t capacity;
     int64_t end;
     uint64_t generation;
+    uint64_t live_bytes;
+    uint64_t auto_compact_min_bytes;
+    uint64_t auto_retry_after;
 };
 
 static uint64_t digest(const unsigned char *bytes, size_t length)
@@ -120,6 +126,7 @@ static void apply_document(VdbCollection *collection, size_t row, Document *docu
     Document *slot = collection->documents == NULL ? NULL : collection->documents + row;
     bool present = exists(collection, row, document->id);
     if (present) {
+        collection->live_bytes -= slot->frame_bytes;
         free_document(slot);
     }
     if (document->text == NULL) {
@@ -134,6 +141,7 @@ static void apply_document(VdbCollection *collection, size_t row, Document *docu
         }
         ++collection->count;
     }
+    collection->live_bytes += document->frame_bytes;
     *slot = *document;
     *document = (Document){0};
 }
@@ -262,7 +270,8 @@ static VdbStatus read_frames(VdbCollection *collection, VdbFile file, int64_t le
         if ((uint64_t)(length - offset) < bytes + CHECKSUM_BYTES) {
             break;
         }
-        Document document = {.id = vdb_unpack_le(frame, 8), .tag = tag, .count = (size_t)chunks};
+        Document document = {.id = vdb_unpack_le(frame, 8), .tag = tag, .count = (size_t)chunks,
+                             .frame_bytes = FRAME_BYTES + bytes + CHECKSUM_BYTES};
         VdbStatus status = read_payload(file, offset, &document, (size_t)text, bytes);
         if (status == VDB_OK) {
             size_t row = find_document(collection, document.id);
@@ -317,6 +326,8 @@ static VdbStatus catch_up(VdbCollection *collection, VdbFile file, int64_t *leng
         collection->capacity = replacement.capacity;
         collection->generation = generation;
         collection->end = replacement.end;
+        collection->live_bytes = replacement.live_bytes;
+        collection->auto_retry_after = 0;
     } else {
         free_documents(&replacement);
     }
@@ -392,6 +403,7 @@ VdbStatus vdb_collection_open(const char *path, size_t chunk_tokens, VdbCollecti
     }
     collection->end = HEADER_BYTES;
     collection->chunk_tokens = chunk_tokens;
+    collection->auto_compact_min_bytes = AUTO_COMPACT_MIN_BYTES;
     if (chunk_tokens != 0 && !create_file(collection)) {
         vdb_collection_close(collection);
         return VDB_WRITE_FAILED;
@@ -453,6 +465,10 @@ static void encode_chunk(const Chunk *chunk, unsigned char *bytes)
 {
     vdb_pack_le(bytes, 8, chunk->begin);
     vdb_pack_le(bytes + 8, 8, chunk->end);
+    if (vdb_native_little_endian()) {
+        memcpy(bytes + 16, chunk->vector, sizeof(chunk->vector));
+        return;
+    }
     for (size_t i = 0; i < VDB_TEXT_DIMENSIONS; ++i) {
         uint32_t bits;
         memcpy(&bits, chunk->vector + i, sizeof(bits));
@@ -471,17 +487,9 @@ static bool frame_size(const Document *document, size_t text, int64_t offset, si
     return true;
 }
 
-static VdbStatus write_frame(VdbFile file, int64_t *end, const Document *document, size_t text)
+static void encode_frame(unsigned char *frame, size_t size, const Document *document, size_t text)
 {
-    size_t size;
-    if (!frame_size(document, text, *end, &size)) {
-        return VDB_WRITE_FAILED;
-    }
     size_t payload = size - FRAME_BYTES - CHECKSUM_BYTES;
-    unsigned char *frame = malloc(size);
-    if (frame == NULL) {
-        return VDB_ALLOCATION_FAILED;
-    }
     vdb_pack_le(frame, 8, document->id);
     vdb_pack_le(frame + 8, 8, text);
     vdb_pack_le(frame + 16, 8, document->count);
@@ -495,6 +503,19 @@ static VdbStatus write_frame(VdbFile file, int64_t *end, const Document *documen
         encode_chunk(document->chunks + i, body + text + i * CHUNK_BYTES);
     }
     vdb_pack_le(body + payload, CHECKSUM_BYTES, digest(body, payload));
+}
+
+static VdbStatus write_frame(VdbFile file, int64_t *end, const Document *document, size_t text)
+{
+    size_t size;
+    if (!frame_size(document, text, *end, &size)) {
+        return VDB_WRITE_FAILED;
+    }
+    unsigned char *frame = malloc(size);
+    if (frame == NULL) {
+        return VDB_ALLOCATION_FAILED;
+    }
+    encode_frame(frame, size, document, text);
     bool ok = vdb_file_write_at(file, frame, size, *end);
     free(frame);
     if (!ok) {
@@ -502,6 +523,21 @@ static VdbStatus write_frame(VdbFile file, int64_t *end, const Document *documen
     }
     *end += (int64_t)size;
     return VDB_OK;
+}
+
+static VdbStatus rewrite_locked(VdbCollection *collection, VdbFile *file);
+
+static void maybe_compact(VdbCollection *collection, VdbFile *file)
+{
+    uint64_t end = (uint64_t)collection->end;
+    uint64_t obsolete = end - HEADER_BYTES - collection->live_bytes;
+    uint64_t minimum = collection->auto_compact_min_bytes;
+    if (minimum != 0 && obsolete >= minimum && obsolete >= collection->live_bytes &&
+        end >= collection->auto_retry_after && rewrite_locked(collection, file) != VDB_OK) {
+        /* The append is already durable. Back off after a maintenance
+         * failure so subsequent writes can continue without retrying it. */
+        collection->auto_retry_after = (uint64_t)collection->end + minimum;
+    }
 }
 
 static VdbStatus mutate(VdbCollection *collection, Document *document, size_t text)
@@ -526,15 +562,19 @@ static VdbStatus mutate(VdbCollection *collection, Document *document, size_t te
                 }
                 if (status == VDB_OK) {
                     if (vdb_file_sync(file)) {
+                        document->frame_bytes = (size_t)(end - collection->end);
                         collection->end = end;
                         apply_document(collection, row, document);
+                        maybe_compact(collection, &file);
                     } else {
                         status = VDB_WRITE_FAILED;
                     }
                 }
             }
         }
-        vdb_file_close(file);
+        if (file != VDB_FILE_INVALID) {
+            vdb_file_close(file);
+        }
     }
     if (guard != VDB_FILE_INVALID) {
         vdb_file_close(guard);
@@ -574,6 +614,61 @@ VdbStatus vdb_collection_delete(VdbCollection *collection, uint64_t id)
     return collection == NULL ? VDB_INVALID_ARGUMENT : mutate(collection, &document, 0);
 }
 
+VdbStatus vdb_collection_set_auto_compaction(VdbCollection *collection, uint64_t min_obsolete_bytes)
+{
+    if (collection == NULL || min_obsolete_bytes > (uint64_t)INT64_MAX) {
+        return VDB_INVALID_ARGUMENT;
+    }
+    collection->auto_compact_min_bytes = min_obsolete_bytes;
+    collection->auto_retry_after = 0;
+    return VDB_OK;
+}
+
+static VdbStatus write_compacted_frames(const VdbCollection *collection, VdbFile file, int64_t *end)
+{
+    if (collection->count == 0) {
+        return VDB_OK;
+    }
+    size_t capacity = collection->live_bytes < COMPACTION_BLOCK_BYTES
+                      ? (size_t)collection->live_bytes : COMPACTION_BLOCK_BYTES;
+    unsigned char *block = malloc(capacity);
+    if (block == NULL) {
+        return VDB_ALLOCATION_FAILED;
+    }
+    size_t used = 0;
+    VdbStatus status = VDB_OK;
+    for (size_t i = 0; i < collection->count; ++i) {
+        const Document *document = collection->documents + i;
+        size_t bytes = document->frame_bytes, text = strlen(document->text) + 1;
+        if (bytes > capacity - used && used != 0) {
+            if (!vdb_file_write_at(file, block, used, *end)) {
+                status = VDB_WRITE_FAILED;
+                break;
+            }
+            *end += (int64_t)used;
+            used = 0;
+        }
+        if (bytes <= capacity) {
+            encode_frame(block + used, bytes, document, text);
+            used += bytes;
+        } else {
+            status = write_frame(file, end, document, text);
+            if (status != VDB_OK) {
+                break;
+            }
+        }
+    }
+    if (status == VDB_OK && used != 0) {
+        if (vdb_file_write_at(file, block, used, *end)) {
+            *end += (int64_t)used;
+        } else {
+            status = VDB_WRITE_FAILED;
+        }
+    }
+    free(block);
+    return status;
+}
+
 static VdbStatus write_compacted(VdbCollection *collection, VdbFile *source, char *path)
 {
     VdbFile file = vdb_file_temporary(path);
@@ -585,11 +680,7 @@ static VdbStatus write_compacted(VdbCollection *collection, VdbFile *source, cha
     int64_t end = HEADER_BYTES;
     if (vdb_file_prepare_replacement(*source, file, collection->path) &&
         write_header(file, collection, generation)) {
-        status = VDB_OK;
-        for (size_t i = 0; i < collection->count && status == VDB_OK; ++i) {
-            const Document *document = collection->documents + i;
-            status = write_frame(file, &end, document, strlen(document->text) + 1);
-        }
+        status = write_compacted_frames(collection, file, &end);
         if (status == VDB_OK && !vdb_file_sync(file)) {
             status = VDB_WRITE_FAILED;
         }
@@ -605,12 +696,27 @@ static VdbStatus write_compacted(VdbCollection *collection, VdbFile *source, cha
         if (closed && vdb_file_replace(path, collection->path)) {
             collection->generation = generation;
             collection->end = end;
+            collection->auto_retry_after = 0;
             status = vdb_file_sync_directory(collection->path) ? VDB_OK : VDB_WRITE_FAILED;
         } else {
             status = VDB_WRITE_FAILED;
         }
     }
     (void)vdb_file_remove_temp(path);
+    return status;
+}
+
+static VdbStatus rewrite_locked(VdbCollection *collection, VdbFile *file)
+{
+    if (collection->generation == MAX_GENERATION) {
+        return VDB_WRITE_FAILED;
+    }
+    char *temporary = suffixed_path(collection->path, ".tmp.XXXXXX");
+    if (temporary == NULL) {
+        return VDB_ALLOCATION_FAILED;
+    }
+    VdbStatus status = write_compacted(collection, file, temporary);
+    free(temporary);
     return status;
 }
 
@@ -621,25 +727,9 @@ static VdbStatus compact_locked(VdbCollection *collection, VdbFile *file, VdbCom
     if (status != VDB_OK) {
         return status;
     }
-    int64_t compacted = HEADER_BYTES;
-    for (size_t i = 0; i < collection->count; ++i) {
-        const Document *document = collection->documents + i;
-        size_t bytes;
-        if (!frame_size(document, strlen(document->text) + 1, compacted, &bytes)) {
-            return VDB_WRITE_FAILED;
-        }
-        compacted += (int64_t)bytes;
-    }
+    int64_t compacted = HEADER_BYTES + (int64_t)collection->live_bytes;
     if (compacted < length) {
-        if (collection->generation == MAX_GENERATION) {
-            return VDB_WRITE_FAILED;
-        }
-        char *temporary = suffixed_path(collection->path, ".tmp.XXXXXX");
-        if (temporary == NULL) {
-            return VDB_ALLOCATION_FAILED;
-        }
-        status = write_compacted(collection, file, temporary);
-        free(temporary);
+        status = rewrite_locked(collection, file);
     }
     if (status == VDB_OK) {
         *stats = (VdbCompactionStats){.before_bytes = (uint64_t)length, .after_bytes = (uint64_t)compacted};

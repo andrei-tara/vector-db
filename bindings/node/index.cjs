@@ -16,14 +16,14 @@ function vector(values) {
     : Float32Array.from(values);
 }
 
-function uint64Id(id) {
-  if (typeof id === 'bigint') {
-    return id;
+function uint64(value, label = 'ID') {
+  if (typeof value === 'bigint') {
+    return value;
   }
-  if (!Number.isSafeInteger(id)) {
-    throw new TypeError('Use an integer or a BigInt for the ID');
+  if (!Number.isSafeInteger(value)) {
+    throw new TypeError(`Use an integer or a BigInt for ${label}`);
   }
-  return BigInt(id);
+  return BigInt(value);
 }
 
 class ReadSession {
@@ -66,7 +66,7 @@ class VectorDB {
   }
 
   add(id, values, { tag = 0 } = {}) {
-    native.add(this.#path, uint64Id(id), tag, vector(values));
+    native.add(this.#path, uint64(id), tag, vector(values));
   }
 
   readSession({ ef = 0, reorderGraph = false } = {}) {
@@ -89,15 +89,19 @@ class DocumentCollection {
   }
 
   upsert(id, text, { tag = 0 } = {}) {
-    native.upsertDocument(this.#handle, uint64Id(id), tag, text);
+    native.upsertDocument(this.#handle, uint64(id), tag, text);
   }
 
   delete(id) {
-    native.deleteDocument(this.#handle, uint64Id(id));
+    native.deleteDocument(this.#handle, uint64(id));
   }
 
   compact() {
     return native.compactCollection(this.#handle);
+  }
+
+  setAutoCompaction(minObsoleteBytes) {
+    native.setAutoCompaction(this.#handle, uint64(minObsoleteBytes, 'minObsoleteBytes'));
   }
 
   search(query, { k = 5, tag = null } = {}) {

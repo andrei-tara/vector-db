@@ -41,6 +41,7 @@ export class DocumentCollection {
     upsert(id: number | bigint, text: string, options?: { tag?: number }): void;
     delete(id: number | bigint): void;
     compact(): CompactionStats;
+    setAutoCompaction(minObsoleteBytes: number | bigint): void;
     search(query: string, options?: { k?: number; tag?: number | null }): DocumentHit[];
     close(): void;
 }

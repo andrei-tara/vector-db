@@ -361,10 +361,10 @@ static napi_value close_collection(napi_env env, napi_callback_info info)
     return undefined(env);
 }
 
-static bool collection_id(napi_env env, napi_value value, uint64_t *id)
+static bool uint64_value(napi_env env, napi_value value, uint64_t *number)
 {
     bool lossless;
-    return napi_get_value_bigint_uint64(env, value, id, &lossless) == napi_ok && lossless;
+    return napi_get_value_bigint_uint64(env, value, number, &lossless) == napi_ok && lossless;
 }
 
 static napi_value upsert_document(napi_env env, napi_callback_info info)
@@ -372,7 +372,7 @@ static napi_value upsert_document(napi_env env, napi_callback_info info)
     napi_value args[4];
     size_t tag;
     uint64_t id;
-    if (!arguments(env, info, 4, args) || !collection_id(env, args[1], &id) ||
+    if (!arguments(env, info, 4, args) || !uint64_value(env, args[1], &id) ||
         !size_value(env, args[2], &tag) || tag > UINT32_MAX) {
         return error(env, "Expected a collection, uint64 ID, uint32 tag, and document text");
     }
@@ -393,7 +393,7 @@ static napi_value delete_document(napi_env env, napi_callback_info info)
 {
     napi_value args[2];
     uint64_t id;
-    if (!arguments(env, info, 2, args) || !collection_id(env, args[1], &id)) {
+    if (!arguments(env, info, 2, args) || !uint64_value(env, args[1], &id)) {
         return error(env, "Expected a collection and uint64 ID");
     }
     CollectionHandle *handle = unwrap_collection(env, args[0]);
@@ -425,6 +425,21 @@ static napi_value compact_collection(napi_env env, napi_callback_info info)
         return error(env, "Could not encode compaction statistics");
     }
     return output;
+}
+
+static napi_value set_auto_compaction(napi_env env, napi_callback_info info)
+{
+    napi_value args[2];
+    uint64_t minimum;
+    if (!arguments(env, info, 2, args) || !uint64_value(env, args[1], &minimum)) {
+        return error(env, "Expected a collection and a uint64 byte count");
+    }
+    CollectionHandle *handle = unwrap_collection(env, args[0]);
+    if (handle == NULL || handle->collection == NULL) {
+        return error(env, "The document collection is closed");
+    }
+    VdbStatus status = vdb_collection_set_auto_compaction(handle->collection, minimum);
+    return status == VDB_OK ? undefined(env) : status_error(env, status);
 }
 
 static bool set_number(napi_env env, napi_value object, const char *name, double number)
@@ -504,7 +519,7 @@ NAPI_MODULE_INIT()
         METHOD("search", search),
         METHOD("openCollection", open_collection), METHOD("closeCollection", close_collection),
         METHOD("upsertDocument", upsert_document), METHOD("deleteDocument", delete_document),
-        METHOD("compactCollection", compact_collection),
+        METHOD("compactCollection", compact_collection), METHOD("setAutoCompaction", set_auto_compaction),
         METHOD("searchDocuments", search_documents),
     };
     return napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties) == napi_ok
