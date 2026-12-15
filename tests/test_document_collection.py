@@ -65,6 +65,101 @@ class DocumentCollectionTests(unittest.TestCase):
             DocumentCollection(self.path).close()
         self.assertEqual(corrupt.exception.status, 8)
 
+    def test_compaction_removes_interrupted_tail_and_all_deleted_records(self):
+        with DocumentCollection.create(self.path) as collection:
+            collection.upsert(1, "Reset your account password.", tag=1)
+            collection.delete(1)
+            collection.upsert(2, "Restore the database backup.", tag=2)
+        self.path.write_bytes(self.path.read_bytes()[:-7])
+        before = self.path.stat().st_size
+        with DocumentCollection(self.path) as collection:
+            stats = collection.compact()
+            self.assertEqual(stats.before_bytes, before)
+            self.assertEqual(stats.after_bytes, self.path.stat().st_size)
+            self.assertLess(stats.after_bytes, before)
+            self.assertEqual(collection.search("database backup"), [])
+            self.assertEqual(collection.compact().before_bytes, stats.after_bytes)
+        with DocumentCollection(self.path) as reopened:
+            self.assertEqual(reopened.search("password"), [])
+            reopened.upsert(1, "Use a recovery code.", tag=1)
+            self.assertEqual(reopened.search("recovery code")[0].id, 1)
+
+    def test_compaction_leaves_corrupt_log_in_place(self):
+        with DocumentCollection.create(self.path) as reader:
+            reader.upsert(1, "Reset your account password.")
+            with DocumentCollection(self.path) as writer:
+                writer.upsert(1, "Use an account recovery code.")
+            complete = self.path.read_bytes()
+            damaged = complete[:-1] + bytes([complete[-1] ^ 1])
+            self.path.write_bytes(damaged)
+            with self.assertRaises(VectorDBError) as corrupt:
+                reader.compact()
+            self.assertEqual(corrupt.exception.status, 8)
+            self.assertEqual(self.path.read_bytes(), damaged)
+
+    @unittest.skipIf(os.name == "nt", "creating symlinks on Windows may require developer mode")
+    def test_compaction_uses_the_collection_target_when_opened_through_a_symlink(self):
+        with DocumentCollection.create(self.path) as db:
+            db.upsert(4, "Restore the database backup.")
+            db.upsert(4, "Restore the staging snapshot.")
+            alias = self.path.with_name("alias.vdbcol")
+            alias.symlink_to(self.path)
+            with DocumentCollection(alias) as other:
+                stats = other.compact()
+                self.assertLess(stats.after_bytes, stats.before_bytes)
+                self.assertEqual(self.path.stat().st_size, stats.after_bytes)
+                self.assertTrue(alias.is_symlink())
+                self.assertEqual(db.search("Restore the staging snapshot.")[0].squared_distance, 0.0)
+
+    @unittest.skipUnless(os.environ.get("VDB_NODE_ADDON"), "requires a Node-API build")
+    def test_cross_sdk_compaction_invalidates_live_replay_cursor(self):
+        query = "Restore the database backup."
+        with DocumentCollection.create(self.path) as writer:
+            writer.upsert(9, "Old backup instruction.", tag=2)
+            stale_size = self.path.stat().st_size
+            with DocumentCollection(self.path) as stale:
+                writer.delete(9)
+                writer.upsert(2**64 - 1, query, tag=7)
+                writer.upsert(8, "Review snapshot retention rules.", tag=7)
+                writer.upsert(7, "Reset the account password.", tag=7)
+                expected = writer.search(query, k=10, tag=7)
+                self.run_node("""
+                  const assert = require('node:assert/strict');
+                  const { DocumentCollection } = require('./bindings/node');
+                  const db = new DocumentCollection(process.argv[1]);
+                  const query = 'Restore the database backup.';
+                  const before = db.search(query, { tag: 7 });
+                  assert.equal(before[0].id, 2n**64n - 1n);
+                  const { beforeBytes, afterBytes } = db.compact();
+                  assert.ok(beforeBytes > afterBytes);
+                  assert.deepEqual(db.search(query, { tag: 7 }), before);
+                  assert.deepEqual(db.search(query, { tag: 2 }), []);
+                  db.close();
+                  const reopened = new DocumentCollection(process.argv[1]);
+                  assert.deepEqual(reopened.search(query, { tag: 7 }), before);
+                  reopened.close();
+                """)
+                # The replacement is larger than the stale cursor. Observing
+                # file length alone would replay from within a frame.
+                self.assertGreater(self.path.stat().st_size, stale_size)
+                self.assertEqual(stale.search(query, k=10, tag=7), expected)
+                self.assertEqual(stale.search(query, tag=2), [])
+                self.assertEqual(writer.search(query, k=10, tag=7), expected)
+                stale.delete(8)
+                stats = stale.compact()
+                self.assertLess(stats.after_bytes, stats.before_bytes)
+                self.assertEqual(writer.search(query, k=10, tag=7), [hit for hit in expected if hit.id != 8])
+        self.run_node("""
+          const assert = require('node:assert/strict');
+          const { DocumentCollection } = require('./bindings/node');
+          const db = new DocumentCollection(process.argv[1]);
+          const ids = db.search('Restore the database backup.', { tag: 7 }).map(hit => hit.id);
+          assert.deepEqual(ids, [2n**64n - 1n, 7n]);
+          const stats = db.compact();
+          assert.equal(stats.beforeBytes, stats.afterBytes);
+          db.close();
+        """)
+
     @unittest.skipUnless(os.environ.get("VDB_NODE_ADDON"), "requires a Node-API build")
     def test_python_and_node_edit_filter_and_reopen(self):
         large_id = 2**64 - 1

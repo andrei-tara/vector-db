@@ -86,6 +86,15 @@ VDB_SDK_API VdbStatus vdb_collection_upsert(VdbCollection *collection, uint64_t 
                                           const char *text);
 VDB_SDK_API VdbStatus vdb_collection_delete(VdbCollection *collection, uint64_t id);
 
+typedef struct {
+    uint64_t before_bytes;
+    uint64_t after_bytes;
+} VdbCompactionStats;
+
+/* Replace history with live records while retaining their stored embeddings.
+ * Use compaction-aware SDKs for concurrent access to the same pathname. */
+VDB_SDK_API VdbStatus vdb_collection_compact(VdbCollection *collection, VdbCompactionStats *stats);
+
 /* Results are owned by the caller. Each hit is the closest passage from one
  * document. A NULL tag searches all documents. Results survive handle close. */
 VDB_SDK_API VdbStatus vdb_collection_search(VdbCollection *collection, const char *query, size_t k,

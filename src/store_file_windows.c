@@ -2,6 +2,7 @@
 #include "platform.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
@@ -54,6 +55,35 @@ static VdbFile open_file(const char *path, DWORD access, DWORD disposition)
 VdbFile vdb_file_open(const char *path, bool writable)
 {
     return open_file(path, GENERIC_READ | (writable ? GENERIC_WRITE : 0), OPEN_EXISTING);
+}
+
+char *vdb_file_real_path(const char *path)
+{
+    VdbFile file = vdb_file_open(path, false);
+    if (file == VDB_FILE_INVALID) {
+        return NULL;
+    }
+    DWORD length = GetFinalPathNameByHandleW(file, NULL, 0, FILE_NAME_NORMALIZED);
+    wchar_t *wide = length == 0 || length > INT_MAX ? NULL : malloc((size_t)length * sizeof(*wide));
+    DWORD written = wide == NULL ? 0 : GetFinalPathNameByHandleW(file, wide, length, FILE_NAME_NORMALIZED);
+    vdb_file_close(file);
+    char *utf8 = NULL;
+    if (written != 0 && written < length) {
+        int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, NULL, 0, NULL, NULL);
+        utf8 = bytes > 0 ? malloc((size_t)bytes) : NULL;
+        if (utf8 != NULL && WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1,
+                                                utf8, bytes, NULL, NULL) != bytes) {
+            free(utf8);
+            utf8 = NULL;
+        }
+    }
+    free(wide);
+    return utf8;
+}
+
+VdbFile vdb_file_open_lock(const char *path)
+{
+    return open_file(path, GENERIC_READ | GENERIC_WRITE, OPEN_ALWAYS);
 }
 
 VdbFile vdb_file_temporary(char *path_template)
@@ -201,6 +231,27 @@ bool vdb_file_publish(const char *temporary, const char *path)
 bool vdb_file_replace(const char *temporary, const char *path)
 {
     return move_file(temporary, path, MOVEFILE_WRITE_THROUGH | MOVEFILE_REPLACE_EXISTING);
+}
+
+bool vdb_file_prepare_replacement(VdbFile source, VdbFile temporary, const char *path)
+{
+    (void)temporary;
+    wchar_t *wide = vdb_wide_path(path);
+    if (wide == NULL) {
+        return false;
+    }
+    DWORD attributes = GetFileAttributesW(wide);
+    free(wide);
+    BY_HANDLE_FILE_INFORMATION info;
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+           GetFileInformationByHandle(source, &info) && info.nNumberOfLinks == 1;
+}
+
+bool vdb_file_sync_directory(const char *path)
+{
+    (void)path;
+    /* The Windows replace operation already requests MOVEFILE_WRITE_THROUGH. */
+    return true;
 }
 
 bool vdb_file_remove_temp(const char *path)

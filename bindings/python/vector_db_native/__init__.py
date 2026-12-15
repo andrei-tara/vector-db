@@ -13,7 +13,7 @@ from threading import Lock
 from weakref import finalize
 
 __all__ = [
-    "DatabaseInfo", "DocumentCollection", "DocumentHit", "ReadSession",
+    "CompactionStats", "DatabaseInfo", "DocumentCollection", "DocumentHit", "ReadSession",
     "SearchHit", "VectorDB", "VectorDBError",
 ]
 
@@ -51,6 +51,12 @@ class DocumentHit:
     passage: str
 
 
+@dataclass(frozen=True)
+class CompactionStats:
+    before_bytes: int
+    after_bytes: int
+
+
 class _Info(C.Structure):
     _fields_ = [("dimensions", C.c_size_t), ("records", C.c_size_t)]
 
@@ -62,6 +68,10 @@ class _Hit(C.Structure):
 class _DocumentHit(C.Structure):
     _fields_ = [("id", C.c_uint64), ("tag", C.c_uint32), ("squared_distance", C.c_double),
                 ("byte_start", C.c_size_t), ("byte_end", C.c_size_t), ("passage", C.c_char_p)]
+
+
+class _CompactionStats(C.Structure):
+    _fields_ = [("before_bytes", C.c_uint64), ("after_bytes", C.c_uint64)]
 
 
 def _utf8(value: str) -> bytes:
@@ -229,6 +239,7 @@ class DocumentCollection:
         close_collection = bind("close", None, C.c_void_p)
         self._upsert = bind("upsert", C.c_int32, C.c_void_p, C.c_uint64, C.c_uint32, C.c_char_p)
         self._delete = bind("delete", C.c_int32, C.c_void_p, C.c_uint64)
+        self._compact = bind("compact", C.c_int32, C.c_void_p, C.POINTER(_CompactionStats))
         self._search = bind("search", C.c_int32, C.c_void_p, C.c_char_p, C.c_size_t,
                             C.POINTER(C.c_uint32), C.POINTER(C.POINTER(_DocumentHit)), C.POINTER(C.c_size_t))
         self._free_results = bind("results_free", None, C.POINTER(_DocumentHit), C.c_size_t)
@@ -256,6 +267,14 @@ class DocumentCollection:
         with self._lock:
             self._require_open()
             self._sdk.check(self._delete(self._handle, id))
+
+    def compact(self) -> CompactionStats:
+        """Reclaim history and return the collection size before and after."""
+        stats = _CompactionStats()
+        with self._lock:
+            self._require_open()
+            self._sdk.check(self._compact(self._handle, C.byref(stats)))
+        return CompactionStats(stats.before_bytes, stats.after_bytes)
 
     def search(self, query: str, *, k: int = 5, tag: int | None = None) -> list[DocumentHit]:
         limit = _uint(k, C.c_size_t, "k")

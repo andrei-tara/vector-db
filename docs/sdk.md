@@ -144,10 +144,30 @@ text. Query text is limited to Blink-8M's 254 WordPiece tokens. Document
 text can span multiple chunks, using the chunk size saved at creation.
 
 Each write appends and syncs a checksummed record. Open clients see newly
-committed records on their next operation. Earlier document versions and
-deletion markers occupy space in the log until compaction is available.
-Close all clients before moving or replacing a collection file. The
+committed records on their next operation. Close all clients before moving
+or replacing a collection file yourself. The
 [CLI text snapshot commands](usage.md) use a separate file format.
+
+### Compact a collection
+
+Call `help_center.compact()` in Python or `help.compact()` in Node.js.
+Python returns `before_bytes` and `after_bytes` as integers. Node.js
+returns `beforeBytes` and `afterBytes` as BigInts.
+
+Compaction writes the live documents and their existing embeddings to a
+temporary file in the same directory, then swaps it into place. It reclaims
+obsolete versions, deletion markers, and any incomplete final record.
+Compaction requires free space for the live data during the rewrite.
+An already compact file stays in place.
+
+Other open clients reload the new log on their next operation. The SDK
+uses a sibling `.vdbcol.lock` file to serialize changes across processes.
+Keep that lock file in place while any client is using the collection.
+The collection data is still stored in the single `.vdbcol` file. Update
+all SDK clients before compacting an older collection. An actual rewrite
+uses a new header version to identify the replacement.
+
+[SciFact compaction benchmark](benchmarks.md#document-collection-compaction)
 
 With `-DBUILD_TESTING=ON -DVDB_BUILD_NODE=ON`, CTest exercises edits and
 reopening from both languages, as well as incomplete-tail recovery and

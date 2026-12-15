@@ -25,6 +25,9 @@ typedef int VdbFile;
 
 /* Handles belong to one store and are used sequentially. Closing releases the lock. */
 VdbFile vdb_file_open(const char *path, bool writable);
+/* Resolve aliases when choosing the lock pathname for an existing file. */
+char *vdb_file_real_path(const char *path);
+VdbFile vdb_file_open_lock(const char *path);
 VdbFile vdb_file_temporary(char *path_template);
 bool vdb_file_lock(VdbFile file, bool exclusive);
 bool vdb_file_info(VdbFile file, int64_t *length, bool *regular);
@@ -38,8 +41,11 @@ bool vdb_file_sync(VdbFile file);
 bool vdb_file_close(VdbFile file);
 /* Publish the initialized header without replacing an existing database. */
 bool vdb_file_publish(const char *temporary, const char *path);
-/* Atomically replace a derived file with a completed sibling temporary file. */
+/* Atomically replace a file with a completed sibling temporary file. */
 bool vdb_file_replace(const char *temporary, const char *path);
+/* Check the replacement target and preserve the file mode on POSIX. */
+bool vdb_file_prepare_replacement(VdbFile source, VdbFile temporary, const char *path);
+bool vdb_file_sync_directory(const char *path);
 bool vdb_file_remove_temp(const char *path);
 
 #endif

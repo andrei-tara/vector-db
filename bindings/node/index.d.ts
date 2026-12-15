@@ -30,11 +30,17 @@ export interface DocumentHit extends SearchHit {
     readonly passage: string;
 }
 
+export interface CompactionStats {
+    readonly beforeBytes: bigint;
+    readonly afterBytes: bigint;
+}
+
 export class DocumentCollection {
     constructor(path: string, options?: { chunkTokens?: number });
     static create(path: string, options?: { chunkTokens?: number }): DocumentCollection;
     upsert(id: number | bigint, text: string, options?: { tag?: number }): void;
     delete(id: number | bigint): void;
+    compact(): CompactionStats;
     search(query: string, options?: { k?: number; tag?: number | null }): DocumentHit[];
     close(): void;
 }

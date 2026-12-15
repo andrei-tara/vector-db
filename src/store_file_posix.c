@@ -1,9 +1,14 @@
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 700
+#endif
+
 #include "store_file.h"
 
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -13,6 +18,16 @@ _Static_assert(sizeof(off_t) >= sizeof(int64_t), "64-bit file offsets are requir
 VdbFile vdb_file_open(const char *path, bool writable)
 {
     return open(path, (writable ? O_RDWR : O_RDONLY) | O_NONBLOCK);
+}
+
+char *vdb_file_real_path(const char *path)
+{
+    return realpath(path, NULL);
+}
+
+VdbFile vdb_file_open_lock(const char *path)
+{
+    return open(path, O_RDWR | O_CREAT | O_NONBLOCK, 0600);
 }
 
 VdbFile vdb_file_temporary(char *path_template)
@@ -113,6 +128,33 @@ bool vdb_file_publish(const char *temporary, const char *path)
 bool vdb_file_replace(const char *temporary, const char *path)
 {
     return rename(temporary, path) == 0;
+}
+
+bool vdb_file_prepare_replacement(VdbFile source, VdbFile temporary, const char *path)
+{
+    struct stat named, opened;
+    return lstat(path, &named) == 0 && fstat(source, &opened) == 0 &&
+           S_ISREG(named.st_mode) && named.st_dev == opened.st_dev && named.st_ino == opened.st_ino &&
+           named.st_nlink == 1 && fchmod(temporary, named.st_mode & 0777) == 0;
+}
+
+bool vdb_file_sync_directory(const char *path)
+{
+    const char *slash = strrchr(path, '/');
+    size_t length = slash == NULL ? 1 : (size_t)(slash - path) + 1;
+    char *directory = malloc(length + 1);
+    if (directory == NULL) {
+        return false;
+    }
+    memcpy(directory, slash == NULL ? "." : path, length);
+    directory[length] = '\0';
+    int fd = open(directory, O_RDONLY);
+    free(directory);
+    if (fd < 0) {
+        return false;
+    }
+    bool ok = fsync(fd) == 0;
+    return close(fd) == 0 && ok;
 }
 
 bool vdb_file_remove_temp(const char *path)

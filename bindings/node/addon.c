@@ -404,6 +404,29 @@ static napi_value delete_document(napi_env env, napi_callback_info info)
     return status == VDB_OK ? undefined(env) : status_error(env, status);
 }
 
+static napi_value compact_collection(napi_env env, napi_callback_info info)
+{
+    napi_value arg;
+    CollectionHandle *handle = arguments(env, info, 1, &arg) ? unwrap_collection(env, arg) : NULL;
+    if (handle == NULL || handle->collection == NULL) {
+        return error(env, "The document collection is closed");
+    }
+    VdbCompactionStats stats;
+    VdbStatus status = vdb_collection_compact(handle->collection, &stats);
+    if (status != VDB_OK) {
+        return status_error(env, status);
+    }
+    napi_value output, before, after;
+    if (napi_create_object(env, &output) != napi_ok ||
+        napi_create_bigint_uint64(env, stats.before_bytes, &before) != napi_ok ||
+        napi_create_bigint_uint64(env, stats.after_bytes, &after) != napi_ok ||
+        napi_set_named_property(env, output, "beforeBytes", before) != napi_ok ||
+        napi_set_named_property(env, output, "afterBytes", after) != napi_ok) {
+        return error(env, "Could not encode compaction statistics");
+    }
+    return output;
+}
+
 static bool set_number(napi_env env, napi_value object, const char *name, double number)
 {
     napi_value value;
@@ -481,6 +504,7 @@ NAPI_MODULE_INIT()
         METHOD("search", search),
         METHOD("openCollection", open_collection), METHOD("closeCollection", close_collection),
         METHOD("upsertDocument", upsert_document), METHOD("deleteDocument", delete_document),
+        METHOD("compactCollection", compact_collection),
         METHOD("searchDocuments", search_documents),
     };
     return napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties) == napi_ok

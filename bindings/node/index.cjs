@@ -96,6 +96,10 @@ class DocumentCollection {
     native.deleteDocument(this.#handle, uint64Id(id));
   }
 
+  compact() {
+    return native.compactCollection(this.#handle);
+  }
+
   search(query, { k = 5, tag = null } = {}) {
     return native.searchDocuments(this.#handle, query, k, tag);
   }
