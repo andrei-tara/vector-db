@@ -1,4 +1,5 @@
 #include "vector_db.h"
+#include "sdk_internal.h"
 #include "vdb.h"
 
 #include <math.h>
@@ -8,13 +9,13 @@
 #ifdef _WIN32
 #include <windows.h>
 static SRWLOCK file_mutex = SRWLOCK_INIT;
-static void lock_files(void) { AcquireSRWLockExclusive(&file_mutex); }
-static void unlock_files(void) { ReleaseSRWLockExclusive(&file_mutex); }
+void vdb_sdk_lock_files(void) { AcquireSRWLockExclusive(&file_mutex); }
+void vdb_sdk_unlock_files(void) { ReleaseSRWLockExclusive(&file_mutex); }
 #else
 #include <pthread.h>
 static pthread_mutex_t file_mutex = PTHREAD_MUTEX_INITIALIZER;
-static void lock_files(void) { pthread_mutex_lock(&file_mutex); }
-static void unlock_files(void) { pthread_mutex_unlock(&file_mutex); }
+void vdb_sdk_lock_files(void) { pthread_mutex_lock(&file_mutex); }
+void vdb_sdk_unlock_files(void) { pthread_mutex_unlock(&file_mutex); }
 #endif
 
 typedef struct {
@@ -46,6 +47,9 @@ const char *vdb_sdk_status_message(VdbStatus status)
     case VDB_WRITE_FAILED: return "Could not create or append to the database";
     case VDB_INDEX_FAILED: return "Could not prepare the HNSW index";
     case VDB_ALLOCATION_FAILED: return "Could not allocate search or snapshot memory";
+    case VDB_MODEL_FAILED: return "Could not load the collection's built-in Blink-8M model";
+    case VDB_TEXT_FAILED: return "Text could not be embedded. Check UTF-8, token count, and empty input";
+    case VDB_CORRUPT_COLLECTION: return "Invalid collection header or damaged document record";
     default: return "Unknown Vector DB status";
     }
 }
@@ -68,9 +72,9 @@ VdbStatus vdb_sdk_create(const char *path, size_t dimensions)
     if (path == NULL || *path == '\0' || dimensions == 0 || dimensions > VDB_MAX_DIMENSIONS) {
         return VDB_INVALID_ARGUMENT;
     }
-    lock_files();
+    vdb_sdk_lock_files();
     bool created = vdb_store_init(path, dimensions);
-    unlock_files();
+    vdb_sdk_unlock_files();
     return created ? VDB_OK : VDB_WRITE_FAILED;
 }
 
@@ -82,7 +86,7 @@ VdbStatus vdb_sdk_add(const char *path, uint64_t id, uint32_t tag,
     }
     /* POSIX record locks coordinate processes. The mutex also coordinates
      * calls from multiple threads within this SDK instance. */
-    lock_files();
+    vdb_sdk_lock_files();
     VdbStore *store = vdb_store_open(path, true);
     VdbStatus status = VDB_OPEN_FAILED;
     if (store != NULL) {
@@ -92,7 +96,7 @@ VdbStatus vdb_sdk_add(const char *path, uint64_t id, uint32_t tag,
         }
         vdb_store_close(store);
     }
-    unlock_files();
+    vdb_sdk_unlock_files();
     return status;
 }
 
@@ -171,9 +175,9 @@ VdbStatus vdb_sdk_refresh(VdbReader *reader)
         return VDB_INVALID_ARGUMENT;
     }
     Snapshot replacement = {0};
-    lock_files();
+    vdb_sdk_lock_files();
     VdbStatus status = load_snapshot(reader, &replacement);
-    unlock_files();
+    vdb_sdk_unlock_files();
     if (status == VDB_OK) {
         close_snapshot(reader->snapshot);
         reader->snapshot = replacement;

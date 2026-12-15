@@ -16,6 +16,16 @@ function vector(values) {
     : Float32Array.from(values);
 }
 
+function uint64Id(id) {
+  if (typeof id === 'bigint') {
+    return id;
+  }
+  if (!Number.isSafeInteger(id)) {
+    throw new TypeError('Use an integer or a BigInt for the ID');
+  }
+  return BigInt(id);
+}
+
 class ReadSession {
   #handle;
 
@@ -56,13 +66,7 @@ class VectorDB {
   }
 
   add(id, values, { tag = 0 } = {}) {
-    if (typeof id !== 'bigint') {
-      if (!Number.isSafeInteger(id)) {
-        throw new TypeError('Use an integer or a BigInt for the ID');
-      }
-      id = BigInt(id);
-    }
-    native.add(this.#path, id, tag, vector(values));
+    native.add(this.#path, uint64Id(id), tag, vector(values));
   }
 
   readSession({ ef = 0, reorderGraph = false } = {}) {
@@ -70,4 +74,36 @@ class VectorDB {
   }
 }
 
+class DocumentCollection {
+  #handle;
+
+  constructor(path, { chunkTokens } = {}) {
+    if (chunkTokens === 0) {
+      throw new RangeError('chunkTokens must be positive');
+    }
+    this.#handle = native.openCollection(resolve(path), chunkTokens === undefined ? 0 : chunkTokens);
+  }
+
+  static create(path, { chunkTokens = 128 } = {}) {
+    return new DocumentCollection(path, { chunkTokens });
+  }
+
+  upsert(id, text, { tag = 0 } = {}) {
+    native.upsertDocument(this.#handle, uint64Id(id), tag, text);
+  }
+
+  delete(id) {
+    native.deleteDocument(this.#handle, uint64Id(id));
+  }
+
+  search(query, { k = 5, tag = null } = {}) {
+    return native.searchDocuments(this.#handle, query, k, tag);
+  }
+
+  close() {
+    native.closeCollection(this.#handle);
+  }
+}
+
 exports.VectorDB = VectorDB;
+exports.DocumentCollection = DocumentCollection;

@@ -93,7 +93,8 @@ with TemporaryDirectory() as directory:
 
 To keep searches in-process, use the [embedded SDK](docs/sdk.md). Python,
 Node.js, and C can open the same database files and reuse a read session
-across queries.
+across queries. The [editable document collection](docs/sdk.md#editable-offline-document-collections)
+adds local Blink-8M text search, tag filters, updates, and deletes.
 
 ## When the planner switches
 

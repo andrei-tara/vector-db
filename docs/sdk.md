@@ -1,9 +1,9 @@
 # Embedded SDK
 
 The embedded SDK calls Vector DB’s shared C library in the application
-process. Python, Node.js, and C applications can write and query the same
-`.vdb` files as the CLI. Version 1 supports creating a database, appending
-vectors with a numeric tag, and opening a reusable read session.
+process. Python, Node.js, and C can share a vector database or an editable
+document collection. The vector API works with the same `.vdb` files as
+the CLI and supports reusable read sessions.
 
 ## Build
 
@@ -92,6 +92,63 @@ with C ABI version 1. C and C++ callers can link it directly. Rust, .NET,
 and Java can bind the same API through their native interop mechanisms.
 Keep the Node addon and shared library together when deploying them.
 
-The SDK is available as a source build. The [native text commands](usage.md)
-cover local document indexing and Blink-8M text search. They use a document
-index distinct from the SDK's vector files.
+## Editable offline document collections
+
+On Windows, Linux, and macOS the shared library includes the checked-in
+Blink-8M model. Once built, the SDK chunks and embeds text locally. Use
+the library with the Python or Node.js binding from the same checkout.
+The collection can move between these platforms as a single `.vdbcol` file.
+
+Create a collection and add help-center documents in Python.
+
+```python
+from vector_db_native import DocumentCollection
+
+with DocumentCollection.create("help.vdbcol", chunk_tokens=128) as help_center:
+    help_center.upsert(101, "Restore the database from a scheduled backup.", tag=7)
+    help_center.upsert(102, "Reset your password using the account recovery email.", tag=8)
+```
+
+Open the file in Node.js, search within one tag, then update and delete
+documents.
+
+```javascript
+const { DocumentCollection } = require("./bindings/node");
+
+const help = new DocumentCollection("help.vdbcol");
+try {
+    const [hit] = help.search("How do I restore a database backup?", { k: 1, tag: 7 });
+    console.log(hit.passage);
+    help.upsert(101, "Restore the snapshot to a staging database first.", { tag: 7 });
+    help.delete(102);
+} finally {
+    help.close();
+}
+```
+
+Reopen the file in Python. The same `upsert` and `delete` operations are
+available in either client.
+
+```python
+with DocumentCollection("help.vdbcol") as help_center:
+    hit, = help_center.search("Restore the snapshot to a staging database first.", tag=7)
+    assert hit.id == 101
+    assert help_center.search("password recovery", tag=8) == []
+```
+
+An upsert replaces the text, tag, and all chunks for that ID. Deleting an
+absent ID is safe to retry. Search uses exact squared L2 on the selected
+tag (or all tags when omitted). Each result contains the document ID,
+tag, score, and best passage with byte offsets in the original UTF-8
+text. Query text is limited to Blink-8M's 254 WordPiece tokens. Document
+text can span multiple chunks, using the chunk size saved at creation.
+
+Each write appends and syncs a checksummed record. Open clients see newly
+committed records on their next operation. Earlier document versions and
+deletion markers occupy space in the log until compaction is available.
+Close all clients before moving or replacing a collection file. The
+[CLI text snapshot commands](usage.md) use a separate file format.
+
+With `-DBUILD_TESTING=ON -DVDB_BUILD_NODE=ON`, CTest exercises edits and
+reopening from both languages, as well as incomplete-tail recovery and
+corruption detection.

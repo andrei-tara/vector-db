@@ -12,7 +12,10 @@ import sys
 from threading import Lock
 from weakref import finalize
 
-__all__ = ["DatabaseInfo", "ReadSession", "SearchHit", "VectorDB", "VectorDBError"]
+__all__ = [
+    "DatabaseInfo", "DocumentCollection", "DocumentHit", "ReadSession",
+    "SearchHit", "VectorDB", "VectorDBError",
+]
 
 _LIBRARY_NAME = {"darwin": "libvector_db.dylib", "win32": "vector_db.dll"}.get(sys.platform, "libvector_db.so")
 _DEFAULT_LIBRARY = (Path(__file__).resolve().parent / "../../../build" / _LIBRARY_NAME).resolve()
@@ -38,12 +41,34 @@ class SearchHit:
     squared_distance: float
 
 
+@dataclass(frozen=True)
+class DocumentHit:
+    id: int
+    tag: int
+    squared_distance: float
+    byte_start: int
+    byte_end: int
+    passage: str
+
+
 class _Info(C.Structure):
     _fields_ = [("dimensions", C.c_size_t), ("records", C.c_size_t)]
 
 
 class _Hit(C.Structure):
     _fields_ = [("id", C.c_uint64), ("squared_distance", C.c_double)]
+
+
+class _DocumentHit(C.Structure):
+    _fields_ = [("id", C.c_uint64), ("tag", C.c_uint32), ("squared_distance", C.c_double),
+                ("byte_start", C.c_size_t), ("byte_end", C.c_size_t), ("passage", C.c_char_p)]
+
+
+def _utf8(value: str) -> bytes:
+    encoded = value.encode("utf-8")
+    if b"\0" in encoded:
+        raise ValueError("Text and paths cannot contain NUL")
+    return encoded
 
 
 def _uint(value, ctype, label):
@@ -108,9 +133,7 @@ class VectorDB:
 
     def __init__(self, path: str | Path, *, library: str | Path | None = None) -> None:
         self.path = Path(path).expanduser().absolute()
-        self._path = str(self.path).encode("utf-8")
-        if b"\0" in self._path:
-            raise ValueError("The database path contains a null byte")
+        self._path = _utf8(str(self.path))
         self._sdk = _Library(library)
 
     def create(self, *, dimensions: int) -> None:
@@ -177,6 +200,85 @@ class ReadSession:
             self._finalize()
 
     def __enter__(self) -> ReadSession:
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.close()
+
+
+class DocumentCollection:
+    """Editable local collection using the SDK's built-in Blink-8M model."""
+
+    def __init__(self, path: str | Path, *, library: str | Path | None = None,
+                 chunk_tokens: int | None = None) -> None:
+        self.path = Path(path).expanduser().absolute()
+        tokens = 0 if chunk_tokens is None else _uint(chunk_tokens, C.c_size_t, "chunk_tokens")
+        if chunk_tokens is not None and tokens == 0:
+            raise ValueError("chunk_tokens must be positive")
+        self._sdk = _Library(library)
+        self._lock = Lock()
+        self._handle = C.c_void_p()
+
+        def bind(name, result, *arguments):
+            function = getattr(self._sdk.lib, f"vdb_collection_{name}")
+            function.restype = result
+            function.argtypes = arguments
+            return function
+
+        open_collection = bind("open", C.c_int32, C.c_char_p, C.c_size_t, C.POINTER(C.c_void_p))
+        close_collection = bind("close", None, C.c_void_p)
+        self._upsert = bind("upsert", C.c_int32, C.c_void_p, C.c_uint64, C.c_uint32, C.c_char_p)
+        self._delete = bind("delete", C.c_int32, C.c_void_p, C.c_uint64)
+        self._search = bind("search", C.c_int32, C.c_void_p, C.c_char_p, C.c_size_t,
+                            C.POINTER(C.c_uint32), C.POINTER(C.POINTER(_DocumentHit)), C.POINTER(C.c_size_t))
+        self._free_results = bind("results_free", None, C.POINTER(_DocumentHit), C.c_size_t)
+        self._sdk.check(open_collection(_utf8(str(self.path)), tokens, C.byref(self._handle)))
+        self._finalize = finalize(self, close_collection, self._handle)
+
+    @classmethod
+    def create(cls, path: str | Path, *, chunk_tokens: int = 128,
+               library: str | Path | None = None) -> DocumentCollection:
+        return cls(path, chunk_tokens=_uint(chunk_tokens, C.c_size_t, "chunk_tokens"), library=library)
+
+    def _require_open(self) -> None:
+        if not self._finalize.alive:
+            raise RuntimeError("The document collection is closed")
+
+    def upsert(self, id: int, text: str, *, tag: int = 0) -> None:
+        id = _uint(id, C.c_uint64, "id")
+        tag = _uint(tag, C.c_uint32, "tag")
+        with self._lock:
+            self._require_open()
+            self._sdk.check(self._upsert(self._handle, id, tag, _utf8(text)))
+
+    def delete(self, id: int) -> None:
+        id = _uint(id, C.c_uint64, "id")
+        with self._lock:
+            self._require_open()
+            self._sdk.check(self._delete(self._handle, id))
+
+    def search(self, query: str, *, k: int = 5, tag: int | None = None) -> list[DocumentHit]:
+        limit = _uint(k, C.c_size_t, "k")
+        if limit == 0:
+            raise ValueError("k must be positive")
+        predicate = None if tag is None else C.byref(C.c_uint32(_uint(tag, C.c_uint32, "tag")))
+        hits = C.POINTER(_DocumentHit)()
+        count = C.c_size_t()
+        with self._lock:
+            self._require_open()
+            self._sdk.check(self._search(self._handle, _utf8(query), limit, predicate,
+                                         C.byref(hits), C.byref(count)))
+        try:
+            return [DocumentHit(hit.id, hit.tag, hit.squared_distance, hit.byte_start, hit.byte_end,
+                                hit.passage.decode("utf-8")) for hit in hits[:count.value]]
+        finally:
+            self._free_results(hits, count.value)
+
+    def close(self) -> None:
+        with self._lock:
+            self._finalize()
+
+    def __enter__(self) -> DocumentCollection:
         return self
 
     def __exit__(self, *_exc) -> None:

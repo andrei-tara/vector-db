@@ -43,7 +43,7 @@ static bool size_value(napi_env env, napi_value value, size_t *number)
     return true;
 }
 
-static char *path_value(napi_env env, napi_value value)
+static char *string_value(napi_env env, napi_value value)
 {
     size_t length;
     if (napi_get_value_string_utf8(env, value, NULL, 0, &length) != napi_ok || length == SIZE_MAX) {
@@ -106,7 +106,7 @@ static napi_value create(napi_env env, napi_callback_info info)
     if (!arguments(env, info, 2, args) || !size_value(env, args[1], &dimensions)) {
         return error(env, "Expected a path and dimensions");
     }
-    char *path = path_value(env, args[0]);
+    char *path = string_value(env, args[0]);
     if (path == NULL) {
         return error(env, "Expected a valid database path");
     }
@@ -128,7 +128,7 @@ static napi_value add(napi_env env, napi_callback_info info)
         !vector_value(env, args[3], &vector, &dimensions)) {
         return error(env, "Expected a path, uint64 ID, uint32 tag, and Float32Array");
     }
-    char *path = path_value(env, args[0]);
+    char *path = string_value(env, args[0]);
     if (path == NULL) {
         return error(env, "Expected a valid database path");
     }
@@ -150,7 +150,7 @@ static napi_value open_reader(napi_env env, napi_callback_info info)
         napi_type_tag_object(env, value, &reader_tag) != napi_ok) {
         return error(env, "Could not create a read session");
     }
-    char *path = path_value(env, args[0]);
+    char *path = string_value(env, args[0]);
     if (path == NULL) {
         return error(env, "Expected a valid database path");
     }
@@ -290,6 +290,184 @@ static napi_value search(napi_env env, napi_callback_info info)
     return output;
 }
 
+typedef struct {
+    VdbCollection *collection;
+} CollectionHandle;
+
+static const napi_type_tag collection_tag = {UINT64_C(0x68ebdf2b288d923f), UINT64_C(0x4c008baca3dfd309)};
+
+static void finalize_collection(napi_env env, void *data, void *hint)
+{
+    (void)env;
+    (void)hint;
+    CollectionHandle *handle = data;
+    vdb_collection_close(handle->collection);
+    free(handle);
+}
+
+static CollectionHandle *unwrap_collection(napi_env env, napi_value value)
+{
+    bool matches;
+    void *data;
+    if (napi_check_object_type_tag(env, value, &collection_tag, &matches) != napi_ok || !matches ||
+        napi_unwrap(env, value, &data) != napi_ok) {
+        return NULL;
+    }
+    return data;
+}
+
+static napi_value open_collection(napi_env env, napi_callback_info info)
+{
+    napi_value args[2], value;
+    size_t tokens;
+    if (!arguments(env, info, 2, args) || !size_value(env, args[1], &tokens)) {
+        return error(env, "Expected a collection path and chunk size");
+    }
+    if (napi_create_object(env, &value) != napi_ok ||
+        napi_type_tag_object(env, value, &collection_tag) != napi_ok) {
+        return error(env, "Could not create a document collection handle");
+    }
+    char *path = string_value(env, args[0]);
+    if (path == NULL) {
+        return error(env, "Expected a valid collection path");
+    }
+    CollectionHandle *handle = malloc(sizeof(*handle));
+    if (handle == NULL) {
+        free(path);
+        return status_error(env, VDB_ALLOCATION_FAILED);
+    }
+    VdbStatus status = vdb_collection_open(path, tokens, &handle->collection);
+    free(path);
+    if (status != VDB_OK) {
+        free(handle);
+        return status_error(env, status);
+    }
+    if (napi_wrap(env, value, handle, finalize_collection, NULL, NULL) != napi_ok) {
+        finalize_collection(env, handle, NULL);
+        return error(env, "Could not attach the document collection");
+    }
+    return value;
+}
+
+static napi_value close_collection(napi_env env, napi_callback_info info)
+{
+    napi_value value;
+    CollectionHandle *handle = arguments(env, info, 1, &value) ? unwrap_collection(env, value) : NULL;
+    if (handle == NULL) {
+        return error(env, "Expected a document collection");
+    }
+    vdb_collection_close(handle->collection);
+    handle->collection = NULL;
+    return undefined(env);
+}
+
+static bool collection_id(napi_env env, napi_value value, uint64_t *id)
+{
+    bool lossless;
+    return napi_get_value_bigint_uint64(env, value, id, &lossless) == napi_ok && lossless;
+}
+
+static napi_value upsert_document(napi_env env, napi_callback_info info)
+{
+    napi_value args[4];
+    size_t tag;
+    uint64_t id;
+    if (!arguments(env, info, 4, args) || !collection_id(env, args[1], &id) ||
+        !size_value(env, args[2], &tag) || tag > UINT32_MAX) {
+        return error(env, "Expected a collection, uint64 ID, uint32 tag, and document text");
+    }
+    CollectionHandle *handle = unwrap_collection(env, args[0]);
+    if (handle == NULL || handle->collection == NULL) {
+        return error(env, "The document collection is closed");
+    }
+    char *text = string_value(env, args[3]);
+    if (text == NULL) {
+        return error(env, "Expected UTF-8 document text without NUL bytes");
+    }
+    VdbStatus status = vdb_collection_upsert(handle->collection, id, (uint32_t)tag, text);
+    free(text);
+    return status == VDB_OK ? undefined(env) : status_error(env, status);
+}
+
+static napi_value delete_document(napi_env env, napi_callback_info info)
+{
+    napi_value args[2];
+    uint64_t id;
+    if (!arguments(env, info, 2, args) || !collection_id(env, args[1], &id)) {
+        return error(env, "Expected a collection and uint64 ID");
+    }
+    CollectionHandle *handle = unwrap_collection(env, args[0]);
+    if (handle == NULL || handle->collection == NULL) {
+        return error(env, "The document collection is closed");
+    }
+    VdbStatus status = vdb_collection_delete(handle->collection, id);
+    return status == VDB_OK ? undefined(env) : status_error(env, status);
+}
+
+static bool set_number(napi_env env, napi_value object, const char *name, double number)
+{
+    napi_value value;
+    return napi_create_double(env, number, &value) == napi_ok &&
+           napi_set_named_property(env, object, name, value) == napi_ok;
+}
+
+static napi_value encode_document_results(napi_env env, const VdbDocumentResult *results, size_t count)
+{
+    napi_value array;
+    if (napi_create_array_with_length(env, count, &array) != napi_ok) {
+        return error(env, "Could not create the document result array");
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const VdbDocumentResult *row = results + i;
+        napi_value hit, id, passage;
+        if (napi_create_object(env, &hit) != napi_ok ||
+            napi_create_bigint_uint64(env, row->id, &id) != napi_ok ||
+            napi_set_named_property(env, hit, "id", id) != napi_ok ||
+            !set_number(env, hit, "tag", row->tag) ||
+            !set_number(env, hit, "squaredDistance", row->squared_distance) ||
+            !set_number(env, hit, "byteStart", (double)row->byte_start) ||
+            !set_number(env, hit, "byteEnd", (double)row->byte_end) ||
+            napi_create_string_utf8(env, row->passage, row->byte_end - row->byte_start, &passage) != napi_ok ||
+            napi_set_named_property(env, hit, "passage", passage) != napi_ok ||
+            napi_set_element(env, array, (uint32_t)i, hit) != napi_ok) {
+            return error(env, "Could not encode a document hit");
+        }
+    }
+    return array;
+}
+
+static napi_value search_documents(napi_env env, napi_callback_info info)
+{
+    napi_value args[4];
+    size_t k, tag_value = 0;
+    napi_valuetype type;
+    if (!arguments(env, info, 4, args) || !size_value(env, args[2], &k) || k == 0 || k > UINT32_MAX ||
+        napi_typeof(env, args[3], &type) != napi_ok ||
+        (type != napi_null && (!size_value(env, args[3], &tag_value) || tag_value > UINT32_MAX))) {
+        return error(env, "Expected a collection, query text, positive k, and optional uint32 tag");
+    }
+    CollectionHandle *handle = unwrap_collection(env, args[0]);
+    if (handle == NULL || handle->collection == NULL) {
+        return error(env, "The document collection is closed");
+    }
+    char *query = string_value(env, args[1]);
+    if (query == NULL) {
+        return error(env, "Expected UTF-8 query text without NUL bytes");
+    }
+    uint32_t tag = (uint32_t)tag_value;
+    VdbDocumentResult *results;
+    size_t count;
+    VdbStatus status = vdb_collection_search(handle->collection, query, k, type == napi_null ? NULL : &tag,
+                                            &results, &count);
+    free(query);
+    if (status != VDB_OK) {
+        return status_error(env, status);
+    }
+    napi_value output = encode_document_results(env, results, count);
+    vdb_collection_results_free(results, count);
+    return output;
+}
+
 #define METHOD(name, handler) {name, NULL, handler, NULL, NULL, NULL, napi_default, NULL}
 
 NAPI_MODULE_INIT()
@@ -301,6 +479,9 @@ NAPI_MODULE_INIT()
         METHOD("create", create), METHOD("add", add), METHOD("open", open_reader),
         METHOD("close", close_reader), METHOD("info", get_info), METHOD("refresh", refresh),
         METHOD("search", search),
+        METHOD("openCollection", open_collection), METHOD("closeCollection", close_collection),
+        METHOD("upsertDocument", upsert_document), METHOD("deleteDocument", delete_document),
+        METHOD("searchDocuments", search_documents),
     };
     return napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties) == napi_ok
         ? exports : error(env, "Could not initialize the Vector DB addon");

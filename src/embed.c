@@ -529,7 +529,13 @@ static bool load_builtin_blink(VdbEmbedding *model)
 {
 #ifdef VDB_BUILTIN_BLINK_BYTES
 #ifdef _WIN32
-    HMODULE module = GetModuleHandleW(NULL);
+    static const char module_anchor = 0;
+    HMODULE module;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCWSTR)(const void *)&module_anchor, &module)) {
+        return false;
+    }
     HRSRC resource = FindResource(module, TEXT("VDB_BLINK_MODEL"), RT_RCDATA);
     if (resource == NULL || SizeofResource(module, resource) != VDB_BUILTIN_BLINK_BYTES) {
         return false;

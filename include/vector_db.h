@@ -19,6 +19,7 @@ extern "C" {
 #define VDB_SDK_ABI_VERSION 1
 
 typedef struct VdbReader VdbReader;
+typedef struct VdbCollection VdbCollection;
 typedef int32_t VdbStatus;
 
 enum {
@@ -28,6 +29,9 @@ enum {
     VDB_WRITE_FAILED = 3,
     VDB_INDEX_FAILED = 4,
     VDB_ALLOCATION_FAILED = 5,
+    VDB_MODEL_FAILED = 6,
+    VDB_TEXT_FAILED = 7,
+    VDB_CORRUPT_COLLECTION = 8,
 };
 
 typedef struct {
@@ -62,6 +66,31 @@ VDB_SDK_API VdbStatus vdb_sdk_info(const VdbReader *reader, VdbInfo *info);
  * and tag valid and unchanged until the call returns. */
 VDB_SDK_API VdbStatus vdb_sdk_search(VdbReader *reader, const float *query, size_t dimensions,
                                      size_t k, const uint32_t *tag, VdbResult *results, size_t *written);
+
+typedef struct {
+    uint64_t id;
+    uint32_t tag;
+    double squared_distance;
+    size_t byte_start;
+    size_t byte_end;
+    const char *passage;
+} VdbDocumentResult;
+
+/* A positive chunk_tokens creates a new file exclusively. Zero opens an
+ * existing collection using its saved chunk size. The model is built in.
+ * Serialize operations on each handle, including close. Paths and text
+ * are NUL-terminated UTF-8. */
+VDB_SDK_API VdbStatus vdb_collection_open(const char *path, size_t chunk_tokens, VdbCollection **out);
+VDB_SDK_API void vdb_collection_close(VdbCollection *collection);
+VDB_SDK_API VdbStatus vdb_collection_upsert(VdbCollection *collection, uint64_t id, uint32_t tag,
+                                          const char *text);
+VDB_SDK_API VdbStatus vdb_collection_delete(VdbCollection *collection, uint64_t id);
+
+/* Results are owned by the caller. Each hit is the closest passage from one
+ * document. A NULL tag searches all documents. Results survive handle close. */
+VDB_SDK_API VdbStatus vdb_collection_search(VdbCollection *collection, const char *query, size_t k,
+                                          const uint32_t *tag, VdbDocumentResult **out, size_t *count);
+VDB_SDK_API void vdb_collection_results_free(VdbDocumentResult *results, size_t count);
 
 #ifdef __cplusplus
 }

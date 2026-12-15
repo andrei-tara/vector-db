@@ -22,3 +22,19 @@ export class VectorDB {
     add(id: number | bigint, vector: Iterable<number>, options?: { tag?: number }): void;
     readSession(options?: { ef?: number; reorderGraph?: boolean }): ReadSession;
 }
+
+export interface DocumentHit extends SearchHit {
+    readonly tag: number;
+    readonly byteStart: number;
+    readonly byteEnd: number;
+    readonly passage: string;
+}
+
+export class DocumentCollection {
+    constructor(path: string, options?: { chunkTokens?: number });
+    static create(path: string, options?: { chunkTokens?: number }): DocumentCollection;
+    upsert(id: number | bigint, text: string, options?: { tag?: number }): void;
+    delete(id: number | bigint): void;
+    search(query: string, options?: { k?: number; tag?: number | null }): DocumentHit[];
+    close(): void;
+}
