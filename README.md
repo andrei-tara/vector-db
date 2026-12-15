@@ -6,18 +6,19 @@ at the same 94.97% recall@10. Vector DB measured **22.5 µs** and Faiss measured
 
 | DEEP10M search | Estimated p95 at 95% recall@10 | Estimated p95 at 99% recall@10 |
 | --- | ---: | ---: |
-| **Vector DB** | 1.34 ms | 2.92 ms |
-| Faiss | 1.37 ms | 4.19 ms |
-| hnswlib | 1.12 ms | 4.37 ms |
-| USearch | 7.35 ms | 13.57 ms |
-| LanceDB | 62.56 ms | 159.21 ms |
+| **Vector DB** | 0.39 ms | 1.30 ms |
+| Faiss | 0.55 ms | 2.20 ms |
+| hnswlib | 0.62 ms | 2.46 ms |
+| USearch | 3.16 ms | 7.07 ms |
+| LanceDB | 21.03 ms | 69.01 ms |
 
 ![DEEP10M estimated p95 search latency for Vector DB, Faiss, hnswlib, USearch, and LanceDB at 95% and 99% recall@10](results/vector-db-deep10m.png)
 
 [Reproduce this chart](docs/performance.md#reproduce-the-deep10m-chart)
 
 All five engines searched the same 10 million vectors with one search worker
-each. The p95 values are interpolated at the two recall targets.
+each. Vector DB used its optional `--reorder-graph` layout. The p95 values
+are interpolated at the two recall targets.
 [DEEP10M methodology and chart](docs/performance.md#five-engine-deep10m-comparison)
 
 A local C17 vector database for semantic search over embeddings and

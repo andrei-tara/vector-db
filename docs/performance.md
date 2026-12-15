@@ -511,15 +511,17 @@ queries. Each engine loaded its own index and used one search worker.
 The chart reports p95 at 95% and 99% recall@10 by interpolating across
 measured settings. LanceDB used IVF-HNSW-SQ with 128 partitions and
 full-precision refinement. Vector DB, Faiss, hnswlib and USearch used
-float32 HNSW with `M=12` and construction breadth 96.
+float32 HNSW with `M=12` and construction breadth 96. Vector DB used
+`--reorder-graph`. Timings cover warm queries after opening the index
+and preparing its layout.
 
 | Engine | Estimated p95 at 95% recall@10 | Estimated p95 at 99% recall@10 |
 | --- | ---: | ---: |
-| Vector DB HNSW | 1.34 ms | 2.92 ms |
-| Faiss HNSWFlat | 1.37 ms | 4.19 ms |
-| hnswlib | 1.12 ms | 4.37 ms |
-| USearch HNSW | 7.35 ms | 13.57 ms |
-| LanceDB IVF-HNSW-SQ | 62.56 ms | 159.21 ms |
+| Vector DB HNSW | 0.39 ms | 1.30 ms |
+| Faiss HNSWFlat | 0.55 ms | 2.20 ms |
+| hnswlib | 0.62 ms | 2.46 ms |
+| USearch HNSW | 3.16 ms | 7.07 ms |
+| LanceDB IVF-HNSW-SQ | 21.03 ms | 69.01 ms |
 
 [Homepage DEEP10M chart](../results/vector-db-deep10m.png) ·
 [Full comparison chart](../results/vector-db-comparison.png)
@@ -596,16 +598,45 @@ distances at `ef=192,256,640,768,1024,1536`.
 Interpolating between these two settings gives 1.73 → 1.51 ms p50
 and 3.55 → 3.41 ms p95 at 99% recall in the paired run.
 
-The updated chart uses full breadth sweeps for Vector DB, Faiss, hnswlib,
+The heap comparison used full breadth sweeps for Vector DB, Faiss, hnswlib,
 and USearch. LanceDB replayed the four settings that bracketed the two
 targets. The separate Vector DB sweeps measured 4.39 → 2.92 ms p95 at
-99% recall and 0.74 → 1.34 ms at 95%.
+99% recall and 0.74 → 1.34 ms at 95%. [Heap comparison data](https://github.com/andrei-tara/vector-db/blob/db48e4b3f21cd84b0d952abc1fae72a7d9014e3d/results/vector-db-deep10m-peer-comparison.json)
 
 A seven-pass repeat alternated search-breadth order. At 95% recall, the
 estimated p95 was 0.83 ms for Vector DB, 1.23 ms for Faiss, and 1.51 ms
 for hnswlib. At 99% recall, the estimates were 2.76 ms, 3.78 ms, and
 5.56 ms, respectively. The 95% ranking changed between the sweep and
 the repeat. [Profile counts and benchmark samples](../results/deep10m-arm64-heap-comparisons.json)
+
+### HNSW row locality on DEEP10M
+
+Vector DB groups up to 128 graph rows at a time in breadth-first order
+from the graph entry and subsequent unassigned rows. It moves each vector,
+ID, tag, and base adjacency list together. It remaps edge targets and the
+entry position while preserving the neighbor list order and graph layers.
+[Graph reordering study](https://papers.neurips.cc/paper_files/paper/2022/hash/fb44a668c2d4bc984e9d6ca261262cbb-Abstract-Conference.html)
+
+The layout is opt-in for an HNSW snapshot. It uses two temporary 32-bit
+row maps and releases them before serving queries. Exact fallback uses
+the current snapshot's row positions. [Usage](usage.md#reopen-an-hnsw-index)
+
+On Apple M4, reordering DEEP10M took 3.00 seconds and used 76.3 MiB
+for the temporary maps. The same 39,062 sampled base-layer neighborhoods
+spanned an average of 19.91 logical 16 KiB vector pages in log order and
+17.62 after reordering. Query timings exclude layout preparation.
+
+The same cached graph returned identical ranked IDs and distances for
+all 128 held-out queries at 18 breadth settings. The five-engine chart
+uses fresh breadth sweeps for Vector DB, Faiss, and hnswlib. USearch and
+LanceDB replayed the settings that bracketed the targets.
+
+| Recall@10 | Log-order p95 | Reordered p95 | p95 reduction |
+| --- | ---: | ---: | ---: |
+| 95% | 0.462 ms | 0.388 ms | 16.0% |
+| 99% | 1.442 ms | 1.298 ms | 10.0% |
+
+[Same-graph timings and locality measurements](../results/deep10m-hnsw-row-locality.json)
 
 ### Reproduce the DEEP10M chart
 
@@ -630,7 +661,9 @@ uv run --python 3.12 --script tools/measure_deep10m_peers.py build/deep10m build
 uv run --python 3.12 --script tools/measure_deep10m_peers.py build/deep10m build usearch --threads 7
 LANCE_CPU_THREADS=3 LANCE_IO_THREADS=2 uv run --python 3.12 --script \
   tools/measure_deep10m_peers.py build/deep10m build lancedb
-for engine in vdb faiss hnswlib usearch lancedb; do
+uv run --python 3.12 --script tools/measure_deep10m_peers.py build/deep10m measure vdb --reorder-graph \
+  > build/deep10m/peers/vdb.json
+for engine in faiss hnswlib usearch lancedb; do
   uv run --python 3.12 --script tools/measure_deep10m_peers.py build/deep10m measure "$engine" \
     > "build/deep10m/peers/$engine.json"
 done
@@ -821,9 +854,8 @@ Repeat the last two commands in reverse order to check sensitivity to process or
 | Priority | Proposed change | How to judge it |
 | --- | --- | --- |
 | 1 | Add bulk ingestion through one store handle. Index existing IDs to avoid a linear duplicate check on every row. Define per-record or explicit group durability semantics before changing sync behavior. | Compare rows/s and p95 at 1k, 25k, and 100k inserts. Record sync boundaries. Interrupt writers and verify the resulting file, duplicate handling, and old-format compatibility. |
-| 2 | Evaluate ordering vector and graph rows together for better cache locality, using the compact graph as the baseline. [Graph reordering study](https://papers.neurips.cc/paper_files/paper/2022/hash/fb44a668c2d4bc984e9d6ca261262cbb-Abstract-Conference.html) | Measure p95/p99 and peak RSS on DEEP10M and verify ordered IDs and distances against the original graph. |
-| 3 | Build per-tag posting lists for selective scans and compare predicate-aware traversal with exact fallback. [ACORN](https://arxiv.org/abs/2403.04871) | Compare recall, latency, visited rows, and fallback rate per filter bucket on both independent tags and embedding-correlated tags. Calibrate on separate queries. |
-| 4 | Compare the current prefix layout with PCA-ordered distance refinement and compressed candidate scoring on wider embeddings. [Panorama](https://arxiv.org/abs/2510.00566) · [RaBitQ](https://arxiv.org/abs/2405.12497) | Compare recall–latency curves, bytes per vector, build cost, and peak RSS. Report single-thread latency separately from batched throughput. |
+| 2 | Build per-tag posting lists for selective scans and compare predicate-aware traversal with exact fallback. [ACORN](https://arxiv.org/abs/2403.04871) | Compare recall, latency, visited rows, and fallback rate per filter bucket on both independent tags and embedding-correlated tags. Calibrate on separate queries. |
+| 3 | Compare the current prefix layout with PCA-ordered distance refinement and compressed candidate scoring on wider embeddings. [Panorama](https://arxiv.org/abs/2510.00566) · [RaBitQ](https://arxiv.org/abs/2405.12497) | Compare recall–latency curves, bytes per vector, build cost, and peak RSS. Report single-thread latency separately from batched throughput. |
 
 ### Read-session lifecycle
 

@@ -131,3 +131,14 @@ the sidecar to force a rebuild. Exact search needs only the database file.
 With a calibrated `--policy` that selects HNSW, `--explain` prints the cache
 result on stderr, including when it reuses and upgrades a version 1 sidecar.
 See [measured startup times](performance.md#hnsw-cache-startup-benchmark).
+
+For repeated HNSW queries, `--reorder-graph` groups neighboring graph rows
+and vectors in memory when opening or refreshing a snapshot. It works with
+`--ef` or a `--policy` that selects HNSW. The layout is built in memory on
+each open. The `.vdb` log and `.hnsw` cache retain their existing format.
+
+```sh
+./build/vector-db session "$db" 2 --ef 32 --reorder-graph
+```
+
+[DEEP10M layout benchmark](performance.md#hnsw-row-locality-on-deep10m)
