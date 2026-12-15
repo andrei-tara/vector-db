@@ -35,8 +35,17 @@ typedef struct {
     Candidate *items;
     size_t     count;
     size_t     capacity;
-    bool       farthest_first;
 } Heap;
+
+typedef enum { CLOSEST_FIRST, FARTHEST_FIRST } HeapDirection;
+
+/* Inline the heap hot path so the frontier and result heap each have a
+ * fixed comparison direction. Keep the ordered-distance fallback out of it. */
+#if VDB_ARM64_DISTANCE_SIMD
+#define HEAP_INLINE static inline __attribute__((always_inline))
+#else
+#define HEAP_INLINE static inline
+#endif
 
 struct VdbSearchWorkspace {
     uint32_t *visited;
@@ -57,18 +66,11 @@ static bool closer(Candidate a, Candidate b)
     return a.row < b.row;
 }
 
-static bool search_closer(Candidate a, Candidate b, const DistanceOrder *order)
+#if VDB_ARM64_DISTANCE_SIMD
+static __attribute__((noinline)) bool resolve_distance_order(Candidate a, Candidate b,
+                                                             const DistanceOrder *order)
 {
-    if (order == NULL) {
-        return closer(a, b);
-    }
     if (a.row == b.row) {
-        return false;
-    }
-    if (a.bounds.upper < b.bounds.lower) {
-        return true;
-    }
-    if (b.bounds.upper < a.bounds.lower) {
         return false;
     }
     /* Overlapping bounds and overflow both require the ordered distance. */
@@ -80,6 +82,25 @@ static bool search_closer(Candidate a, Candidate b, const DistanceOrder *order)
     b.id = data->ids[b.row];
     return closer(a, b);
 }
+#endif
+
+HEAP_INLINE bool search_closer(Candidate a, Candidate b, const DistanceOrder *order)
+{
+#if VDB_ARM64_DISTANCE_SIMD
+    if (order != NULL) {
+        bool earlier = a.bounds.upper < b.bounds.lower;
+        bool later = b.bounds.upper < a.bounds.lower;
+        /* Check both bounds before branching to the ordered fallback. */
+        if (earlier | later) {
+            return earlier;
+        }
+        return resolve_distance_order(a, b, order);
+    }
+#else
+    (void)order;
+#endif
+    return closer(a, b);
+}
 
 static int rank_candidate(const void *left, const void *right)
 {
@@ -88,12 +109,14 @@ static int rank_candidate(const void *left, const void *right)
     return closer(a, b) ? -1 : closer(b, a);
 }
 
-static bool heap_precedes(const Heap *heap, Candidate a, Candidate b, const DistanceOrder *order)
+HEAP_INLINE bool heap_precedes(Candidate a, Candidate b, const DistanceOrder *order,
+                               HeapDirection direction)
 {
-    return heap->farthest_first ? search_closer(b, a, order) : search_closer(a, b, order);
+    return direction == FARTHEST_FIRST ? search_closer(b, a, order) : search_closer(a, b, order);
 }
 
-static bool heap_push(Heap *heap, Candidate item, const DistanceOrder *order)
+HEAP_INLINE bool heap_push(Heap *heap, Candidate item, const DistanceOrder *order,
+                           HeapDirection direction)
 {
     if (heap->count == heap->capacity) {
         const size_t max_capacity = SIZE_MAX / sizeof(*heap->items);
@@ -117,7 +140,7 @@ static bool heap_push(Heap *heap, Candidate item, const DistanceOrder *order)
     size_t position = heap->count++;
     while (position > 0) {
         size_t parent = (position - 1) / 2;
-        if (!heap_precedes(heap, item, heap->items[parent], order)) {
+        if (!heap_precedes(item, heap->items[parent], order, direction)) {
             break;
         }
         heap->items[position] = heap->items[parent];
@@ -127,16 +150,17 @@ static bool heap_push(Heap *heap, Candidate item, const DistanceOrder *order)
     return true;
 }
 
-static void heap_replace_root(Heap *heap, Candidate last, const DistanceOrder *order)
+HEAP_INLINE void heap_replace_root(Heap *heap, Candidate last, const DistanceOrder *order,
+                                   HeapDirection direction)
 {
     size_t position = 0;
     while (position < heap->count / 2) {
         size_t child = 2 * position + 1;
         if (child + 1 < heap->count &&
-            heap_precedes(heap, heap->items[child + 1], heap->items[child], order)) {
+            heap_precedes(heap->items[child + 1], heap->items[child], order, direction)) {
             ++child;
         }
-        if (!heap_precedes(heap, heap->items[child], last, order)) {
+        if (!heap_precedes(heap->items[child], last, order, direction)) {
             break;
         }
         heap->items[position] = heap->items[child];
@@ -145,11 +169,12 @@ static void heap_replace_root(Heap *heap, Candidate last, const DistanceOrder *o
     heap->items[position] = last;
 }
 
-static Candidate heap_pop(Heap *heap, const DistanceOrder *order)
+HEAP_INLINE Candidate heap_pop(Heap *heap, const DistanceOrder *order,
+                               HeapDirection direction)
 {
     Candidate first = heap->items[0];
     Candidate last = heap->items[--heap->count];
-    heap_replace_root(heap, last, order);
+    heap_replace_root(heap, last, order, direction);
     return first;
 }
 
@@ -163,7 +188,7 @@ static void advance_visited(VdbSearchWorkspace *search)
 
 static bool search_init(VdbSearchWorkspace *search, size_t count)
 {
-    *search = (VdbSearchWorkspace){.capacity = count, .nearest = {.farthest_first = true}};
+    *search = (VdbSearchWorkspace){.capacity = count};
     if (count > SIZE_MAX / sizeof(*search->visited)) {
         return false;
     }
@@ -348,11 +373,11 @@ static bool push_query_neighbor(VdbSearchWorkspace *search, size_t ef, Candidate
         if (!search_closer(next, search->nearest.items[0], order)) {
             return true;
         }
-        heap_replace_root(&search->nearest, next, order);
-    } else if (!heap_push(&search->nearest, next, order)) {
+        heap_replace_root(&search->nearest, next, order, FARTHEST_FIRST);
+    } else if (!heap_push(&search->nearest, next, order, FARTHEST_FIRST)) {
         return false;
     }
-    return heap_push(&search->frontier, next, order);
+    return heap_push(&search->frontier, next, order, CLOSEST_FIRST);
 }
 
 static inline __attribute__((always_inline)) bool offer_query_neighbor(
@@ -495,7 +520,8 @@ static bool search_layer(
 
     Candidate start = query_candidate(graph, query, entry, order);
     search->visited[entry] = search->generation;
-    if (!heap_push(&search->frontier, start, order) || !heap_push(&search->nearest, start, order)) {
+    if (!heap_push(&search->frontier, start, order, CLOSEST_FIRST) ||
+        !heap_push(&search->nearest, start, order, FARTHEST_FIRST)) {
         return false;
     }
 
@@ -507,7 +533,7 @@ static bool search_layer(
     double cutoff = screen_distances && ef == 1
         ? vdb_distance_cutoff(start.distance, dimensions) : FLT_MAX;
     while (search->frontier.count > 0) {
-        Candidate current = heap_pop(&search->frontier, order);
+        Candidate current = heap_pop(&search->frontier, order, CLOSEST_FIRST);
         if (search->nearest.count == ef && search_closer(search->nearest.items[0], current, order)) {
             break;
         }
@@ -542,9 +568,10 @@ static bool search_layer(
                 if (!closer(next, search->nearest.items[0])) {
                     continue;
                 }
-                (void)heap_pop(&search->nearest, NULL);
+                (void)heap_pop(&search->nearest, NULL, FARTHEST_FIRST);
             }
-            if (!heap_push(&search->frontier, next, NULL) || !heap_push(&search->nearest, next, NULL)) {
+            if (!heap_push(&search->frontier, next, NULL, CLOSEST_FIRST) ||
+                !heap_push(&search->nearest, next, NULL, FARTHEST_FIRST)) {
                 return false;
             }
             if (screen_distances && search->nearest.count == ef) {
@@ -768,15 +795,15 @@ static size_t score_query_hits(const VdbGraph *graph, const Heap *nearest, size_
         }
         if (selected.count == k) {
             if (search_closer(hit, selected.items[0], order)) {
-                heap_replace_root(&selected, hit, order);
+                heap_replace_root(&selected, hit, order, FARTHEST_FIRST);
             }
-        } else if (!heap_push(&selected, hit, order)) {
+        } else if (!heap_push(&selected, hit, order, FARTHEST_FIRST)) {
             return SIZE_MAX;
         }
     }
     size_t found = selected.count;
     while (selected.count != 0) {
-        Candidate hit = heap_pop(&selected, order);
+        Candidate hit = heap_pop(&selected, order, FARTHEST_FIRST);
         out[selected.count] = (VdbHit){
             .id = graph->data->ids[hit.row],
             .distance = vdb_distance(order->query, vector_at(graph, hit.row), graph->data->dimensions),
