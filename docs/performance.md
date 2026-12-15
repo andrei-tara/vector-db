@@ -725,6 +725,49 @@ uv run --python 3.12 --script tools/measure_layout_cache.py build/deep10m \
   --persisted-baseline --paired-warm
 ```
 
+### Memory-mapped layout reopen
+
+Vector DB maps the vectors, tags, and adjacency arrays from the existing
+layout sidecar. It copies IDs and nodes into aligned storage. DEEP10M
+maps about 4.55 GiB of arrays that previously had separate heap buffers.
+Both checksums run before the snapshot is returned. The sidecar checksum
+reads ahead in bounded chunks and hashes each range in the view to bring
+its pages into the mapping before search.
+
+The comparison alternated seven reopens per build on Apple M4 using the
+same sidecar and leaving the system file cache in place. Each reopen
+timed one held-out query at `ef=1024` on a fresh search workspace.
+The warm timings use three passes after warming all 128 held-out queries.
+
+| DEEP10M metric | Buffered | Mapped |
+| --- | ---: | ---: |
+| Median reopen | 3.176 s | 3.003 s |
+| Median first query | 21.44 ms | 7.67 ms |
+| Median reopen plus first query | 3.205 s | 3.010 s |
+| Warm p95 at 95.94% recall@10 | 0.451 ms | 0.372 ms |
+| Warm p95 at 99.22% recall@10 | 1.379 ms | 1.292 ms |
+
+The seven mapped first queries ranged from 4.94 to 494.55 ms, compared
+with 3.15 to 29.36 ms in the buffered build. Warm p95 varied by breadth
+when both layouts were resident. The mapped and buffered builds returned
+identical rankings and distances for all 128 queries at four breadths.
+
+After appending row 10,000,001 to a DEEP10M copy, the new open rejected
+the stale layout and exact search found the new row at distance zero.
+A smaller integration test also verifies that a live session retains its
+old snapshot across a rebuild and sees the new row after refresh.
+[Reopen, first-query, and warm-query samples](../results/deep10m-hnsw-mmap.json)
+
+```sh
+git worktree add --detach build/layout-buffered 25fb62d
+make -C build/layout-buffered benchmark-lib
+make benchmark-lib
+export PYTHONPATH="$PWD"
+uv run --python 3.12 --script tools/measure_layout_cache.py build/deep10m \
+  --baseline-library build/layout-buffered/build/libvdb-benchmark.so \
+  --persisted-baseline --paired-warm --reopen-passes 7
+```
+
 ### Reproduce the DEEP10M chart
 
 Run this command from the repository root using the
