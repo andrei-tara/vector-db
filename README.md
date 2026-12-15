@@ -6,11 +6,11 @@ at the same 94.97% recall@10. Vector DB measured **22.5 µs** and Faiss measured
 
 | DEEP10M search | Estimated p95 at 95% recall@10 | Estimated p95 at 99% recall@10 |
 | --- | ---: | ---: |
-| **Vector DB** | 0.50 ms | 1.97 ms |
-| Faiss | 1.04 ms | 3.33 ms |
-| hnswlib | 0.68 ms | 2.41 ms |
-| USearch | 2.23 ms | 7.09 ms |
-| LanceDB | 20.67 ms | 73.47 ms |
+| **Vector DB** | 1.34 ms | 2.92 ms |
+| Faiss | 1.37 ms | 4.19 ms |
+| hnswlib | 1.12 ms | 4.37 ms |
+| USearch | 7.35 ms | 13.57 ms |
+| LanceDB | 62.56 ms | 159.21 ms |
 
 ![DEEP10M estimated p95 search latency for Vector DB, Faiss, hnswlib, USearch, and LanceDB at 95% and 99% recall@10](results/vector-db-deep10m.png)
 

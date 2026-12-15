@@ -515,11 +515,11 @@ float32 HNSW with `M=12` and construction breadth 96.
 
 | Engine | Estimated p95 at 95% recall@10 | Estimated p95 at 99% recall@10 |
 | --- | ---: | ---: |
-| Vector DB HNSW | 0.50 ms | 1.97 ms |
-| Faiss HNSWFlat | 1.04 ms | 3.33 ms |
-| hnswlib | 0.68 ms | 2.41 ms |
-| USearch HNSW | 2.23 ms | 7.09 ms |
-| LanceDB IVF-HNSW-SQ | 20.67 ms | 73.47 ms |
+| Vector DB HNSW | 1.34 ms | 2.92 ms |
+| Faiss HNSWFlat | 1.37 ms | 4.19 ms |
+| hnswlib | 1.12 ms | 4.37 ms |
+| USearch HNSW | 7.35 ms | 13.57 ms |
+| LanceDB IVF-HNSW-SQ | 62.56 ms | 159.21 ms |
 
 [Homepage DEEP10M chart](../results/vector-db-deep10m.png) ·
 [Full comparison chart](../results/vector-db-comparison.png)
@@ -573,7 +573,39 @@ The rerun swept search breadth for both Vector DB builds and hnswlib.
 The other engines replayed settings bracketing the targets from the
 previous study, with a full sweep if the replay missed a bracket.
 Each setting used the median of three warm passes.
-[Recorded settings and measurements](../results/vector-db-deep10m-peer-comparison.json)
+[Candidate queue comparison data](https://github.com/andrei-tara/vector-db/blob/d70828c635414d05e7cf57cdc8dba9aacbc9c1bc/results/vector-db-deep10m-peer-comparison.json)
+
+### ARM64 heap comparisons at high recall
+
+On an Apple M4, seven-second profiles of the published build at `ef=768`
+and `ef=1024` attributed 35% and 37% of main-thread samples to candidate
+admission and heap routines. These settings bracketed 99% recall@10.
+The C implementation now specializes the comparison direction for each
+heap and inlines comparisons between disjoint SIMD distance bounds.
+Overlapping bounds and overflow still use ordered double precision.
+
+The paired run alternated build order on the same open graph with one
+workspace per build. All 128 queries returned identical ranked IDs and
+distances at `ef=192,256,640,768,1024,1536`.
+
+| Search breadth | Recall@10 | Before p50 | After p50 | Before p95 | After p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `ef=768` | 98.83% | 1.34 ms | 1.23 ms | 2.74 ms | 2.46 ms |
+| `ef=1024` | 99.22% | 2.21 ms | 1.87 ms | 4.60 ms | 4.63 ms |
+
+Interpolating between these two settings gives 1.73 → 1.51 ms p50
+and 3.55 → 3.41 ms p95 at 99% recall in the paired run.
+
+The updated chart uses full breadth sweeps for Vector DB, Faiss, hnswlib,
+and USearch. LanceDB replayed the four settings that bracketed the two
+targets. The separate Vector DB sweeps measured 4.39 → 2.92 ms p95 at
+99% recall and 0.74 → 1.34 ms at 95%.
+
+A seven-pass repeat alternated search-breadth order. At 95% recall, the
+estimated p95 was 0.83 ms for Vector DB, 1.23 ms for Faiss, and 1.51 ms
+for hnswlib. At 99% recall, the estimates were 2.76 ms, 3.78 ms, and
+5.56 ms, respectively. The 95% ranking changed between the sweep and
+the repeat. [Profile counts and benchmark samples](../results/deep10m-arm64-heap-comparisons.json)
 
 ### Reproduce the DEEP10M chart
 
