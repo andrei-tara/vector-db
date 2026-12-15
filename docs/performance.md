@@ -683,6 +683,48 @@ uv run --python 3.12 --script tools/measure_layout_cache.py build/deep10m \
   --baseline-library build/layout-before/build/libvdb-benchmark.so --paired-warm
 ```
 
+### Profiling persisted layout reopen
+
+Buffered reads were the largest cost on DEEP10M. In three alternating
+profiles on Apple M4, the sequential build spent a median 1.18 seconds
+reading the 4.92 GiB sidecar and 1.11 seconds reading the log prefix. The
+sidecar and log XXH64 passes took 0.72 and 0.50 seconds, respectively.
+Adjacency validation took 0.38 seconds.
+
+Vector DB now reads and validates the sidecar while a worker verifies
+the log fingerprint. The length check still runs before either scan, so
+a complete append rejects the stale cache immediately. The base adjacency
+validation also uses a maximum-ID reduction that the compiler vectorized
+on ARM64.
+
+With both builds reopening the same sidecar, the uninstrumented median
+fell from **3.68 to 3.10 seconds** across three opens per build. The earlier
+4.75-second result came from a separate run. Query timings below come from
+three passes per breadth after warming all 128 held-out queries. The paired
+test also returned identical IDs and distances at all four breadths.
+
+| Search breadth | Recall@10 | Sequential p50 / p95 | Overlapped p50 / p95 |
+| --- | ---: | ---: | ---: |
+| `ef=192` | 94.45% | 0.236 / 0.364 ms | 0.254 / 0.428 ms |
+| `ef=256` | 95.94% | 0.365 / 0.649 ms | 0.335 / 0.537 ms |
+| `ef=768` | 98.83% | 0.881 / 1.303 ms | 0.889 / 1.257 ms |
+| `ef=1024` | 99.22% | 1.339 / 2.121 ms | 1.192 / 1.857 ms |
+
+An append to a DEEP10M copy invalidated its layout, and exact search
+returned row 10,000,001 at distance zero. The integration suite verified
+cache regeneration, partial tails, and same-length log changes.
+[Stage timings and query samples](../results/deep10m-hnsw-layout-reopen-profile.json)
+
+```sh
+git worktree add --detach build/layout-sequential d8fe493
+make -C build/layout-sequential benchmark-lib
+make benchmark-lib
+export PYTHONPATH="$PWD"
+uv run --python 3.12 --script tools/measure_layout_cache.py build/deep10m \
+  --baseline-library build/layout-sequential/build/libvdb-benchmark.so \
+  --persisted-baseline --paired-warm
+```
+
 ### Reproduce the DEEP10M chart
 
 Run this command from the repository root using the
