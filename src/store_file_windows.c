@@ -100,6 +100,23 @@ bool vdb_file_info(VdbFile file, int64_t *length, bool *regular)
     return true;
 }
 
+void *vdb_file_map_read(VdbFile file, size_t length)
+{
+    HANDLE mapping = CreateFileMappingW(file, NULL, PAGE_READONLY, 0, 0, NULL);
+    if (mapping == NULL) {
+        return NULL;
+    }
+    void *view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, length);
+    CloseHandle(mapping);
+    return view;
+}
+
+void vdb_file_unmap(void *address, size_t length)
+{
+    (void)length;
+    UnmapViewOfFile(address);
+}
+
 static bool seek_to(VdbFile file, int64_t offset)
 {
     LARGE_INTEGER location;

@@ -776,8 +776,10 @@ void vdb_graph_free(VdbGraph *graph)
         return;
     }
     free(graph->nodes);
-    free(graph->base_links);
-    free(graph->upper_links);
+    if (!graph->mapped_links) {
+        free(graph->base_links);
+        free(graph->upper_links);
+    }
     free(graph);
 }
 

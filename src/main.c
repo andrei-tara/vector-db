@@ -431,6 +431,7 @@ static bool open_search(SearchState *state, const char *path,
         }
     } else if (state->graph != NULL && layout_hit && options->explain) {
         fputs("layout_cache=hit\n", stderr);
+        fprintf(stderr, "layout_storage=%s\n", vdb_store_layout_is_mapped(state->store) ? "mapped" : "buffered");
     }
     if (!collect_plan_rows(data, options)) {
         close_search(state);

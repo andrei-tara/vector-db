@@ -43,6 +43,8 @@ struct VdbStore {
     Crc32 crc32;
     VdbFile fd;
     size_t capacity;
+    void *layout_map;
+    size_t layout_length;
     int64_t end;
     uint64_t fingerprint;
     bool writable;
@@ -432,12 +434,28 @@ VdbStore *vdb_store_prepare_layout(const char *path, size_t dimensions, size_t c
     snapshot->end = HEADER_SIZE + (int64_t)count * (int64_t)frame_size(snapshot);
     snapshot->fd = vdb_file_open(path, false);
     if (snapshot->fd == VDB_FILE_INVALID || !vdb_file_lock(snapshot->fd, false) ||
-        !snapshot_length_matches(snapshot, snapshot->fd) || !reserve_rows(snapshot, count)) {
+        !snapshot_length_matches(snapshot, snapshot->fd)) {
         vdb_store_close(snapshot);
         return NULL;
     }
     *data = &snapshot->data;
     return snapshot;
+}
+
+bool vdb_store_allocate_layout(VdbStore *snapshot)
+{
+    return reserve_rows(snapshot, snapshot->data.count);
+}
+
+void vdb_store_adopt_layout_map(VdbStore *snapshot, void *address, size_t length)
+{
+    snapshot->layout_map = address;
+    snapshot->layout_length = length;
+}
+
+bool vdb_store_layout_is_mapped(const VdbStore *snapshot)
+{
+    return snapshot->layout_map != NULL;
 }
 
 bool vdb_store_validate_layout(VdbStore *snapshot)
@@ -540,7 +558,11 @@ void vdb_store_close(VdbStore *store)
         vdb_file_close(store->fd);
     }
     free(store->data.ids);
-    free(store->data.tags);
-    free(store->data.vectors);
+    if (store->layout_map != NULL) {
+        vdb_file_unmap(store->layout_map, store->layout_length);
+    } else {
+        free(store->data.tags);
+        free(store->data.vectors);
+    }
     free(store);
 }

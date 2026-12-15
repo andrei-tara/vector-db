@@ -24,6 +24,7 @@ struct VdbGraph {
     uint32_t      *upper_links;
     size_t         entry;
     unsigned       top;
+    bool           mapped_links;
 };
 
 typedef struct {

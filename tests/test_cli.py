@@ -584,6 +584,7 @@ class VectorDatabaseCLI(unittest.TestCase):
             log.write(b"\x01\x02\x03")
         hit = search(5)
         self.assertIn("layout_cache=hit", hit.stderr)
+        self.assertIn("layout_storage=mapped", hit.stderr)
         self.assertEqual(hit.stdout, original.stdout)
         self.assertEqual(cache.read_bytes(), saved)
 

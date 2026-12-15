@@ -89,6 +89,7 @@ VdbStore *vdb_store_open(const char *path, bool writable);
 /* Load a read-only snapshot and release the file lock before returning. */
 VdbStore *vdb_store_snapshot(const char *path, bool fingerprint);
 const VdbData *vdb_store_data(const VdbStore *store);
+bool vdb_store_layout_is_mapped(const VdbStore *store);
 uint64_t vdb_store_fingerprint(const VdbStore *store);
 bool vdb_store_matches_legacy(const VdbStore *snapshot, const char *path, uint64_t fingerprint);
 /* Publish a cache only while a fingerprinted snapshot still matches the log. */

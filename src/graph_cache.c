@@ -393,18 +393,76 @@ typedef struct {
     VdbGraph *graph;
     const size_t *sizes;
     uint64_t upper;
+    const unsigned char *view;
+    size_t view_length;
 } LayoutRead;
+
+static bool restore_mapped_payload(const LayoutRead *read)
+{
+    size_t body = read->view_length - 8;
+    size_t capacity = body < LAYOUT_BLOCK ? body : LAYOUT_BLOCK;
+    unsigned char *buffer = malloc(capacity);
+    if (buffer == NULL) {
+        return false;
+    }
+    VdbLogHash hash = vdb_log_hash_start();
+    /* Read ahead in bounded chunks, then hash each range in the view while
+     * its pages are warm in the file cache. */
+    for (size_t offset = 0; offset < body;) {
+        size_t block = body - offset < capacity ? body - offset : capacity;
+        if (!vdb_file_read_at(read->file, buffer, block, (int64_t)offset)) {
+            free(buffer);
+            return false;
+        }
+        vdb_log_hash_update(&hash, read->view + offset, block);
+        offset += block;
+    }
+    free(buffer);
+    if (vdb_log_hash_value(&hash) != vdb_unpack_le(read->view + body, 8) ||
+        memcmp(read->view, read->header, LAYOUT_HEADER_SIZE) != 0) {
+        return false;
+    }
+    /* The v1 header and row count can leave 64-bit arrays unaligned. */
+    const unsigned char *ids = read->view + LAYOUT_HEADER_SIZE;
+    const unsigned char *nodes = ids + read->sizes[0] + read->sizes[1] + read->sizes[2];
+    memcpy(read->graph->data->ids, ids, read->sizes[0]);
+    memcpy(read->graph->nodes, nodes, read->sizes[3]);
+    return true;
+}
 
 static bool restore_layout_payload(void *arg)
 {
     const LayoutRead *read = arg;
-    return layout_payload(read->file, read->header, read->graph, read->sizes, false) &&
-           layout_graph_valid(read->graph, read->upper);
+    bool valid = read->view != NULL ? restore_mapped_payload(read)
+        : layout_payload(read->file, read->header, read->graph, read->sizes, false);
+    return valid && layout_graph_valid(read->graph, read->upper);
 }
 
 static bool validate_layout_log(void *arg)
 {
     return vdb_store_validate_layout(arg);
+}
+
+static unsigned char *map_layout(VdbFile file, int64_t length, const size_t sizes[6],
+                                 VdbStore *store, VdbData *data, VdbGraph *graph)
+{
+    /* These sections start at four-byte boundaries in the v1 file. */
+    if ((uint64_t)length > SIZE_MAX || _Alignof(float) > 4 || _Alignof(uint32_t) > 4) {
+        return NULL;
+    }
+    unsigned char *view = vdb_file_map_read(file, (size_t)length);
+    if (view != NULL) {
+        unsigned char *tags = view + LAYOUT_HEADER_SIZE + sizes[0];
+        unsigned char *vectors = tags + sizes[1];
+        unsigned char *base = vectors + sizes[2] + sizes[3];
+        data->tags = (void *)tags;
+        data->vectors = (void *)vectors;
+        graph->base_links = (void *)base;
+        graph->upper_links = sizes[5] == 0 ? NULL : (void *)(base + sizes[4]);
+        graph->mapped_links = true;
+        vdb_store_adopt_layout_map(store, view, (size_t)length);
+    }
+    return view;
 }
 
 static VdbGraph *read_layout(VdbFile file, const char *path, VdbStore **snapshot)
@@ -441,10 +499,17 @@ static VdbGraph *read_layout(VdbFile file, const char *path, VdbStore **snapshot
         graph->entry = entry;
         graph->top = top;
         graph->nodes = malloc(sizes[3]);
-        graph->base_links = malloc(sizes[4]);
-        graph->upper_links = upper == 0 ? NULL : malloc(sizes[5]);
-        LayoutRead read = {.file = file, .header = header, .graph = graph, .sizes = sizes, .upper = upper};
-        if (graph->nodes != NULL && graph->base_links != NULL && (upper == 0 || graph->upper_links != NULL) &&
+        unsigned char *view = map_layout(file, expected, sizes, store, data, graph);
+        if (view != NULL) {
+            data->ids = malloc(sizes[0]);
+        } else if (vdb_store_allocate_layout(store)) {
+            graph->base_links = malloc(sizes[4]);
+            graph->upper_links = upper == 0 ? NULL : malloc(sizes[5]);
+        }
+        LayoutRead read = {.file = file, .header = header, .graph = graph, .sizes = sizes, .upper = upper,
+                           .view = view, .view_length = view == NULL ? 0 : (size_t)expected};
+        if (data->ids != NULL && graph->nodes != NULL && graph->base_links != NULL &&
+            (upper == 0 || graph->upper_links != NULL) &&
             vdb_run_parallel(validate_layout_log, store, restore_layout_payload, &read)) {
             *snapshot = store;
             return graph;

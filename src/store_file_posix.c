@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -28,6 +29,17 @@ bool vdb_file_info(VdbFile fd, int64_t *length, bool *regular)
     *length = (int64_t)info.st_size;
     *regular = S_ISREG(info.st_mode);
     return true;
+}
+
+void *vdb_file_map_read(VdbFile fd, size_t length)
+{
+    void *view = mmap(NULL, length, PROT_READ, MAP_PRIVATE, fd, 0);
+    return view == MAP_FAILED ? NULL : view;
+}
+
+void vdb_file_unmap(void *address, size_t length)
+{
+    munmap(address, length);
 }
 
 bool vdb_file_lock(VdbFile fd, bool exclusive)

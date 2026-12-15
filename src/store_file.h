@@ -7,10 +7,12 @@
 
 #include "vdb.h"
 
-/* Check the log length and allocate rows with the log read lock held.
- * Validating the fingerprint releases the lock, as does closing the store. */
+/* Check the log length with the log read lock held. Validating the
+ * fingerprint releases the lock, as does closing the store. */
 VdbStore *vdb_store_prepare_layout(const char *path, size_t dimensions, size_t count,
                                    uint64_t fingerprint, VdbData **data);
+bool vdb_store_allocate_layout(VdbStore *snapshot);
+void vdb_store_adopt_layout_map(VdbStore *snapshot, void *address, size_t length);
 bool vdb_store_validate_layout(VdbStore *snapshot);
 
 #ifdef _WIN32
@@ -26,6 +28,9 @@ VdbFile vdb_file_open(const char *path, bool writable);
 VdbFile vdb_file_temporary(char *path_template);
 bool vdb_file_lock(VdbFile file, bool exclusive);
 bool vdb_file_info(VdbFile file, int64_t *length, bool *regular);
+/* The read-only view retains the opened file independently of its handle. */
+void *vdb_file_map_read(VdbFile file, size_t length);
+void vdb_file_unmap(void *address, size_t length);
 bool vdb_file_read_at(VdbFile file, unsigned char *bytes, size_t size, int64_t offset);
 bool vdb_file_write_at(VdbFile file, const unsigned char *bytes, size_t size, int64_t offset);
 bool vdb_file_truncate(VdbFile file, int64_t length);

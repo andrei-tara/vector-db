@@ -19,6 +19,7 @@ from tools.measure_deep10m import (CALIBRATION_QUERIES, base_vectors, benchmark_
 from tools.measure_hnsw_workspace import measure_pair
 
 BREADTHS = (192, 256, 768, 1024)
+FIRST_BREADTH = BREADTHS[-1]
 
 
 def bind(library, name, result, *arguments):
@@ -66,6 +67,17 @@ def bind_search(index):
                 c.c_void_p, *index.library.vdb_graph_search.argtypes)
 
 
+def first_query(index, query):
+    search = bind_search(index)
+    with native_workspace(index) as workspace:
+        start = perf_counter_ns()
+        found = search(index.graph, workspace, query, K, FIRST_BREADTH, None, index.hits)
+        elapsed = (perf_counter_ns() - start) / 1e3
+    if found != K:
+        raise RuntimeError(f'First query returned {found} hits, expected {K}')
+    return elapsed, tuple((hit.id, hit.distance) for hit in index.hits)
+
+
 def warm_queries(index, pointers, truth):
     search = bind_search(index)
     rankings = []
@@ -106,7 +118,10 @@ def main():
     parser.add_argument('--persisted-baseline', action='store_true', help='Reopen the saved layout with both libraries')
     parser.add_argument('--library', type=Path, default=Path('build/libvdb-benchmark.so'))
     parser.add_argument('--paired-warm', action='store_true', help='Also alternate queries with both layouts resident')
+    parser.add_argument('--reopen-passes', type=int, default=PASSES)
     args = parser.parse_args()
+    if args.reopen_passes < 1:
+        parser.error('select at least one reopen pass')
     corpus = base_vectors(args.fixture)
     query_ids, queries, truth = benchmark_queries(args.fixture, corpus)
     split = CALIBRATION_QUERIES
@@ -130,20 +145,36 @@ def main():
     baseline_mode = 'baseline_persisted' if args.persisted_baseline else 'reorder_on_open'
     modes = {baseline_mode: (baseline, args.persisted_baseline), 'persisted': (current, True)}
     samples = {mode: [] for mode in modes}
+    first = {mode: [] for mode in modes}
+    mapped = []
+    first_rows = [turn % len(pointers) for turn in range(args.reopen_passes)]
+    if hasattr(current.library, 'vdb_store_layout_is_mapped'):
+        is_mapped = bind(current.library, 'vdb_store_layout_is_mapped', c.c_bool, c.c_void_p)
+    else:
+        is_mapped = None
     warm = {}
     reference = None
-    for turn in range(PASSES):
+    for turn, row in enumerate(first_rows):
         order = modes if turn % 2 == 0 else reversed(modes)
+        first_reference = None
         for mode in order:
             index, persisted = modes[mode]
-            with open_layout(index, database, persisted=persisted) as (_, startup):
+            with open_layout(index, database, persisted=persisted) as (snapshot, startup):
                 samples[mode].append(startup)
-                if turn == PASSES - 1:
+                if mode == 'persisted' and is_mapped is not None:
+                    mapped.append(is_mapped(snapshot))
+                elapsed, hits = first_query(index, pointers[row])
+                first[mode].append(elapsed)
+                if first_reference is not None and hits != first_reference:
+                    raise RuntimeError('The reopened layout changed the first query results')
+                first_reference = hits
+                if turn == args.reopen_passes - 1:
                     warm[mode], rankings = warm_queries(index, pointers, truth[split:])
                     if reference is not None and rankings != reference:
                         raise RuntimeError('The reopened layout changed ranked IDs or distances')
                     reference = rankings
-            print(f'{mode} open {turn + 1}: {startup:.1f} ms', file=sys.stderr, flush=True)
+            print(f'{mode} open {turn + 1}: {startup:.1f} ms, first query {elapsed:.1f} us',
+                  file=sys.stderr, flush=True)
     paired = (paired_warm_queries(baseline, current, database, pointers, truth[split:], args.persisted_baseline)
               if args.paired_warm else None)
     actual = cache.stat()
@@ -151,10 +182,14 @@ def main():
         raise RuntimeError('A cache hit rewrote the sidecar')
     print(json.dumps({'rows': len(corpus), 'dimensions': corpus.shape[1], 'k': K,
                       'query_ids': query_ids[split:].tolist(), 'passes': PASSES,
+                      'reopen_passes': args.reopen_passes, 'mapped_reopens': sum(mapped) if mapped else None,
                       'ranked_ids_and_distances_identical': True, 'cache_bytes': actual.st_size,
                       'cache_publish_ms': build_ms,
                       'reopen': {mode: {'samples_ms': values, 'median_ms': median(values)}
-                                 for mode, values in samples.items()}, 'warm_queries': warm,
+                                 for mode, values in samples.items()},
+                      'first_query': {'ef': FIRST_BREADTH, 'query_ids': query_ids[split:][first_rows].tolist(),
+                                      'timings': {mode: {'samples_us': values, 'median_us': median(values)}
+                                                  for mode, values in first.items()}}, 'warm_queries': warm,
                       'paired_warm_queries': paired}, indent=2))
 
 

@@ -49,9 +49,15 @@ The optional `FILE.hnsw.layout` sidecar stores reordered vectors, IDs, tags,
 and graph arrays together. On reopen, the reader checks the log length
 under a read lock. It verifies the complete prefix against the recorded
 XXH64 fingerprint while loading and validating the sidecar arrays. Both
-checks must pass before the snapshot is returned. On a miss, the reader
-can use `FILE.hnsw` as the source graph, reorder the snapshot, and atomically
-publish a new layout.
+checks must pass before the snapshot is returned. When a read-only map is
+available, the snapshot uses vectors, tags, and links directly from the
+existing sidecar. IDs and nodes are copied for alignment. The snapshot
+owns the map for the lifetime of its readers.
+
+Treat a sidecar held by a live session as immutable. On a miss, the reader
+can use `FILE.hnsw` as the source graph, reorder the snapshot, and publish
+the new sidecar by atomic replacement. If mapping is unavailable, Vector DB
+can load the same sidecar into owned buffers.
 
 A successful append changes the next snapshot's cache identity. An incomplete
 tail leaves the identity of the complete prefix intact. When rebuilding, the

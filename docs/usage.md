@@ -136,8 +136,9 @@ For repeated HNSW queries, `--reorder-graph` groups neighboring graph rows
 and vectors in memory when opening or refreshing a snapshot. It works with
 `--ef` or a `--policy` that selects HNSW. The first such open saves the
 graph and vectors to `FILE.hnsw.layout` when the directory is writable.
-Later opens reuse the layout if it matches the log. An append causes the
-next open or refresh to regenerate it. `--explain` reports `layout_cache`
+Later opens reuse the layout if it matches the log and map it read-only
+when supported. An append causes the next open or refresh to regenerate
+it. `--explain` reports `layout_cache` and, on a hit, `layout_storage`
 when the policy selects HNSW.
 
 ```sh

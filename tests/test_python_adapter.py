@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from vector_db import DatabaseInfo, SearchHit, VectorDB, VectorDBError
+from vector_db import DatabaseInfo, ReadSession, SearchHit, VectorDB, VectorDBError
 
 
 class PythonAdapterTests(unittest.TestCase):
@@ -92,6 +92,20 @@ class PythonAdapterTests(unittest.TestCase):
             self.assertEqual(read.search([1, 0]), expected)
             self.path.write_bytes(contents)
             self.assertEqual(read.refresh(), self.db.info())
+
+    def test_reordered_snapshot_survives_append_and_refresh(self) -> None:
+        self.db.add(10, [1, 0], tag=7)
+        self.db.add(20, [0, 1], tag=7)
+        flags = ["--tag", "7", "--ef", "16", "--reorder-graph"]
+        self.db._run("search", "1", "2,0", *flags)
+        with ReadSession(self.db, k=1, flags=flags) as read:
+            previous = read.search([2, 0])
+            self.db.add(30, [2, 0], tag=7)
+            self.assertEqual(self.db._run("search", "1", "2,0", *flags), "30\t0\n")
+            self.assertEqual(read.info, DatabaseInfo(dimensions=2, records=2))
+            self.assertEqual(read.search([2, 0]), previous)
+            self.assertEqual(read.refresh(), DatabaseInfo(dimensions=2, records=3))
+            self.assertEqual(read.search([2, 0]), [SearchHit(id=30, squared_distance=0)])
 
     def test_read_session_handles_empty_snapshot_and_policy_reload(self) -> None:
         policy = self.path.with_suffix(".policy")

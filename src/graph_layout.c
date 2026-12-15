@@ -93,6 +93,9 @@ static void permute_rows(VdbGraph *graph, uint32_t *order)
 
 bool vdb_graph_reorder(VdbGraph *graph)
 {
+    if (graph->mapped_links) {
+        return false;
+    }
     size_t count = graph->data->count;
     if (count < 2) {
         return true;
