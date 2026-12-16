@@ -4,8 +4,10 @@ Use Vector DB to search UTF-8 documents or precomputed vectors on the local file
 
 ## Get started
 
-- [Download Vector DB](quickstart.md#download-vector-db) for Windows, macOS, or Linux.
-- Make your first search with the [CLI](quickstart.md#cli), [Python](quickstart.md#python), [Node.js and TypeScript](quickstart.md#nodejs-and-typescript), or [Java](quickstart.md#java).
+- **Search documents in an app.** Follow the [Python](quickstart.md#python), [Node.js and TypeScript](quickstart.md#nodejs-and-typescript), or [Java](quickstart.md#java) example.
+- **Search files from a terminal.** Try the [CLI](quickstart.md#cli) with the bundled examples.
+- **Bring your own embeddings.** [Create a vector store](sdk.md#create-and-query-a-database-in-python) and query it by vector.
+- **Install offline.** [Download the archives](quickstart.md#download-vector-db) for Windows, macOS, or Linux.
 
 ## Choose a storage format
 

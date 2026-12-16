@@ -2,7 +2,19 @@
 
 Vector DB is an embedded database for vector and document search. Use the CLI to search local files or integrate the C engine into a Python, Node.js, Java, or C application. The release packages include Blink-8M for offline text embedding.
 
-[Java 17+](docs/quickstart.md#java) · [Downloads](docs/quickstart.md#download-vector-db) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Benchmarks](docs/benchmarks.md)
+[Python](docs/quickstart.md#python) · [Node.js and TypeScript](docs/quickstart.md#nodejs-and-typescript) · [Java](docs/quickstart.md#java) · [CLI](docs/quickstart.md#cli) · [C](docs/sdk.md#sessions-and-c-integration) · [Benchmarks](#performance)
+
+## Quickstart
+
+[Build a searchable help center](docs/quickstart.md) in Python, Node.js, or Java. Add two documents, search by meaning, then reopen the collection from disk. The model runs locally without an API key or server.
+
+To search files from the terminal, download and extract the [CLI archive](docs/quickstart.md#download-vector-db). In the extracted directory, run a search against the bundled example documents.
+
+```sh
+./vector-db search-docs --builtin 1 128 "How does a database recover after an incomplete log write?" examples/recovery.txt examples/planner.txt
+```
+
+In PowerShell, start the command with `.\vector-db.exe`. The result includes the matching passage from `examples/recovery.txt`, its byte range, and its distance.
 
 ## Performance
 
@@ -18,19 +30,9 @@ Vector DB is an embedded database for vector and document search. Use the CLI to
 
 [Reproduce this chart](docs/performance.md#reproduce-the-deep10m-chart)
 
-All five engines searched the same 10 million vectors with one worker each. The p95 figures are interpolated at the two recall targets. Vector DB used its optional reordered HNSW layout. [DEEP10M methodology](docs/performance.md#five-engine-deep10m-comparison)
+These are warm vector searches after index setup. They exclude text embedding, SDK startup, and document search. All five engines searched the same 10 million vectors with one worker each. The p95 figures are interpolated at the two recall targets. Vector DB used its optional reordered HNSW layout. [DEEP10M methodology](docs/performance.md#five-engine-deep10m-comparison)
 
 On SciFact, Vector DB’s HNSW search had **18% lower p95 latency** than Faiss at the same 94.97% recall@10, measuring 22.5 µs and 27.5 µs respectively. [SciFact benchmark](docs/native-embedding-research.md#a-sorted-candidate-list-for-low-ef-hnsw)
-
-## Quickstart
-
-Download and extract the [CLI archive](docs/quickstart.md#download-vector-db). In the extracted directory, run a search against the bundled example documents.
-
-```sh
-./vector-db search-docs --builtin 1 128 "How does a database recover after an incomplete log write?" examples/recovery.txt examples/planner.txt
-```
-
-In PowerShell, start the command with `.\vector-db.exe`. The result includes the matching passage from `examples/recovery.txt`, its byte range, and its distance. See the [Python](docs/quickstart.md#python) and [Node.js and TypeScript](docs/quickstart.md#nodejs-and-typescript) guides to run local search in an application.
 
 ## Documentation
 

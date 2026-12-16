@@ -1,13 +1,15 @@
 # Embedded SDK
 
 The embedded SDK calls Vector DB’s shared C library in the application
-process. Python, Node.js, and C can share a vector database or an editable
+process. Python, Node.js, Java, and C can share a vector database or an editable
 document collection. The vector API works with the same `.vdb` files as
 the CLI and supports reusable read sessions.
 
 ## Install SDK archives offline
 
 Install the universal Python wheel or Node.js tarball to use the same archive across Windows x64, macOS, Linux x64, and Linux ARM64. The [Python](quickstart.md#python) and [Node.js](quickstart.md#nodejs-and-typescript) quickstarts also work with [platform-specific release archives](quickstart.md#download-vector-db). Both package formats contain the C engine and Blink-8M.
+
+For Java, use the [standalone JAR](quickstart.md#java) or [build a local Maven package](../bindings/java/README.md).
 
 See the [API reference links](README.md#api-reference) for Python, TypeScript, and C signatures.
 
