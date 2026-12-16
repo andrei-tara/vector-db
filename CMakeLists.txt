@@ -44,6 +44,9 @@ target_include_directories(vdb-sdk PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 set_target_properties(vdb-sdk PROPERTIES OUTPUT_NAME vector_db SOVERSION 1 C_VISIBILITY_PRESET hidden)
+if(WIN32)
+    set_target_properties(vdb-sdk PROPERTIES PREFIX "")
+endif()
 install(TARGETS vdb-sdk)
 install(FILES include/vector_db.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 

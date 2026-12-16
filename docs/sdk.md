@@ -5,6 +5,31 @@ process. Python, Node.js, and C can share a vector database or an editable
 document collection. The vector API works with the same `.vdb` files as
 the CLI and supports reusable read sessions.
 
+## Install SDK archives offline
+
+Use Python 3.10 or newer for the wheel, and Node.js 18 or newer for the
+npm package. Each archive contains the native library and embedded
+Blink-8M model. Download the archive matching your platform before
+going offline.
+
+| Platform | Python wheel suffix | Node.js package name |
+| --- | --- | --- |
+| Windows x64 | `win_amd64.whl` | `vector-db-native-windows-x64` |
+| macOS Universal | `macosx_11_0_universal2.whl` | `vector-db-native-macos-universal` |
+| Linux x64 with glibc 2.28+ | `manylinux_2_28_x86_64.whl` | `vector-db-native-linux-x64-gnu` |
+| Linux ARM64 with glibc 2.28+ | `manylinux_2_28_aarch64.whl` | `vector-db-native-linux-arm64-gnu` |
+
+For example, install the Windows x64 files from a local directory.
+
+```sh
+python -m pip install --no-index --no-deps ./vector_db_native-0.1.0-py3-none-win_amd64.whl
+npm install --offline --ignore-scripts --no-audit --no-fund ./vector-db-native-windows-x64-0.1.0.tgz
+```
+
+Python imports `DocumentCollection` from `vector_db_native`. Node.js
+and TypeScript import it from the package name in the table. Either SDK
+can open the same editable collection file.
+
 ## Build
 
 Use CMake 3.20+ and a C17 compiler. Enable the Node.js addon if you need it.
@@ -20,6 +45,24 @@ time if CMake cannot find `node_api.h`. On Windows also set
 `VDB_NODE_IMPORT_LIBRARY` to the `node.lib` matching the target
 architecture. For C and Python alone, the default build configuration
 is sufficient.
+
+To create SDK archives, build with the Node.js addon enabled and set
+`CMAKE_INSTALL_LIBDIR=lib`. Select the target build and its matching
+package label from `tools/package_sdks.py --help`. For Linux wheels with
+the tags above, target glibc 2.28. For the macOS Universal wheel, build
+both architectures with a macOS 11.0 deployment target.
+
+```sh
+cmake --install build --config Release --prefix build/staged-sdk
+python3 tools/package_sdks.py macos-universal build/staged-sdk build/sdk-packages
+python3 tools/verify_sdk_packages.py \
+  build/sdk-packages/vector_db_native-0.1.0-py3-none-macosx_11_0_universal2.whl \
+  build/sdk-packages/vector-db-native-macos-universal-0.1.0.tgz
+```
+
+The archive builder uses Python 3.11 or newer and npm. The verification
+script installs into fresh temporary directories and tests search,
+compaction, and reopening across the two SDKs.
 
 ## Create and query a database in Python
 
