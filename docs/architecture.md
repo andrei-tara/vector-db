@@ -2,12 +2,12 @@
 
 ## Scope
 
-Vector DB stores vectors, unsigned 64-bit IDs, and one unsigned 32-bit tag
+The `.vdb` vector store holds vectors, unsigned 64-bit IDs, and one unsigned 32-bit tag
 per vector. Dimensions are fixed when the file is created. The store is
 insert-only and designed for a local filesystem. Search loads vectors into
 memory. HNSW can be loaded from a sidecar on reopen and reused across a batch
 or an open [read session](usage.md#repeated-queries-in-a-read-session).
-Application text and metadata live outside the store.
+Application text and metadata live outside this store. [Editable document collections](sdk.md#editable-offline-document-collections) and [CLI snapshots](native-text-search.md#reopen-a-document-index) use their own file formats.
 
 ## Storage and recovery
 

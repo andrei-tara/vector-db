@@ -1,0 +1,39 @@
+# Vector DB documentation
+
+Use Vector DB to search UTF-8 documents or precomputed vectors on the local filesystem. The CLI and embedded SDKs share the vector engine.
+
+## Get started
+
+- [Download Vector DB](quickstart.md#download-vector-db) for Windows, macOS, or Linux.
+- Make your first search with the [CLI](quickstart.md#cli), [Python](quickstart.md#python), or [Node.js and TypeScript](quickstart.md#nodejs-and-typescript).
+
+## Choose a storage format
+
+| File | Use it for | Query path |
+| --- | --- | --- |
+| `.vdbcol` | Editable text and embeddings with tag filters and compaction. Share the collection between Python and Node.js. | Exact passage search with embedded Blink-8M. |
+| `.vdbdoc` | A CLI snapshot of UTF-8 source files, passage offsets, and vectors. Rebuild the snapshot when the source changes. | Exact passage search using the embedding model that built it. |
+| `.vdb` | An append-only store for fixed-dimensional float32 vectors, IDs, and integer tags. Keep application text in your own storage. | Exact search or HNSW. The CLI can select a route using a calibrated policy. |
+
+## Guides
+
+- [Search text files](native-text-search.md) and reopen a saved index.
+- [Edit and compact document collections](sdk.md#editable-offline-document-collections) across Python and Node.js.
+- [Search with your own vectors](usage.md#command-line) and reuse an [HNSW read session](usage.md#repeated-queries-in-a-read-session).
+- [Retrieve passages and generate answers](local-rag.md) with the local RAG example.
+
+## API reference
+
+| Interface | Reference |
+| --- | --- |
+| CLI | Run `vector-db --help` for command syntax. See [vector commands](usage.md#command-line) and [text commands](native-text-search.md). |
+| Python | [`vector_db_native` signatures](../bindings/python/vector_db_native/__init__.py) |
+| Node.js and TypeScript | [Type declarations](../bindings/node/index.d.ts) |
+| C | [Public header](../include/vector_db.h) |
+
+## Development and benchmarks
+
+- [Build and test from source](usage.md#build-and-test) or [build SDK archives](sdk.md#build-release-archives).
+- [Engine design](architecture.md) covers durability, recovery, and the query planner.
+- [Benchmarks](benchmarks.md) links to recorded recall and latency measurements and reproduction commands.
+- [Model provenance and license](../models/README.md) describes the shipped Blink-8M checkpoint.

@@ -1,5 +1,7 @@
 # Build and use Vector DB
 
+This guide covers the vector store, batch search, and persistent HNSW sessions. Start with a [release package](quickstart.md#download-vector-db) or build from source. For text input, see [native text search](native-text-search.md) or the [embedded SDK](sdk.md).
+
 ## Build and test
 
 Install CMake 3.20 or newer and a C17 compiler. Use
@@ -15,7 +17,7 @@ cmake --build build --config Release
 
 The executable is `build/vector-db.exe` on Windows and `build/vector-db`
 on Linux and macOS. A Makefile is also available on Linux and macOS with `make`.
-The default build uses the platform C libraries and needs no model assets.
+Vector commands run without a model file. On Windows, macOS, and Linux, CMake checks the vendored Blink-8M model and links it into the SDK. [Embed the model in the CLI](native-text-search.md#build-with-embedded-blink-8m) to enable `--builtin` there as well.
 
 To run the integration tests, install Python 3.10 or newer and enable testing:
 
@@ -29,8 +31,7 @@ On Linux and macOS, `make test` is also available.
 
 ## Command line
 
-This example uses a temporary directory. For PowerShell, use
-`./build/vector-db.exe` and set
+This example uses a temporary directory. When running an extracted release, use its executable path in the commands. For PowerShell, use `./build/vector-db.exe` for a source build and set
 `$db = Join-Path $env:TEMP ("vectors-" + [guid]::NewGuid() + ".vdb")`.
 
 ```sh
@@ -51,8 +52,8 @@ calibrated choice. With `--policy`, add `--explain` to display the route,
 eligible count, bucket, and breadth on stderr.
 
 For batch search, pass `-` as the query and send one CSV vector per line.
-The process opens the file and builds the graph at most once. Blank lines
-separate result sets.
+The process opens the file once and reuses the graph for HNSW queries.
+Blank lines separate result sets.
 
 ```sh
 printf '1,0,0\n2,0,0\n' | ./build/vector-db search "$db" 2 - --tag 7 --ef 32
@@ -66,6 +67,8 @@ save the document index and `search-doc-index` to query it again.
 [Native text search](native-text-search.md)
 
 ## Python adapter
+
+This checkout adapter runs the CLI as a subprocess. For in-process search, install the [Python SDK](quickstart.md#python).
 
 The [adapter](../vector_db.py) uses the Python standard library. Run it from
 the repository root. Reopen a file with a new `VectorDB(path)` instance.

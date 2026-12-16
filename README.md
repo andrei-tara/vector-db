@@ -1,8 +1,10 @@
 # Vector DB
 
-On SciFact, Vector DB's HNSW search had **18% lower p95 latency than Faiss**
-at the same 94.97% recall@10. Vector DB measured **22.5 µs** and Faiss measured
-**27.5 µs**. [SciFact benchmark](docs/native-embedding-research.md#a-sorted-candidate-list-for-low-ef-hnsw)
+Vector DB is an embedded database for vector and document search. Use the CLI to search local files or integrate the C engine into a Python, Node.js, or C application. The release packages include Blink-8M for offline text embedding.
+
+[Downloads](docs/quickstart.md#download-vector-db) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Benchmarks](docs/benchmarks.md)
+
+## Performance
 
 | DEEP10M search | Estimated p95 at 95% recall@10 | Estimated p95 at 99% recall@10 |
 | --- | ---: | ---: |
@@ -16,118 +18,29 @@ at the same 94.97% recall@10. Vector DB measured **22.5 µs** and Faiss measured
 
 [Reproduce this chart](docs/performance.md#reproduce-the-deep10m-chart)
 
-All five engines searched the same 10 million vectors with one search worker
-each. Vector DB used its optional `--reorder-graph` layout. The p95 values
-are interpolated at the two recall targets.
-[DEEP10M methodology and chart](docs/performance.md#five-engine-deep10m-comparison)
+All five engines searched the same 10 million vectors with one worker each. The p95 figures are interpolated at the two recall targets. Vector DB used its optional reordered HNSW layout. [DEEP10M methodology](docs/performance.md#five-engine-deep10m-comparison)
 
-A local C17 vector database for semantic search over embeddings and
-integer tags. It combines a checksummed append-only store, exact squared L2
-search, and HNSW. A query planner can select a search path using the number of
-rows that match a filter, and `--explain` shows the decision.
-
-## Native text search
-
-The checkout includes the pinned Blink-8M weights and vocabulary. The C CLI
-can search documents offline as soon as it is built. [Native text search](docs/native-text-search.md)
-
-| Command | What it does |
-| --- | --- |
-| `pack-model` | Saves the vocabulary and 256-dimensional weights in one file for faster startup. |
-| `embed` | Converts a text string into a 256-dimensional CSV vector. |
-| `search-docs` | Chunks UTF-8 documents, embeds the passages, and returns the best matching passage per document with its source and byte range. |
-| `index-docs` | Saves document text, passage offsets, and embeddings in one reusable index file. |
-| `search-doc-index` | Reopens a saved index for one query or a batch of queries. |
-| `bench-chunks` | Compares retrieval quality across chunk sizes using labeled queries. |
-
-An optional Windows, Linux, or macOS build embeds Blink-8M in the executable.
-Use `--builtin` in the model position to search with just the executable and
-your documents. [Build with embedded Blink-8M](docs/native-text-search.md#build-with-embedded-blink-8m)
-
-```sh
-./build/vector-db search-docs models/blink-8m.vdbmodel 2 128 \
-  'What happens if a write is interrupted before a complete record is written?' \
-  docs/architecture.md docs/usage.md docs/local-rag.md
-```
-
-For repeated queries, build the index once with `index-docs` and reopen it
-with `search-doc-index`. Both commands run in C without Python.
-[Saved-index quickstart and benchmark](docs/native-text-search.md#reopen-a-document-index)
-
-The CLI and Python adapter accept precomputed vectors. The
-[Python RAG tutorial](docs/local-rag.md) shows how to retrieve and rerank
-passages and generate answers from them.
+On SciFact, Vector DB’s HNSW search had **18% lower p95 latency** than Faiss at the same 94.97% recall@10, measuring 22.5 µs and 27.5 µs respectively. [SciFact benchmark](docs/native-embedding-research.md#a-sorted-candidate-list-for-low-ef-hnsw)
 
 ## Quickstart
 
-Build from the repository root with CMake 3.20+ and a C17 compiler. The
-example below uses Python 3.10+. The same commands work on Linux, macOS,
-and Windows.
+Download and extract the [CLI archive](docs/quickstart.md#download-vector-db). In the extracted directory, run a search against the bundled example documents.
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release
-python -m examples.document_search
+./vector-db search-docs --builtin 1 128 "How does a database recover after an incomplete log write?" examples/recovery.txt examples/planner.txt
 ```
 
-Use `python3` if that is the name of your Python executable. The example
-searches a small help center by category and prints source passages.
-It uses the Python standard library and runs offline. With your own embeddings:
-
-```python
-from pathlib import Path
-from tempfile import TemporaryDirectory
-
-from vector_db import VectorDB
-
-with TemporaryDirectory() as directory:
-    db = VectorDB(Path(directory) / "docs.vdb")
-    db.create(dimensions=3)
-    db.add(101, [1, 0, 0], tag=7)
-    db.add(102, [0, 1, 0], tag=8)
-    db.add(103, [2, 0, 0], tag=7)
-    hits = db.search([1, 0, 0], k=2, tag=7)
-    print([(hit.id, hit.squared_distance) for hit in hits])
-    # [(101, 0.0), (103, 1.0)]
-```
-
-To keep searches in-process, use the [embedded SDK](docs/sdk.md). Python,
-Node.js, and C can open the same database files and reuse a read session
-across queries. The [editable document collection](docs/sdk.md#editable-offline-document-collections)
-adds local Blink-8M text search, tag filters, updates, and deletes.
-
-## When the planner switches
-
-In a help center, a search scoped to one product category may match a small
-fraction of the catalog. Exact search scores only those matching vectors. A
-broader search may benefit from HNSW. With `--policy`, the planner selects the
-largest calibrated eligibility bucket at or below the share of rows that match
-the filter. The policy selects exact search or an HNSW search breadth for each
-bucket based on measured latency and recall.
-
-Exact search is the default. The planner also uses exact search when fewer
-than 1% of rows match, when fewer than `k` rows match, or when the policy's row
-count, dimensions, or `k` differ from the query and index. If HNSW returns too
-few matching hits, the planner falls back to exact search. Use `--explain` with
-`--policy` to see the selected route. [Planner design](docs/architecture.md#query-planner)
-
-On 25,000 GloVe embeddings, the calibrated planner chose exact search through
-the 20% eligibility bucket and switched to HNSW at **35%** on that workload.
-On a fresh holdout at 75% eligibility, the buffered policy reached **97.89%
-recall@10 at 27 µs p95**. Exact search took **116 µs p95**. These are warm,
-in-process timings. [GloVe planner benchmark](docs/benchmarks.md#filter-aware-query-planner) ·
-[Filtered DEEP10M benchmark](docs/performance.md#hnsw-workspaces-on-deep10m)
+In PowerShell, start the command with `.\vector-db.exe`. The result includes the matching passage from `examples/recovery.txt`, its byte range, and its distance. See the [Python](docs/quickstart.md#python) and [Node.js and TypeScript](docs/quickstart.md#nodejs-and-typescript) guides to run local search in an application.
 
 ## Documentation
 
-| Guide | What you’ll find |
-| --- | --- |
-| [Build and use Vector DB](docs/usage.md) | Platform setup, CLI and Python examples, batch search, persistent read sessions |
-| [Embedded SDK](docs/sdk.md) | Shared C library, Python and Node.js bindings, and application integration |
-| [Local RAG tutorial](docs/local-rag.md) | Index real documents, rerank passages, and generate answers from cited passages offline after setup |
-| [Engine design](docs/architecture.md) | File format, recovery, HNSW, and planner behavior |
-| [Benchmarks](docs/benchmarks.md) | Filtered and unfiltered results, recall, and reproduction |
-| [Performance roadmap](docs/performance.md) | Application-path baseline, optimization order, and reference projects |
+- [Search text files](docs/native-text-search.md) and save a reusable CLI snapshot.
+- [Create an editable document collection](docs/sdk.md#editable-offline-document-collections) with tag filters, updates, deletes, and compaction.
+- [Search with your own vectors](docs/usage.md#command-line) using exact search or HNSW.
+- [Integrate the C engine](docs/sdk.md#sessions-and-c-integration) or [build and test from source](docs/usage.md#build-and-test).
 
-This is an insert-only prototype for local files. The [engine design](docs/architecture.md#scope)
-describes its durability and index lifetime.
+## When the planner switches
+
+Vector search defaults to exact. Use `--ef` to select HNSW directly or `--policy` to choose between them using a calibrated policy. A narrow tag filter can leave few enough candidates for an exact scan to be faster. Broader queries can benefit from HNSW. Use `--explain` to see the chosen route and eligible count.
+
+The planner switched to HNSW at the 35% eligibility bucket on the recorded GloVe workload. The crossover depends on the dataset, filters, and recall target. Editable document collections use exact search. [Planner design](docs/architecture.md#query-planner) · [Planner benchmark](docs/benchmarks.md#filter-aware-query-planner)

@@ -1,14 +1,272 @@
 # Native text search
 
-The checkout includes the pinned Blink-8M weights and vocabulary in
-`models/blink-8m.vdbmodel`. Pass that file to the C CLI for offline text search,
-or [embed it in the executable](#build-with-embedded-blink-8m).
-[Build instructions](usage.md#build-and-test) · [Model provenance and license](../models/README.md)
+Use the CLI to search UTF-8 files offline and return passages with source paths and byte ranges. The [release CLI](quickstart.md#cli) includes Blink-8M. For a default [source build](usage.md#build-and-test), pass the checked-in `models/blink-8m.vdbmodel` file where examples use `--builtin`. [Model provenance and license](../models/README.md)
+
+| Command | Use it to |
+| --- | --- |
+| `search-docs` | Chunk and search source files in one invocation. |
+| `index-docs` | Save source text, passage offsets, and embeddings to a `.vdbdoc` snapshot. |
+| `search-doc-index` | Search a snapshot with the same model, one query or a batch at a time. |
+| `embed` | Output a 256-dimensional CSV vector from text with Blink-8M. |
+| `pack-model` | Package supported model weights and vocabulary in one file. |
+| `bench-chunks` | Compare retrieval quality across chunk sizes on labeled questions. |
+
+For applications that update or delete documents, use an [editable SDK collection](sdk.md#editable-offline-document-collections).
+
+## Search documents
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release
+./build/vector-db search-docs models/blink-8m.vdbmodel 2 128 \
+  'What happens if a write is interrupted before a complete record is written?' \
+  docs/architecture.md docs/usage.md docs/local-rag.md
+```
+
+The command chunks the UTF-8 files at WordPiece token boundaries, embeds each
+passage and the query, and runs exact squared L2 search in memory. It emits the
+best passage per document, ordered by distance. The source path and zero-based
+byte range `[start, end)` identify the passage in the original file. On Windows
+use `./build/vector-db.exe` and pass the same arguments on one line.
+
+Chunk sizes are between 1 and 254 WordPiece tokens. The chunker keeps a word
+together when it fits in a fresh chunk. Chunks use no overlap. The tokenizer
+validates UTF-8. The original static model folds ASCII case and recognizes
+Unicode whitespace and common punctuation. Its non-ASCII case and accent
+normalization can differ from the reference tokenizer, and its queries are
+limited to 254 tokens. Blink uses the normalization and query limit above.
+
+`search-docs` builds a temporary in-memory index for each invocation. To store
+individual embeddings in an existing 256-dimensional index, use `embed` to
+produce a CSV vector for the native `add` and `search` commands. Use the same
+model for the stored vectors and queries. [Vector CLI usage](usage.md#command-line)
+
+```sh
 ./build/vector-db embed models/blink-8m.vdbmodel 'How are incomplete records recovered?'
+```
+
+## Reopen a document index
+
+Build a `.vdbdoc` file once, then reopen it with the same model and vocabulary.
+The file contains the document text, source paths, passage offsets, and
+embeddings. It preserves the indexed text even if you move or edit the
+original files. Create an index at a new path to pick up document changes.
+
+New snapshots validate their metadata at reopen, load and validate the full
+vector section on the first exact query, and read source text only for documents
+that appear in the results. The open process caches vectors and the text it has
+retrieved. Existing version 1 snapshots still open through the original reader.
+Rebuild at a new path to use metadata-first reopening.
+
+```sh
+./build/vector-db index-docs build/manual.vdbdoc models/blink-8m.vdbmodel 128 \
+  docs/architecture.md docs/usage.md docs/local-rag.md
+./build/vector-db search-doc-index build/manual.vdbdoc models/blink-8m.vdbmodel 2 \
+  'How are incomplete records recovered?'
+```
+
+Pass `-` as the query to keep the index and model open. Send one query per line.
+The CLI embeds each query and emits an exact-ranked result table followed by a
+blank line.
+
+```sh
+printf '%s\n' 'How are incomplete records recovered?' 'When does the planner choose exact search?' |
+  ./build/vector-db search-doc-index build/manual.vdbdoc models/blink-8m.vdbmodel 2 -
+```
+
+## Build with embedded Blink-8M
+
+The CMake build can include the checked-in Blink-8M weights and tokenizer
+inside the Windows, Linux, or macOS executable. CMake checks the model's
+SHA-256 before linking. The build uses only local project files.
+
+```sh
+cmake -S . -B build-blink -DCMAKE_BUILD_TYPE=Release -DVDB_BUILTIN_BLINK=ON
+cmake --build build-blink --config Release
+```
+
+Copy the executable to the destination machine. Use `--builtin` in the model
+position. The CLI reads the model directly from the executable at runtime.
+You can still pass a model file or asset directory to use different weights.
+
+```sh
+./build-blink/vector-db search-docs --builtin 2 128 "How are incomplete records recovered?" docs/architecture.md docs/usage.md
+./build-blink/vector-db index-docs manual.vdbdoc --builtin 128 docs/architecture.md docs/usage.md
+./build-blink/vector-db search-doc-index manual.vdbdoc --builtin 2 "When does the planner choose exact search?"
+```
+
+On Windows run `build-blink\vector-db.exe` from Command Prompt. The embedded
+model uses the same fingerprint as the standalone packed Blink-8M file, so
+document indexes can be reopened with either. The embedded weights add about
+29.5 MiB to the executable.
+
+## Document snapshot benchmarks
+
+### Repeated search on SciFact
+
+In the original snapshot benchmark on an Apple M4, building the 23.7 MiB
+snapshot took 0.49 s. The corpus contained 5,183 title-and-abstract documents
+and 16,205 passages at 128 WordPiece tokens per chunk.
+All three modes returned identical output for 50 top-10 queries, including
+the ranked sources, distances, byte offsets, and passage text.
+
+| Search mode | Queries timed | p50 | p95 |
+| --- | ---: | ---: | ---: |
+| `search-docs`, rebuild per query | 50 | 230.52 ms | 379.42 ms |
+| `search-doc-index`, reopen per query | 50 | 29.74 ms | 38.36 ms |
+| `search-doc-index -`, reuse open index | 49 | 1.03 ms | 2.61 ms |
+
+One-shot timings include process launch and output. The first batch response
+took 36.18 ms, including startup. The batch row times the remaining 49 queries
+from the request through the blank line after its result table. The one-shot
+tests alternated which mode ran first for each query.
+
+To reproduce the workload, prepare the [SciFact fixture](#reproduce), write
+each document’s text to `corpus/<document-id>.txt`, then select labeled queries
+in fixture order, starting with the first and taking every sixth. Build the
+snapshot over `corpus/*.txt` with the [static retrieval model](#static-retrieval-model-for-benchmarks)
+and a chunk size of 128. Set `K` to 10 for both one-shot commands and send the
+same query lines to the batch command.
+
+### Compare with LanceDB on SciFact
+
+On an Apple M4 with a warm filesystem cache, all three paths searched the
+same 5,183 documents and 16,205 SciFact passages with one native C query
+encoder and identical 256-dimensional float32 embeddings. All 300 labeled
+queries returned identical ranked sources, passage text, and byte ranges.
+All paths scored **0.5921 nDCG@10, 71.28% document recall@10, and 0.5613 MRR@10**.
+
+| Operation | Vector DB metadata-first p50 / p95 | Vector DB original p50 / p95 | LanceDB 0.42.1 p50 / p95 |
+| --- | ---: | ---: | ---: |
+| Reopen store with model loaded | **0.23 / 0.83 ms** | 6.59 / 9.92 ms | 1.25 / 2.38 ms |
+| Reopen store through first result with model loaded | **5.35 / 8.15 ms** | 7.35 / 11.83 ms | 8.14 / 12.57 ms |
+| Load model, reopen, and return first result | **22.83 / 30.58 ms** | 24.41 / 35.43 ms | 26.24 / 34.23 ms |
+| Warm text query | 0.72 / 2.32 ms | 0.70 / 2.36 ms | 5.19 / 13.30 ms |
+
+The harness measures 30 paired reopens and 900 warm queries per engine with
+preloaded libraries. It uses exact squared L2 search and one worker in each of
+Lance's compute and I/O pools. LanceDB uses its Python and Arrow API and requests
+the exact top 109 passages in one scan, which guarantees ten distinct
+documents for this corpus. Vector DB calls the C document search via
+`ctypes`. All paths materialize the winning passage text and offsets.
+In a separate run with LanceDB's default thread settings, warm p50 was 6.03 ms
+for LanceDB and 0.89 ms for metadata-first Vector DB.
+[Metadata-first results](../results/scifact-document-lazy-reopen.json) · [Original comparison](../results/scifact-document-reopen.json) · [LanceDB exact scan API](https://lancedb.github.io/lancedb/python/python/)
+
+#### Single-pass document ranking
+
+The C search walks passages in document order. It ranks each document by its
+closest passage and keeps one winner per document. The previous search could
+repeat the vector scan with a larger candidate list when multiple hits came
+from the same document.
+
+| Warm text query | p50 | p95 |
+| --- | ---: | ---: |
+| Vector DB single pass | **0.385 ms** | **0.834 ms** |
+| Vector DB at `05c726a` | 0.651 ms | 1.134 ms |
+| LanceDB 0.42.1 exact | 4.577 ms | 8.084 ms |
+
+The three paths used the same SciFact embeddings and 300 queries. Each engine
+ran 900 timed warm queries, including query embedding and passage retrieval.
+They returned the same ranked sources, passages, and byte ranges for every
+query. Vector DB distances matched exactly before and after. LanceDB's largest
+squared L2 distance difference was `2.80e-7`. A repeat measured 0.387 / 0.901 ms
+for single pass, 0.661 / 1.284 ms for the previous build, and 4.850 / 7.416 ms
+for LanceDB.
+[Recorded results](../results/scifact-document-single-pass.json)
+
+#### Reuse the CLI process
+
+A caller can keep `search-doc-index INDEX MODEL_DIR K -` running as a local
+worker. Send one line over stdin for each query and read through the blank line
+after each result table. The process keeps the model and the open index across
+requests. Close its stdin to shut it down.
+
+Using the same 300 questions, a fresh CLI process took **30.68 ms p50 /
+38.49 ms p95** over 30 queries. The resident process returned its first
+result in **30.99 ms**, then took **0.61 ms p50 / 1.17 ms p95** over the other
+299 queries. The measurements include command output and process launch where
+applicable. The fresh and resident processes returned identical output on
+all 30 paired queries.
+
+#### Reproduce the LanceDB comparison
+
+Prepare the pinned model and the [SciFact fixture](#reproduce). The commands
+below build the current reader and the original CLI used to write a version 1
+snapshot. Run them from the repository root on macOS or Linux with `uv`.
+
+```sh
+make all benchmark-doc-lib
+root=$PWD
+fixture=$root/build/scifact/scifact
+work=$(mktemp -d "$root/build/scifact-reopen.XXXXXX")
+mkdir "$work/corpus" "$work/eager-source"
+git archive 4443e3a | tar -x -C "$work/eager-source"
+make -C "$work/eager-source"
+awk -F '\t' -v corpus="$work/corpus" '{ path = corpus "/" $1 ".txt"; print $2 > path; close(path) }' \
+  "$fixture/documents.tsv"
+(
+  cd "$work" &&
+  "$root/build/vector-db" index-docs scifact.vdbdoc "$root/build/static-model" 128 corpus/*.txt &&
+  "$work/eager-source/build/vector-db" index-docs eager.vdbdoc "$root/build/static-model" 128 corpus/*.txt
+)
+uv run --script tools/measure_document_reopen.py build/libvdb-doc-benchmark.so \
+  "$work/scifact.vdbdoc" build/static-model "$fixture/queries.tsv" "$fixture/qrels/test.tsv" \
+  "$work/lance" --eager-snapshot "$work/eager.vdbdoc" --cli build/vector-db > "$work/timings.json"
+```
+
+Use `--lance-threads default` and a fresh LanceDB directory to measure LanceDB
+with its default thread settings.
+
+To compare the single-pass ranker with the previous build, use the same version 2
+snapshot with both libraries. Run this from the repository root after preparing
+`$work/scifact.vdbdoc` above.
+
+```sh
+mkdir "$work/search-baseline"
+git archive 05c726a | tar -x -C "$work/search-baseline"
+make -C "$work/search-baseline" benchmark-doc-lib
+uv run --script tools/measure_document_reopen.py build/libvdb-doc-benchmark.so \
+  "$work/scifact.vdbdoc" build/static-model "$fixture/queries.tsv" "$fixture/qrels/test.tsv" \
+  "$work/lance-single-pass" --baseline-library "$work/search-baseline/build/libvdb-doc-benchmark.so" \
+  > "$work/single-pass-timings.json"
+```
+
+## SciFact chunk-size comparison
+
+The C benchmark used 5,183 title-and-abstract documents and all 300 labeled
+test queries. It used the same model, exact search, and non-overlapping chunking
+throughout. Each document ranked by its closest passage and appeared at most
+once in the top ten. Relevance scores use SciFact's document-level judgments.
+[BEIR SciFact dataset](https://github.com/beir-cellar/beir#datasets)
+
+| WordPiece tokens per chunk | Passages indexed | nDCG@10 | Document recall@10 | MRR@10 |
+| ---: | ---: | ---: | ---: | ---: |
+| 32 | 57,293 | 0.58030 | 0.71833 | 0.54248 |
+| 64 | 29,829 | 0.58003 | **0.74689** | 0.53313 |
+| 128 | 16,205 | **0.59213** | 0.71278 | **0.56130** |
+| 254 | 9,403 | 0.56902 | 0.70178 | 0.53479 |
+
+On this corpus, 64-token chunks returned more relevant documents in the top
+ten. The 128-token chunks ranked relevant documents earlier and indexed about
+46% fewer passages. Document-level judgments establish whether the right
+abstract was found. They cannot establish whether the returned passage
+contains enough evidence to answer a question.
+
+### Reproduce
+
+`jq` and `unzip` prepare the public fixture. The benchmark itself runs in C.
+
+```sh
+mkdir -p build/scifact
+curl -fL 'https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip' \
+  -o build/scifact/scifact.zip
+unzip -oq build/scifact/scifact.zip -d build/scifact
+fixture=build/scifact/scifact
+jq -r '[._id, ((.title + " " + .text) | gsub("[\r\n\t]"; " "))] | join("\t")' \
+  "$fixture/corpus.jsonl" > "$fixture/documents.tsv"
+jq -r '[._id, (.text | gsub("[\r\n\t]"; " "))] | join("\t")' \
+  "$fixture/queries.jsonl" > "$fixture/queries.tsv"
+./build/vector-db bench-chunks build/static-model "$fixture/documents.tsv" \
+  "$fixture/queries.tsv" "$fixture/qrels/test.tsv" 32 64 128 254
 ```
 
 ## Static retrieval model for benchmarks
@@ -192,258 +450,4 @@ RAYON_NUM_THREADS=1 uv run --python 3.12 --script tools/measure_blink_scifact.py
   "$work/blink-8m" "$work/blink-rust-compare.vdbdoc" "$fixture/queries.tsv" "$fixture/qrels/test.tsv" \
   --native-blink-model models/blink-8m.vdbmodel \
   --native-blink-snapshot "$work/blink-c-compare.vdbdoc" > "$work/native-blink-comparison.json"
-```
-
-## Build with embedded Blink-8M
-
-The CMake build can include the checked-in Blink-8M weights and tokenizer
-inside the Windows, Linux, or macOS executable. CMake checks the model's
-SHA-256 before linking. The build uses only local project files.
-
-```sh
-cmake -S . -B build-blink -DCMAKE_BUILD_TYPE=Release -DVDB_BUILTIN_BLINK=ON
-cmake --build build-blink --config Release
-```
-
-Copy the executable to the destination machine. Use `--builtin` in the model
-position. The CLI reads the model directly from the executable at runtime.
-You can still pass a model file or asset directory to use different weights.
-
-```sh
-./build-blink/vector-db search-docs --builtin 2 128 "How are incomplete records recovered?" docs/architecture.md docs/usage.md
-./build-blink/vector-db index-docs manual.vdbdoc --builtin 128 docs/architecture.md docs/usage.md
-./build-blink/vector-db search-doc-index manual.vdbdoc --builtin 2 "When does the planner choose exact search?"
-```
-
-On Windows run `build-blink\vector-db.exe` from Command Prompt. The embedded
-model uses the same fingerprint as the standalone packed Blink-8M file, so
-document indexes can be reopened with either. The embedded weights add about
-29.5 MiB to the executable.
-
-## Search documents
-
-```sh
-./build/vector-db search-docs models/blink-8m.vdbmodel 2 128 \
-  'What happens if a write is interrupted before a complete record is written?' \
-  docs/architecture.md docs/usage.md docs/local-rag.md
-```
-
-The command chunks the UTF-8 files at WordPiece token boundaries, embeds each
-passage and the query, and runs exact squared L2 search in memory. It emits the
-best passage per document, ordered by distance. The source path and zero-based
-byte range `[start, end)` identify the passage in the original file. On Windows
-use `./build/vector-db.exe` and pass the same arguments on one line.
-
-Chunk sizes are between 1 and 254 WordPiece tokens. The chunker keeps a word
-together when it fits in a fresh chunk. Chunks use no overlap. The tokenizer
-validates UTF-8. The original static model folds ASCII case and recognizes
-Unicode whitespace and common punctuation. Its non-ASCII case and accent
-normalization can differ from the reference tokenizer, and its queries are
-limited to 254 tokens. Blink uses the normalization and query limit above.
-
-`search-docs` builds a temporary in-memory index for each invocation. To store
-individual embeddings in an existing 256-dimensional index, use `embed` to
-produce a CSV vector for the native `add` and `search` commands. Use the same
-model for the stored vectors and queries. [Vector CLI usage](usage.md#command-line)
-
-```sh
-./build/vector-db embed models/blink-8m.vdbmodel 'How are incomplete records recovered?'
-```
-
-## Reopen a document index
-
-Build a `.vdbdoc` file once, then reopen it with the same model and vocabulary.
-The file contains the document text, source paths, passage offsets, and
-embeddings. It preserves the indexed text even if you move or edit the
-original files. Create an index at a new path to pick up document changes.
-
-New snapshots validate their metadata at reopen, load and validate the full
-vector section on the first exact query, and read source text only for documents
-that appear in the results. The open process caches vectors and the text it has
-retrieved. Existing version 1 snapshots still open through the original reader.
-Rebuild at a new path to use metadata-first reopening.
-
-```sh
-./build/vector-db index-docs build/manual.vdbdoc models/blink-8m.vdbmodel 128 \
-  docs/architecture.md docs/usage.md docs/local-rag.md
-./build/vector-db search-doc-index build/manual.vdbdoc models/blink-8m.vdbmodel 2 \
-  'How are incomplete records recovered?'
-```
-
-Pass `-` as the query to keep the index and model open. Send one query per line.
-The CLI embeds each query and emits an exact-ranked result table followed by a
-blank line.
-
-```sh
-printf '%s\n' 'How are incomplete records recovered?' 'When does the planner choose exact search?' |
-  ./build/vector-db search-doc-index build/manual.vdbdoc models/blink-8m.vdbmodel 2 -
-```
-
-### Repeated search on SciFact
-
-In the original snapshot benchmark on an Apple M4, building the 23.7 MiB
-snapshot took 0.49 s. The corpus contained 5,183 title-and-abstract documents
-and 16,205 passages at 128 WordPiece tokens per chunk.
-All three modes returned identical output for 50 top-10 queries, including
-the ranked sources, distances, byte offsets, and passage text.
-
-| Search mode | Queries timed | p50 | p95 |
-| --- | ---: | ---: | ---: |
-| `search-docs`, rebuild per query | 50 | 230.52 ms | 379.42 ms |
-| `search-doc-index`, reopen per query | 50 | 29.74 ms | 38.36 ms |
-| `search-doc-index -`, reuse open index | 49 | 1.03 ms | 2.61 ms |
-
-One-shot timings include process launch and output. The first batch response
-took 36.18 ms, including startup. The batch row times the remaining 49 queries
-from the request through the blank line after its result table. The one-shot
-tests alternated which mode ran first for each query.
-
-To reproduce the workload, prepare the [SciFact fixture](#reproduce), write
-each document’s text to `corpus/<document-id>.txt`, then select labeled queries
-in fixture order, starting with the first and taking every sixth. Build the
-snapshot over `corpus/*.txt` with the [static retrieval model](#static-retrieval-model-for-benchmarks)
-and a chunk size of 128. Set `K` to 10 for both one-shot commands and send the
-same query lines to the batch command.
-
-### Compare with LanceDB on SciFact
-
-On an Apple M4 with a warm filesystem cache, all three paths searched the
-same 5,183 documents and 16,205 SciFact passages with one native C query
-encoder and identical 256-dimensional float32 embeddings. All 300 labeled
-queries returned identical ranked sources, passage text, and byte ranges.
-All paths scored **0.5921 nDCG@10, 71.28% document recall@10, and 0.5613 MRR@10**.
-
-| Operation | Vector DB metadata-first p50 / p95 | Vector DB original p50 / p95 | LanceDB 0.42.1 p50 / p95 |
-| --- | ---: | ---: | ---: |
-| Reopen store with model loaded | **0.23 / 0.83 ms** | 6.59 / 9.92 ms | 1.25 / 2.38 ms |
-| Reopen store through first result with model loaded | **5.35 / 8.15 ms** | 7.35 / 11.83 ms | 8.14 / 12.57 ms |
-| Load model, reopen, and return first result | **22.83 / 30.58 ms** | 24.41 / 35.43 ms | 26.24 / 34.23 ms |
-| Warm text query | 0.72 / 2.32 ms | 0.70 / 2.36 ms | 5.19 / 13.30 ms |
-
-The harness measures 30 paired reopens and 900 warm queries per engine with
-preloaded libraries. It uses exact squared L2 search and one worker in each of
-Lance's compute and I/O pools. LanceDB uses its Python and Arrow API and requests
-the exact top 109 passages in one scan, which guarantees ten distinct
-documents for this corpus. Vector DB calls the C document search via
-`ctypes`. All paths materialize the winning passage text and offsets.
-In a separate run with LanceDB's default thread settings, warm p50 was 6.03 ms
-for LanceDB and 0.89 ms for metadata-first Vector DB.
-[Metadata-first results](../results/scifact-document-lazy-reopen.json) · [Original comparison](../results/scifact-document-reopen.json) · [LanceDB exact scan API](https://lancedb.github.io/lancedb/python/python/)
-
-#### Single-pass document ranking
-
-The C search walks passages in document order. It ranks each document by its
-closest passage and keeps one winner per document. The previous search could
-repeat the vector scan with a larger candidate list when multiple hits came
-from the same document.
-
-| Warm text query | p50 | p95 |
-| --- | ---: | ---: |
-| Vector DB single pass | **0.385 ms** | **0.834 ms** |
-| Vector DB at `05c726a` | 0.651 ms | 1.134 ms |
-| LanceDB 0.42.1 exact | 4.577 ms | 8.084 ms |
-
-The three paths used the same SciFact embeddings and 300 queries. Each engine
-ran 900 timed warm queries, including query embedding and passage retrieval.
-They returned the same ranked sources, passages, and byte ranges for every
-query. Vector DB distances matched exactly before and after. LanceDB's largest
-squared L2 distance difference was `2.80e-7`. A repeat measured 0.387 / 0.901 ms
-for single pass, 0.661 / 1.284 ms for the previous build, and 4.850 / 7.416 ms
-for LanceDB.
-[Recorded results](../results/scifact-document-single-pass.json)
-
-#### Reuse the CLI process
-
-A caller can keep `search-doc-index INDEX MODEL_DIR K -` running as a local
-worker. Send one line over stdin for each query and read through the blank line
-after each result table. The process keeps the model and the open index across
-requests. Close its stdin to shut it down.
-
-Using the same 300 questions, a fresh CLI process took **30.68 ms p50 /
-38.49 ms p95** over 30 queries. The resident process returned its first
-result in **30.99 ms**, then took **0.61 ms p50 / 1.17 ms p95** over the other
-299 queries. The measurements include command output and process launch where
-applicable. The fresh and resident processes returned identical output on
-all 30 paired queries.
-
-#### Reproduce the LanceDB comparison
-
-Prepare the pinned model and the [SciFact fixture](#reproduce). The commands
-below build the current reader and the original CLI used to write a version 1
-snapshot. Run them from the repository root on macOS or Linux with `uv`.
-
-```sh
-make all benchmark-doc-lib
-root=$PWD
-fixture=$root/build/scifact/scifact
-work=$(mktemp -d "$root/build/scifact-reopen.XXXXXX")
-mkdir "$work/corpus" "$work/eager-source"
-git archive 4443e3a | tar -x -C "$work/eager-source"
-make -C "$work/eager-source"
-awk -F '\t' -v corpus="$work/corpus" '{ path = corpus "/" $1 ".txt"; print $2 > path; close(path) }' \
-  "$fixture/documents.tsv"
-(
-  cd "$work" &&
-  "$root/build/vector-db" index-docs scifact.vdbdoc "$root/build/static-model" 128 corpus/*.txt &&
-  "$work/eager-source/build/vector-db" index-docs eager.vdbdoc "$root/build/static-model" 128 corpus/*.txt
-)
-uv run --script tools/measure_document_reopen.py build/libvdb-doc-benchmark.so \
-  "$work/scifact.vdbdoc" build/static-model "$fixture/queries.tsv" "$fixture/qrels/test.tsv" \
-  "$work/lance" --eager-snapshot "$work/eager.vdbdoc" --cli build/vector-db > "$work/timings.json"
-```
-
-Use `--lance-threads default` and a fresh LanceDB directory to measure LanceDB
-with its default thread settings.
-
-To compare the single-pass ranker with the previous build, use the same version 2
-snapshot with both libraries. Run this from the repository root after preparing
-`$work/scifact.vdbdoc` above.
-
-```sh
-mkdir "$work/search-baseline"
-git archive 05c726a | tar -x -C "$work/search-baseline"
-make -C "$work/search-baseline" benchmark-doc-lib
-uv run --script tools/measure_document_reopen.py build/libvdb-doc-benchmark.so \
-  "$work/scifact.vdbdoc" build/static-model "$fixture/queries.tsv" "$fixture/qrels/test.tsv" \
-  "$work/lance-single-pass" --baseline-library "$work/search-baseline/build/libvdb-doc-benchmark.so" \
-  > "$work/single-pass-timings.json"
-```
-
-## SciFact chunk-size comparison
-
-The C benchmark used 5,183 title-and-abstract documents and all 300 labeled
-test queries. It used the same model, exact search, and non-overlapping chunking
-throughout. Each document ranked by its closest passage and appeared at most
-once in the top ten. Relevance scores use SciFact's document-level judgments.
-[BEIR SciFact dataset](https://github.com/beir-cellar/beir#datasets)
-
-| WordPiece tokens per chunk | Passages indexed | nDCG@10 | Document recall@10 | MRR@10 |
-| ---: | ---: | ---: | ---: | ---: |
-| 32 | 57,293 | 0.58030 | 0.71833 | 0.54248 |
-| 64 | 29,829 | 0.58003 | **0.74689** | 0.53313 |
-| 128 | 16,205 | **0.59213** | 0.71278 | **0.56130** |
-| 254 | 9,403 | 0.56902 | 0.70178 | 0.53479 |
-
-On this corpus, 64-token chunks returned more relevant documents in the top
-ten. The 128-token chunks ranked relevant documents earlier and indexed about
-46% fewer passages. Document-level judgments establish whether the right
-abstract was found. They cannot establish whether the returned passage
-contains enough evidence to answer a question.
-
-### Reproduce
-
-`jq` and `unzip` prepare the public fixture. The benchmark itself runs in C.
-
-```sh
-mkdir -p build/scifact
-curl -fL 'https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip' \
-  -o build/scifact/scifact.zip
-unzip -oq build/scifact/scifact.zip -d build/scifact
-fixture=build/scifact/scifact
-jq -r '[._id, ((.title + " " + .text) | gsub("[\r\n\t]"; " "))] | join("\t")' \
-  "$fixture/corpus.jsonl" > "$fixture/documents.tsv"
-jq -r '[._id, (.text | gsub("[\r\n\t]"; " "))] | join("\t")' \
-  "$fixture/queries.jsonl" > "$fixture/queries.tsv"
-./build/vector-db bench-chunks build/static-model "$fixture/documents.tsv" \
-  "$fixture/queries.tsv" "$fixture/qrels/test.tsv" 32 64 128 254
 ```
