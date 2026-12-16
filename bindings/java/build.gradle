@@ -1,0 +1,66 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+group = 'io.github.andrei-tara'
+version = '0.1.0'
+repositories { mavenCentral() }
+dependencies { implementation 'net.java.dev.jna:jna:5.14.0' }
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+sourceSets {
+    smokeTest {
+        java.srcDir 'src/smoke/java'
+        compileClasspath += sourceSets.main.output
+    }
+}
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+def prefixes = file(findProperty('sdkInstalls') ?: '../../build/sdk-installs')
+def libraries = [
+    'windows-x64': 'bin/vector_db.dll',
+    'macos-universal': 'lib/libvector_db.1.dylib',
+    'linux-x64-gnu': 'lib/libvector_db.so.1',
+    'linux-arm64-gnu': 'lib/libvector_db.so.1'
+]
+processResources {
+    from('../../models/blink-8m.LICENSE') { into 'META-INF' }
+    libraries.each { target, relative ->
+        def binary = new File(prefixes, "$target/$relative")
+        from(binary) { into "native/$target" }
+        doFirst {
+            if (!binary.isFile()) throw new GradleException("Missing SDK library: $binary")
+        }
+    }
+}
+
+publishing {
+    publications { sdk(MavenPublication) { from components.java } }
+}
+
+tasks.register('standalone', Jar) {
+    archiveClassifier = 'standalone'
+    from sourceSets.main.output
+    from({ configurations.runtimeClasspath.collect { zipTree(it) } }) {
+        exclude 'META-INF/MANIFEST.MF'
+    }
+}
+
+tasks.register('smoke', JavaExec) {
+    dependsOn smokeTestClasses, standalone
+    classpath = files(sourceSets.smokeTest.output, tasks.named('standalone'))
+    mainClass = 'Smoke'
+    enableAssertions = true
+}
+check.dependsOn smoke
+
+publishing.repositories.maven {
+    name = 'buildRepo'
+    url = layout.buildDirectory.dir('repo')
+}

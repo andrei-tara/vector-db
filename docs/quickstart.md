@@ -1,6 +1,6 @@
 # Quickstart
 
-Search text locally with the CLI, or embed Vector DB in a Python or Node.js application. The release packages include Blink-8M. Once downloaded, they install and run offline without a model download, API key, or server.
+Search text locally with the CLI, or embed Vector DB in a Python, Node.js, or Java application. The release packages include Blink-8M. Once downloaded, they install and run offline without a model download, API key, or server.
 
 ## Download Vector DB
 
@@ -87,6 +87,34 @@ try {
 ```
 
 The tarball includes TypeScript declarations. In TypeScript, the same package also exposes the `DocumentHit` and `CompactionStats` types. [TypeScript declarations](../bindings/node/index.d.ts) · [Python and Node.js collection guide](sdk.md#editable-offline-document-collections)
+
+## Java
+
+Use JDK 17 or newer. [Download the standalone JAR](https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector-db-native-0.1.0-standalone.jar) and place it beside `SearchDocs.java`. Verify the [SHA-256 checksum](https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/JAVA-SDK-SHA256SUMS) or [build from source](../bindings/java/README.md). The JAR includes JNA, Blink-8M, and the native libraries for all four targets. Use a fresh collection path.
+
+```java
+import io.github.andrei_tara.vectordb.DocumentCollection;
+import java.nio.file.Path;
+
+class SearchDocs {
+    public static void main(String[] args) {
+        Path path = Path.of("help-java.vdbcol");
+        try (var docs = DocumentCollection.create(path)) {
+            docs.upsert(101, "Restore the database from a scheduled backup.", 7);
+            docs.upsert(102, "Reset your password using your recovery email.", 8);
+        }
+        try (var docs = new DocumentCollection(path)) {
+            var hit = docs.search("How do I restore a database backup?", 1).get(0);
+            System.out.println(hit.id() + " " + hit.passage());
+            // 101 Restore the database from a scheduled backup.
+        }
+    }
+}
+```
+
+```sh
+java --enable-native-access=ALL-UNNAMED -cp vector-db-native-0.1.0-standalone.jar SearchDocs.java
+```
 
 [py-universal]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector_db_native-0.1.0-py3-none-macosx_11_0_universal2.manylinux_2_28_aarch64.manylinux_2_28_x86_64.win_amd64.whl
 [node-universal]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector-db-native-0.1.0.tgz

@@ -1,8 +1,8 @@
 # Vector DB
 
-Vector DB is an embedded database for vector and document search. Use the CLI to search local files or integrate the C engine into a Python, Node.js, or C application. The release packages include Blink-8M for offline text embedding.
+Vector DB is an embedded database for vector and document search. Use the CLI to search local files or integrate the C engine into a Python, Node.js, Java, or C application. The release packages include Blink-8M for offline text embedding.
 
-[Downloads](docs/quickstart.md#download-vector-db) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Benchmarks](docs/benchmarks.md)
+[Java 17+](docs/quickstart.md#java) · [Downloads](docs/quickstart.md#download-vector-db) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Benchmarks](docs/benchmarks.md)
 
 ## Performance
 

@@ -1,0 +1,57 @@
+import io.github.andrei_tara.vectordb.*;
+import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
+
+public class Smoke {
+    public static void main(String[] args) throws Exception {
+        Path dir = Files.createTempDirectory("vector-java-");
+        Path path = dir.resolve("café.vdbcol");
+        String text = "Restore a café database from backup.";
+        try (var docs = DocumentCollection.create(path)) {
+            docs.upsert(-1L, "Old text", 7);
+            docs.upsert(-1L, text, 7);
+            docs.upsert(2, "Reset a password.", 8);
+            assert docs.search("restore", 2).size() == 2;
+            var hit = docs.search("backup", 1, 7).get(0);
+            assert hit.id() == -1L && hit.tag() == 7 && hit.passage().equals(text);
+            assert hit.byteStart() == 0 && hit.byteEnd() == text.getBytes(StandardCharsets.UTF_8).length;
+            assert docs.search("backup", 1, 9).isEmpty();
+            docs.delete(2);
+            var stats = docs.compact();
+            assert stats.beforeBytes() >= stats.afterBytes();
+            docs.setAutoCompaction(1024);
+            try {
+                docs.upsert(3, "a\0b");
+                throw new AssertionError("NUL accepted");
+            } catch (IllegalArgumentException expected) {}
+        }
+        var reopened = new DocumentCollection(path);
+        try (reopened) {
+            var hits = reopened.search("restore");
+            assert hits.size() == 1 && hits.get(0).passage().equals(text);
+        }
+        reopened.close();
+        try {
+            reopened.search("closed");
+            throw new AssertionError("Closed handle accepted");
+        } catch (IllegalStateException expected) {}
+
+        var db = new VectorDB(dir.resolve("vectors.vdb"));
+        db.create(2);
+        float[] query = {1, 2};
+        db.add(1, query, 7);
+        try (var reader = db.readSession()) {
+            assert reader.info().equals(new VectorDB.DatabaseInfo(2, 1));
+            db.add(2, new float[]{1, 4}, 8);
+            assert reader.info().records() == 1;
+            assert reader.refresh().records() == 2;
+            assert reader.search(query).get(1).equals(new VectorDB.SearchHit(2, 4));
+            assert reader.search(query, 1, 8).get(0).id() == 2;
+        }
+        try (var files = Files.list(dir)) {
+            for (var file : files.toList()) Files.delete(file);
+        }
+        Files.delete(dir);
+        System.out.println("Vector and document checks passed");
+    }
+}
