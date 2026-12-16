@@ -9,6 +9,7 @@ import operator
 import os
 from pathlib import Path
 import sys
+import sysconfig
 from threading import Lock
 from weakref import finalize
 
@@ -107,9 +108,7 @@ def _vector(values):
 class _Library:
     def __init__(self, path):
         explicit = path or os.environ.get("VDB_LIBRARY")
-        bundled = Path(__file__).with_name(_LIBRARY_NAME)
-        available = bundled if bundled.is_file() else _DEFAULT_LIBRARY
-        location = explicit or (available if available.is_file() else _LIBRARY_NAME)
+        location = explicit or self._default_location()
         self.lib = C.CDLL(os.fspath(location))
         version = self._bind("abi_version", C.c_uint32)
         if version() != 1:
@@ -126,6 +125,25 @@ class _Library:
         self.search = self._bind("search", C.c_int32, C.c_void_p, C.POINTER(C.c_float),
                                  C.c_size_t, C.c_size_t, C.POINTER(C.c_uint32),
                                  C.POINTER(_Hit), C.POINTER(C.c_size_t))
+
+    @staticmethod
+    def _default_location():
+        native = Path(__file__).with_name("native")
+        if native.is_dir():
+            if sys.platform == "darwin":
+                return native / "macos-universal" / _LIBRARY_NAME
+            interpreter_platform = sysconfig.get_platform()
+            target = {
+                "win-amd64": "windows-x64",
+                "linux-x86_64": "linux-x64-gnu",
+                "linux-aarch64": "linux-arm64-gnu",
+            }.get(interpreter_platform)
+            if target is None:
+                raise RuntimeError(f"This Vector DB SDK has no library for {interpreter_platform}")
+            return native / target / _LIBRARY_NAME
+        bundled = Path(__file__).with_name(_LIBRARY_NAME)
+        available = bundled if bundled.is_file() else _DEFAULT_LIBRARY
+        return available if available.is_file() else _LIBRARY_NAME
 
     def _bind(self, name, result, *arguments):
         function = getattr(self.lib, f"vdb_sdk_{name}")

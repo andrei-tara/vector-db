@@ -3,12 +3,31 @@
 const { existsSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 
-const filename = 'vector-db-native.node';
-const bundled = join(__dirname, filename);
-const addon = process.env.VDB_NODE_ADDON || (
-  existsSync(bundled) ? bundled : join(__dirname, '..', '..', 'build', filename)
-);
-const native = require(resolve(addon));
+function addonPath() {
+  if (process.env.VDB_NODE_ADDON) {
+    return process.env.VDB_NODE_ADDON;
+  }
+  const filename = 'vector-db-native.node';
+  const bundled = join(__dirname, 'native');
+  if (existsSync(bundled)) {
+    const platform = `${process.platform}-${process.arch}`;
+    const target = {
+      'win32-x64': 'windows-x64',
+      'darwin-arm64': 'macos-universal',
+      'darwin-x64': 'macos-universal',
+      'linux-x64': 'linux-x64-gnu',
+      'linux-arm64': 'linux-arm64-gnu',
+    }[platform];
+    if (!target) {
+      throw new Error(`This Vector DB SDK has no addon for ${platform}`);
+    }
+    return join(bundled, target, filename);
+  }
+  const singlePlatform = join(__dirname, filename);
+  return existsSync(singlePlatform) ? singlePlatform : join(__dirname, '..', '..', 'build', filename);
+}
+
+const native = require(resolve(addonPath()));
 
 function vector(values) {
   return values instanceof Float32Array && !(values.buffer instanceof SharedArrayBuffer)
