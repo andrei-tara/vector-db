@@ -1,0 +1,60 @@
+"""Test the assembled archives on the runner's native architecture."""
+
+import hashlib
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+from package_sdks import PLATFORMS, ROOT
+from verify_sdk_packages import verify
+
+
+def main():
+    dist = ROOT / "dist"
+    for manifest in dist.glob("*SHA256SUMS"):
+        for line in manifest.read_text().splitlines():
+            expected, file = line.split()
+            with (dist / file).open("rb") as stream:
+                assert hashlib.file_digest(stream, "sha256").hexdigest() == expected, file
+    target = {"darwin": "macos-universal", "win32": "windows-x64",
+              "linux": "linux-arm64-gnu" if platform.machine() == "aarch64" else "linux-x64-gnu"}[sys.platform]
+    tag, _, _, library = PLATFORMS[target]
+    node = shutil.which("node")
+    tarball, = dist.glob(f"vector-db-native-{target}-*.tgz")
+    universal, = dist.glob("vector-db-native-[0-9]*.tgz")
+    portable, = dist.glob("*-py3-none-*universal2.*win_amd64.whl")
+    native, = dist.glob(f"*-cp311-abi3-{tag}.whl")
+    fallback, = dist.glob(f"*-py3-none-{tag}.whl")
+    for package, npm in [(native, tarball), (fallback, tarball), (portable, universal)]:
+        with TemporaryDirectory() as scratch:
+            tmp = Path(scratch)
+            verify(package, npm, node, None, tmp)
+            wrapper = tmp / "node/node_modules" / ("vector-db-native" if npm == universal else f"vector-db-native-{target}")
+            env = dict(os.environ, VDB_NODE_PACKAGE=str(wrapper))
+            subprocess.run([node, "tests/node_vector_search.cjs", tmp / "node.vdb"], env=env, check=True)
+            if package == native:
+                env.update(PYTHONPATH=str(tmp / "python"), VDB_EXPECT_EXTENSION="1",
+                           VDB_LIBRARY=str(tmp / "python/vector_db_native" / Path(library).name))
+                subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests",
+                                "-p", "test_native_sdk.py"], env=env, check=True)
+    jar, = dist.glob("*-standalone.jar")
+    with TemporaryDirectory() as scratch:
+        subprocess.run(["javac", "-encoding", "UTF-8", "-cp", jar, "-d", scratch,
+                        "bindings/java/src/smoke/java/Smoke.java"], check=True)
+        subprocess.run(["java", "-ea", "-cp", scratch + os.pathsep + str(jar), "Smoke"], check=True)
+        archive, = dist.glob(f"vector-db-v*-{target.removesuffix('-gnu')}-blink-8m.*")
+        shutil.unpack_archive(archive, scratch)
+        folder, = Path(scratch).glob("vector-db-v*")
+        cli = folder / ("vector-db.exe" if os.name == "nt" else "vector-db")
+        result = subprocess.check_output([cli, "search-docs", "--builtin", "1", "128",
+                                          "How does a database recover after an incomplete log write?",
+                                          "examples/recovery.txt", "examples/planner.txt"], cwd=folder)
+        assert b"examples/recovery.txt" in result, result
+
+
+if __name__ == "__main__":
+    main()

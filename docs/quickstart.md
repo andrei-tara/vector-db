@@ -14,10 +14,10 @@ To search existing files, use the [CLI](#cli). For an offline machine, [download
 
 ### 1. Install with pip
 
-Use Python 3.10 or newer in a virtual environment.
+Use Python 3.10 or newer in a virtual environment. For faster vector search on CPython 3.11+, install the [platform wheel](#download-vector-db) labeled `cp311-abi3`. The following universal wheel uses the portable ctypes adapter.
 
 ```sh
-python -m pip install https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector_db_native-0.1.0-py3-none-macosx_11_0_universal2.manylinux_2_28_aarch64.manylinux_2_28_x86_64.win_amd64.whl
+python -m pip install https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector_db_native-0.1.1-py3-none-macosx_11_0_universal2.manylinux_2_28_aarch64.manylinux_2_28_x86_64.win_amd64.whl
 ```
 
 ### 2. Save as `search_docs.py`
@@ -54,7 +54,7 @@ Use Node.js 18 or newer. Skip `npm init` if you already have a project.
 
 ```sh
 npm init -y
-npm install https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector-db-native-0.1.0.tgz
+npm install https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector-db-native-0.1.1.tgz
 ```
 
 ### 2. Save as `search-docs.cjs`
@@ -89,7 +89,7 @@ node search-docs.cjs
 
 ### 1. Get the JAR
 
-Use JDK 17 or newer. [Download the standalone JAR](https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector-db-native-0.1.0-standalone.jar) and place it beside `SearchDocs.java`. Verify the [SHA-256 checksum](https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/JAVA-SDK-SHA256SUMS) or [build from source](../bindings/java/README.md). The JAR includes JNA, Blink-8M, and the native libraries for all four targets.
+Use JDK 17 or newer. [Download the standalone JAR](https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector-db-native-0.1.1-standalone.jar) and place it beside `SearchDocs.java`. Verify the [SHA-256 checksum](https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/JAVA-SDK-SHA256SUMS) or [build from source](../bindings/java/README.md). The JAR includes JNA, Blink-8M, and the native libraries for all four targets.
 
 ### 2. Save as `SearchDocs.java`
 
@@ -117,7 +117,7 @@ class SearchDocs {
 ### 3. Run the search
 
 ```sh
-java --enable-native-access=ALL-UNNAMED -cp vector-db-native-0.1.0-standalone.jar SearchDocs.java
+java --enable-native-access=ALL-UNNAMED -cp vector-db-native-0.1.1-standalone.jar SearchDocs.java
 ```
 
 [Check the result](#understand-the-result) · [Use Maven or Gradle locally](../bindings/java/README.md)
@@ -167,14 +167,16 @@ The second query returns the planner passage. Replace the examples with your own
 
 Download the [universal Python wheel][py-universal] or [universal Node.js tarball][node-universal]. Each covers all four targets below and selects the bundled native library automatically. Both archives are about 137 MiB. [Universal SDK checksums][universal-sums] · [Build the universal archives](sdk.md#build-release-archives)
 
-For the CLI or a smaller SDK download, choose the matching archive from [Vector DB v0.1.0](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.0). The macOS CLI and SDKs contain both Apple Silicon and Intel code. The Linux SDKs require glibc 2.28 or newer.
+For the CLI or a smaller SDK download, choose the matching archive from [Vector DB v0.1.1](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.1). The macOS CLI and SDKs contain both Apple Silicon and Intel code. The Linux binaries require glibc 2.28 or newer.
 
-| Platform | CLI | Python wheel | Node.js tarball |
+| Platform | CLI | CPython 3.11+ wheel | Node.js tarball |
 | --- | --- | --- | --- |
 | Windows x64 | [ZIP][cli-windows] | [win_amd64][py-windows] | [windows-x64][node-windows] |
 | macOS Universal | [tar.gz][cli-mac] | [universal2][py-mac] | [macos-universal][node-mac] |
 | Linux x64 | [tar.gz][cli-linux-x64] | [manylinux x86_64][py-linux-x64] | [linux-x64-gnu][node-linux-x64] |
 | Linux ARM64 | [tar.gz][cli-linux-arm64] | [manylinux aarch64][py-linux-arm64] | [linux-arm64-gnu][node-linux-arm64] |
+
+For Python 3.10 or other interpreters, use the universal wheel or the smaller `py3-none` wheel for your platform.
 
 Compare the SHA-256 of your download with its entry in [SHA256SUMS][cli-sums] for the CLI or [SDK-SHA256SUMS][sdk-sums] for the platform-specific SDKs. Pass the file path to `shasum -a 256` on macOS, `sha256sum` on Linux, or `Get-FileHash -Algorithm SHA256` in PowerShell.
 
@@ -185,7 +187,7 @@ For Java, use the [standalone JAR](#java) on all four platforms.
 From the directory containing the wheel, run the following command. pip selects the compatible wheel.
 
 ```sh
-python -m pip install --no-index --no-deps --find-links=. vector-db-native==0.1.0
+python -m pip install --no-index --no-deps --find-links=. vector-db-native==0.1.1
 ```
 
 ### Offline Node.js installation
@@ -193,25 +195,25 @@ python -m pip install --no-index --no-deps --find-links=. vector-db-native==0.1.
 Copy the universal tarball to your Node.js project directory and install offline.
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund ./vector-db-native-0.1.0.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund ./vector-db-native-0.1.1.tgz
 ```
 
 To use a platform-specific tarball instead, save it as `vector-db-native.tgz`. Run `npm pkg set dependencies.vector-db-native=file:./vector-db-native.tgz`, then run `npm install --offline --ignore-scripts --no-audit --no-fund`. This gives both packages the same import name in the application.
 
-[py-universal]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector_db_native-0.1.0-py3-none-macosx_11_0_universal2.manylinux_2_28_aarch64.manylinux_2_28_x86_64.win_amd64.whl
-[node-universal]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector-db-native-0.1.0.tgz
-[universal-sums]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/UNIVERSAL-SDK-SHA256SUMS
-[cli-windows]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector-db-v0.1.0-windows-x64-blink-8m.zip
-[cli-mac]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector-db-v0.1.0-macos-universal-blink-8m.tar.gz
-[cli-linux-x64]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector-db-v0.1.0-linux-x64-blink-8m.tar.gz
-[cli-linux-arm64]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector-db-v0.1.0-linux-arm64-blink-8m.tar.gz
-[py-windows]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector_db_native-0.1.0-py3-none-win_amd64.whl
-[py-mac]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector_db_native-0.1.0-py3-none-macosx_11_0_universal2.whl
-[py-linux-x64]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector_db_native-0.1.0-py3-none-manylinux_2_28_x86_64.whl
-[py-linux-arm64]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector_db_native-0.1.0-py3-none-manylinux_2_28_aarch64.whl
-[node-windows]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector-db-native-windows-x64-0.1.0.tgz
-[node-mac]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector-db-native-macos-universal-0.1.0.tgz
-[node-linux-x64]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector-db-native-linux-x64-gnu-0.1.0.tgz
-[node-linux-arm64]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/vector-db-native-linux-arm64-gnu-0.1.0.tgz
-[cli-sums]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/SHA256SUMS
-[sdk-sums]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.0/SDK-SHA256SUMS
+[py-universal]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector_db_native-0.1.1-py3-none-macosx_11_0_universal2.manylinux_2_28_aarch64.manylinux_2_28_x86_64.win_amd64.whl
+[node-universal]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector-db-native-0.1.1.tgz
+[universal-sums]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/UNIVERSAL-SDK-SHA256SUMS
+[cli-windows]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector-db-v0.1.1-windows-x64-blink-8m.zip
+[cli-mac]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector-db-v0.1.1-macos-universal-blink-8m.tar.gz
+[cli-linux-x64]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector-db-v0.1.1-linux-x64-blink-8m.tar.gz
+[cli-linux-arm64]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector-db-v0.1.1-linux-arm64-blink-8m.tar.gz
+[py-windows]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector_db_native-0.1.1-cp311-abi3-win_amd64.whl
+[py-mac]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector_db_native-0.1.1-cp311-abi3-macosx_11_0_universal2.whl
+[py-linux-x64]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector_db_native-0.1.1-cp311-abi3-manylinux_2_28_x86_64.whl
+[py-linux-arm64]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector_db_native-0.1.1-cp311-abi3-manylinux_2_28_aarch64.whl
+[node-windows]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector-db-native-windows-x64-0.1.1.tgz
+[node-mac]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector-db-native-macos-universal-0.1.1.tgz
+[node-linux-x64]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector-db-native-linux-x64-gnu-0.1.1.tgz
+[node-linux-arm64]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/vector-db-native-linux-arm64-gnu-0.1.1.tgz
+[cli-sums]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/SHA256SUMS
+[sdk-sums]: https://github.com/andrei-tara/vector-db/releases/download/v0.1.1/SDK-SHA256SUMS

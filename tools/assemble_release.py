@@ -1,0 +1,63 @@
+"""Assemble GitHub assets from the native prefixes and Gradle standalone JAR."""
+
+import hashlib
+import json
+from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
+
+from package_sdks import PLATFORMS, ROOT, BLINK_LICENSE, wheel, npm_package
+
+
+def cli_archive(out, target, prefix, version):
+    windows = target == "windows-x64"
+    name = f"vector-db-v{version}-{target.removesuffix('-gnu')}-blink-8m"
+    with TemporaryDirectory() as scratch:
+        folder = Path(scratch) / name
+        (folder / "examples").mkdir(parents=True)
+        binary = shutil.copy(prefix / ("vector-db.exe" if windows else "vector-db"), folder)
+        Path(binary).chmod(0o755)
+        shutil.copy(BLINK_LICENSE, folder)
+        for file in (ROOT / "tests/fixtures/document-search").glob("*.txt"):
+            shutil.copy(file, folder / "examples")
+        (folder / "README.txt").write_text(
+            f"Vector DB {version} with offline Blink-8M\n"
+            f"https://github.com/andrei-tara/vector-db/blob/v{version}/docs/quickstart.md#cli\n",
+            encoding="utf-8")
+        return Path(shutil.make_archive(str(out / name), "zip" if windows else "gztar", scratch, name))
+
+
+def checksums(out, name, paths):
+    with (out / name).open("w", encoding="ascii") as manifest:
+        for file in sorted(paths):
+            with file.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            print(digest, file.name, sep="  ", file=manifest)
+
+
+def main():
+    version = json.loads((ROOT / "bindings/node/package.json").read_text())["version"]
+    out = ROOT / "dist"
+    out.mkdir()
+    libraries = {}
+    sdk, cli = [], []
+    for target, (_, _, _, relative) in PLATFORMS.items():
+        prefix = ROOT / "prefixes" / target
+        library = prefix / relative
+        libraries[target] = library
+        optimized = wheel(out, {target: library})
+        if f"-{version}-cp311-abi3-" not in optimized.name:
+            raise ValueError(f"Missing CPython extension or version mismatch for {target}")
+        sdk.extend([optimized, wheel(out, {target: library}, prefer_extension=False),
+                    npm_package(out, {target: library})])
+        cli.append(cli_archive(out, target, prefix, version))
+    jar = ROOT / f"bindings/java/build/libs/vector-db-native-{version}-standalone.jar"
+    shutil.copy(jar, out)
+    checksums(out, "JAVA-SDK-SHA256SUMS", [out / jar.name])
+    checksums(out, "SDK-SHA256SUMS", sdk)
+    checksums(out, "UNIVERSAL-SDK-SHA256SUMS", [wheel(out, libraries), npm_package(out, libraries)])
+    checksums(out, "SHA256SUMS", cli)
+
+
+if __name__ == "__main__":
+    main()

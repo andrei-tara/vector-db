@@ -281,8 +281,8 @@ For a smaller SDK archive, pass a single target and its CMake install prefix.
 cmake --install build --config Release --prefix build/staged-sdk
 python3 tools/package_sdks.py macos-universal build/staged-sdk build/sdk-packages
 python3 tools/verify_sdk_packages.py \
-  build/sdk-packages/vector_db_native-0.1.0-*-macosx_11_0_universal2.whl \
-  build/sdk-packages/vector-db-native-macos-universal-0.1.0.tgz
+  build/sdk-packages/vector_db_native-0.1.1-*-macosx_11_0_universal2.whl \
+  build/sdk-packages/vector-db-native-macos-universal-0.1.1.tgz
 ```
 
 The archive builder uses Python 3.11 or newer and npm. The verification
@@ -296,19 +296,19 @@ Use the same four install prefixes as the universal build. Start with an empty o
 ```sh
 python3 tools/package_sdks.py registry build/sdk-installs build/registry
 python3 -m twine check build/registry/*.whl
-npm publish --dry-run --access public build/registry/vector-db-native-0.1.0.tgz
+npm publish --dry-run --access public build/registry/vector-db-native-0.1.1.tgz
 ```
 
 The registry build produces one portable wheel per platform, an additional stable ABI wheel for each platform built with the extension, and one universal npm package. pip prefers the stable ABI wheel on supported interpreters. Run the verification script on each supported platform with its matching wheel and the universal tarball. Once authenticated with both registries, release maintainers can publish the verified files.
 
 ```sh
 python3 -m twine upload build/registry/*.whl
-npm publish --access public build/registry/vector-db-native-0.1.0.tgz
+npm publish --access public build/registry/vector-db-native-0.1.1.tgz
 ```
 
 After publication, verify in a clean virtual environment and a fresh Node.js project.
 
 ```sh
-python -m pip install vector-db-native==0.1.0
-npm install vector-db-native@0.1.0
+python -m pip install vector-db-native==0.1.1
+npm install vector-db-native@0.1.1
 ```
