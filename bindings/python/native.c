@@ -139,16 +139,17 @@ static PyObject *reader_info(PyObject *self, PyObject *args)
     if (!PyArg_ParseTuple(args, "Op", &capsule, &refresh)) return NULL;
     Reader *reader = get_reader(capsule);
     if (!reader) return NULL;
-    VdbStatus status = VDB_OK;
     if (refresh) {
+        VdbStatus status;
         reader->busy = 1;
         Py_BEGIN_ALLOW_THREADS
         status = vdb_sdk_refresh(reader->handle);
         Py_END_ALLOW_THREADS
         reader->busy = 0;
+        if (status != VDB_OK) return sdk_error(self, status);
     }
     VdbInfo info;
-    if (status == VDB_OK) status = vdb_sdk_info(reader->handle, &info);
+    VdbStatus status = vdb_sdk_info(reader->handle, &info);
     if (status != VDB_OK) return sdk_error(self, status);
     return Py_BuildValue("(KK)", (unsigned long long)info.dimensions, (unsigned long long)info.records);
 }
