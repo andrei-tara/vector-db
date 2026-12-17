@@ -10,7 +10,7 @@ jobs:
       matrix:
         include:
           - {os: windows-2022, target: windows-x64}
-          - {os: macos-15, target: macos-universal}
+          - {os: macos-15-intel, target: macos-universal}
           - {os: ubuntu-24.04, target: linux-x64-gnu}
           - {os: ubuntu-24.04-arm, target: linux-arm64-gnu}
     runs-on: ${{ matrix.os }}
@@ -20,7 +20,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          python-version: '3.11'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.14.0'
@@ -31,7 +31,7 @@ jobs:
           if [[ "$RUNNER_OS" = Linux ]]; then
             docker run --rm -v "$PWD:/src" -w /src -v "$(command -v node):/usr/local/bin/node:ro" \
               "quay.io/pypa/manylinux_2_28_$(uname -m)" bash -ec '
-                export PATH=/opt/python/cp312-cp312/bin:$PATH
+                export PATH=/opt/python/cp311-cp311/bin:$PATH
                 python -m pip install cmake==3.31.6
                 python tools/build_release.py'
           else
@@ -82,7 +82,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          python-version: '3.11'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.14.0'
@@ -94,7 +94,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: python tools/verify_release.py
+      - name: Check all packages on the oldest supported CPython ABI
+        run: python tools/verify_release.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Check the same native wheel on CPython 3.12
+        run: python tools/verify_release.py --native-only
 
   draft:
     if: github.ref == 'refs/heads/main'

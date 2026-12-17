@@ -29,7 +29,11 @@ def main():
     portable, = dist.glob("*-py3-none-*universal2.*win_amd64.whl")
     native, = dist.glob(f"*-cp311-abi3-{tag}.whl")
     fallback, = dist.glob(f"*-py3-none-{tag}.whl")
-    for package, npm in [(native, tarball), (fallback, tarball), (portable, universal)]:
+    native_only = sys.argv[1:] == ["--native-only"]
+    packages = [(native, tarball)]
+    if not native_only:
+        packages.extend([(fallback, tarball), (portable, universal)])
+    for package, npm in packages:
         with TemporaryDirectory() as scratch:
             tmp = Path(scratch)
             verify(package, npm, node, None, tmp)
@@ -41,6 +45,8 @@ def main():
                            VDB_LIBRARY=str(tmp / "python/vector_db_native" / Path(library).name))
                 subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests",
                                 "-p", "test_native_sdk.py"], env=env, check=True)
+    if native_only:
+        return
     jar, = dist.glob("*-standalone.jar")
     with TemporaryDirectory() as scratch:
         subprocess.run(["javac", "-encoding", "UTF-8", "-cp", jar, "-d", scratch,

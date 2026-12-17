@@ -36,6 +36,14 @@ static PyObject *sdk_error(PyObject *module, VdbStatus status)
     return NULL;
 }
 
+/* Python 3.12 headers can expand Py_RETURN_NONE to a borrowed return.
+ * An abi3 wheel also runs on 3.11, where None is reference counted. */
+static PyObject *owned_none(void)
+{
+    Py_IncRef(Py_None);
+    return Py_None;
+}
+
 static PyObject *create_db(PyObject *self, PyObject *args)
 {
     const char *path;
@@ -46,7 +54,7 @@ static PyObject *create_db(PyObject *self, PyObject *args)
     status = vdb_sdk_create(path, (size_t)dimensions);
     Py_END_ALLOW_THREADS
     if (status != VDB_OK) return sdk_error(self, status);
-    Py_RETURN_NONE;
+    return owned_none();
 }
 
 /* A buffer export pins the backing storage while the GIL is released. */
@@ -95,7 +103,7 @@ static PyObject *add_vector(PyObject *self, PyObject *args)
     PyMem_Free(copy);
     PyBuffer_Release(&view);
     if (status != VDB_OK) return sdk_error(self, status);
-    Py_RETURN_NONE;
+    return owned_none();
 }
 
 static PyObject *open_reader(PyObject *self, PyObject *args)

@@ -7,6 +7,7 @@ import os
 import pickle
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -22,6 +23,19 @@ class NativeSDKTests(unittest.TestCase):
         self.path = Path(directory.name) / "embeddings-é-日本.vdb"
         self.db = VectorDB(self.path)
         self.db.create(dimensions=2)
+
+    @unittest.skipUnless(sys.implementation.name == "cpython" and sys.version_info[:2] == (3, 11),
+                         "None is reference counted on CPython 3.11")
+    def test_native_add_owns_none(self):
+        if self.db._native is None:
+            self.skipTest("requires the CPython extension")
+        vector = array("f", [1, 2])
+        self.db.add(1, vector)
+        before = sys.getrefcount(None)
+        for record_id in range(2, 66):
+            self.db.add(record_id, vector)
+        # Allow incidental interpreter activity, but catch losing one reference per call.
+        self.assertGreater(sys.getrefcount(None), before - 32)
 
     def test_vector_backend_and_float_buffers(self):
         if os.environ.get("VDB_EXPECT_EXTENSION"):
