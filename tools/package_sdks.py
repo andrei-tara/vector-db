@@ -25,22 +25,40 @@ PLATFORMS = {
 }
 
 
-def wheel(output, libraries):
+def wheel(output, libraries, *, prefer_extension=True):
     python = ROOT / "bindings/python"
     project = tomllib.loads((python / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     name, version = project["name"], project["version"]
     module = name.replace("-", "_")
     dist = f"{module}-{version}.dist-info"
     platform_tags = sorted(PLATFORMS[target][0] for target in libraries)
-    tag = f"py3-none-{'.'.join(platform_tags)}"
+    # Platform wheels can link the stable ABI extension to the SDK beside
+    # it. Multi-platform archives retain the portable Python adapter.
+    extension = None
+    if prefer_extension and len(libraries) == 1:
+        target, library = next(iter(libraries.items()))
+        suffix = ".pyd" if target == "windows-x64" else ".abi3.so"
+        candidate = library.with_name("_native" + suffix)
+        if candidate.is_file():
+            extension = candidate
+    abi = "cp311-abi3" if extension else "py3-none"
+    tag = f"{abi}-{'.'.join(platform_tags)}"
+    requires = ">=3.11" if extension else project["requires-python"]
     metadata = (
         f"Metadata-Version: 2.4\nName: {name}\nVersion: {version}\n"
-        f"Summary: {project['description']}\nRequires-Python: {project['requires-python']}\n"
+        f"Summary: {project['description']}\nRequires-Python: {requires}\n"
         "License-File: blink-8m.LICENSE\n"
+        "Project-URL: Source, https://github.com/andrei-tara/vector-db\n"
+        "Description-Content-Type: text/markdown\n\n"
+        "# Vector DB for Python\n\n"
+        "Search documents locally with the bundled native engine and Blink-8M. "
+        "No server, API key, or separate model download is required.\n\n"
+        "Install with `python -m pip install vector-db-native`, then "
+        "[run your first search](https://github.com/andrei-tara/vector-db/blob/main/docs/quickstart.md#python).\n"
     )
     wheel_metadata = (
         "Wheel-Version: 1.0\nGenerator: Vector DB\nRoot-Is-Purelib: false\n"
-        + "".join(f"Tag: py3-none-{platform_tag}\n" for platform_tag in platform_tags)
+        + "".join(f"Tag: {abi}-{platform_tag}\n" for platform_tag in platform_tags)
     )
     files = {
         f"{module}/__init__.py": python / module / "__init__.py",
@@ -49,6 +67,10 @@ def wheel(output, libraries):
         f"{dist}/licenses/blink-8m.LICENSE": BLINK_LICENSE,
     }
     for target, library in libraries.items():
+        if extension:
+            files[f"{module}/{extension.name}"] = extension
+            files[f"{module}/{library.name}"] = library
+            continue
         # The Python binding locates the library by its unversioned filename.
         library_name = library.name.replace(".so.1", ".so").replace(".1.dylib", ".dylib")
         directory = f"{module}/native/{target}" if len(libraries) > 1 else module
@@ -102,16 +124,16 @@ def npm_package(output, libraries):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=[*PLATFORMS, "universal"])
+    parser.add_argument("target", choices=[*PLATFORMS, "universal", "registry"])
     parser.add_argument("install", type=Path,
-                        help="CMake install prefix, or a directory of target-named prefixes for universal")
+                        help="CMake install prefix, or a directory of target-named prefixes for universal or registry")
     parser.add_argument("output", type=Path, help="Directory for the wheel and npm tarball")
     args = parser.parse_args()
-    universal = args.target == "universal"
+    multi_target = args.target in ("universal", "registry")
     install = args.install.resolve()
     libraries = {}
-    for target in PLATFORMS if universal else [args.target]:
-        prefix = install / target if universal else install
+    for target in PLATFORMS if multi_target else [args.target]:
+        prefix = install / target if multi_target else install
         library = prefix / PLATFORMS[target][3]
         for path in (library, library.with_name("vector-db-native.node")):
             if not path.is_file():
@@ -119,7 +141,16 @@ def main():
         libraries[target] = library
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    print(wheel(output, libraries), flush=True)
+    if args.target == "registry":
+        # pip selects one wheel by platform. npm uses a single package name.
+        for target, library in libraries.items():
+            platform_wheel = wheel(output, {target: library})
+            print(platform_wheel, flush=True)
+            if "-cp311-abi3-" in platform_wheel.name:
+                # Keep Python 3.10 and non-CPython installations supported.
+                print(wheel(output, {target: library}, prefer_extension=False), flush=True)
+    else:
+        print(wheel(output, libraries), flush=True)
     print(npm_package(output, libraries))
 
 

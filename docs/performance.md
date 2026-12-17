@@ -5,6 +5,78 @@ snapshot and its graph open across queries. A fresh HNSW process can reuse
 the persisted graph after validating the database log. The measurements below
 separate process startup from query latency.
 
+## SDK search on 50,000 DEEP vectors
+
+On 17 December 2026, we measured single-query searches over 50,000
+96-dimensional float32 vectors using 128 held-out queries. All three SDKs
+used the same reordered HNSW graph in warm read sessions. Python called
+the public `search()` method through the CPython extension, including result
+object construction. These numbers exclude startup, embedding and index
+construction. The [DEEP10M comparison](#five-engine-deep10m-comparison)
+uses a different corpus size and measures the engines separately.
+
+### Elapsed time per search
+
+Each cell reports the median of 192 round p95 estimates at the indicated
+recall@10. Lower is better. A win means a strictly lower p95 than Faiss
+in the same round.
+
+| Client | 95% recall | Wins vs Faiss | 99% recall | Wins vs Faiss |
+| --- | ---: | ---: | ---: | ---: |
+| Python AVX-512 | 30.160 µs | 188/192 | 62.530 µs | 191/192 |
+| Node.js AVX-512 | 28.940 µs | 191/192 | 59.090 µs | 192/192 |
+| Java AVX-512 | 30.470 µs | 187/192 | 60.795 µs | 191/192 |
+| Python AVX2 | 32.300 µs | 182/192 | 67.670 µs | 177/192 |
+| Prior Python AVX-512 | 32.480 µs | 175/192 | 67.230 µs | 176/192 |
+| Faiss | 41.370 µs | — | 84.915 µs | — |
+| hnswlib | 42.520 µs | 87/192 | 109.580 µs | 25/192 |
+
+### Thread CPU time per search
+
+The CPU timer includes the elapsed clock reads, so CPU measurements can
+slightly exceed elapsed measurements. Compare clients within one table.
+
+| Client | 95% recall | Wins vs Faiss | 99% recall | Wins vs Faiss |
+| --- | ---: | ---: | ---: | ---: |
+| Python AVX-512 | 30.690 µs | 190/192 | 63.030 µs | 191/192 |
+| Node.js AVX-512 | 29.440 µs | 191/192 | 59.420 µs | 192/192 |
+| Java AVX-512 | 30.835 µs | 187/192 | 61.180 µs | 191/192 |
+| Python AVX2 | 32.780 µs | 181/192 | 68.170 µs | 178/192 |
+| Prior Python AVX-512 | 33.030 µs | 175/192 | 67.825 µs | 176/192 |
+| Faiss | 41.975 µs | — | 85.120 µs | — |
+| hnswlib | 43.015 µs | 87/192 | 110.275 µs | 27/192 |
+
+The updated Python path reduced median CPU p95 by **6.38% and 7.54%**
+against AVX2 at 95% and 99% recall respectively. It beat AVX2 in 153 and
+165 paired rounds. Against the previous AVX-512 loop, the reductions were
+7.08% and 7.07%. The previous loop reloaded the query for every neighbor.
+The [updated scorer](architecture.md#hnsw-distance-scoring) reuses it.
+All four tested builds (including the portable fallback) returned identical
+IDs and distances across 2,952 checks.
+
+### Measurement conditions
+
+- **Hardware.** Shared Linux x86-64 server, Intel Core i9-10980XE. Workers
+  ran on logical CPU 25 with private core scheduling on its SMT pair.
+  The memory limit was 2 GiB with swap disabled. Peak use was 376 MiB.
+  Other workloads could still affect scheduling, cache and memory bandwidth.
+- **Software.** Python 3.12.16, Node.js 24.16.0, OpenJDK 21.0.11,
+  faiss-cpu 1.13.2 with AVX-512 and hnswlib 0.8.0. The current SDKs
+  selected AVX-512 automatically. The AVX2 test build disabled AVX-512
+  dispatch. The prior Python build used the previous AVX-512 scorer.
+- **Timing.** Two 96-round series rotated and reversed client order.
+  At each search breadth, we took the median of five pass p95s across
+  128 queries and interpolated linearly between measured recall points.
+  We checked recall outside the timed searches.
+- **Retries.** We repeated 117 of 309 attempts due to resource checks
+  including major faults, CPU utilization below 98% or full CPU stalls
+  above 0.5%. No latency cutoff applied. Including retries, Python still
+  had 4.36% and 10.12% lower median CPU p95 than AVX2 at the two targets.
+
+[Download the accepted round estimates](../results/deep96-sdk-rounds.csv).
+Group by clock and recall, then take the median of each client column
+across both series. The `baseline` column is the prior Python AVX-512 build.
+
 ## CLI baseline
 
 Before graph persistence, a release build on an Apple M4 with macOS arm64 and Apple Clang 21 measured

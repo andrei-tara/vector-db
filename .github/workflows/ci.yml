@@ -168,7 +168,7 @@ jobs:
               archive.extractall(sdk, filter="data")
 
           configure = ["cmake", "-S", ".", "-B", "build", "-DCMAKE_BUILD_TYPE=Release",
-                       "-DBUILD_TESTING=ON", "-DVDB_BUILTIN_BLINK=ON", "-DVDB_BUILD_NODE=ON",
+                       "-DBUILD_TESTING=ON", "-DVDB_BUILTIN_BLINK=ON", "-DVDB_BUILD_NODE=ON", "-DVDB_BUILD_PYTHON=ON",
                        f"-DVDB_NODE_INCLUDE_DIR={sdk / 'node-v22.14.0' / 'include' / 'node'}"]
           if os.name == "nt":
               node_lib = sdk / "node.lib"

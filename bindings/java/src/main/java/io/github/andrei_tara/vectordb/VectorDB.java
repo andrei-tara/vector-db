@@ -34,7 +34,11 @@ public final class VectorDB {
     }
 
     public static final class ReadSession implements AutoCloseable {
+        private static final int HIT_BYTES = 16;
+        private final LongByReference written = new LongByReference();
         private Pointer handle;
+        private DatabaseInfo snapshot;
+        private Memory results;
 
         private ReadSession(Path path, int ef, boolean reorderGraph) {
             if (ef < 0) throw new IllegalArgumentException("Negative ef");
@@ -49,14 +53,19 @@ public final class VectorDB {
         }
 
         public synchronized DatabaseInfo info() {
-            try (var data = new Memory(16)) {
-                check(API.vdb_sdk_info(active(), data));
-                return new DatabaseInfo(data.getLong(0), data.getLong(8));
+            Pointer reader = active();
+            if (snapshot == null) {
+                try (var data = new Memory(16)) {
+                    check(API.vdb_sdk_info(reader, data));
+                    snapshot = new DatabaseInfo(data.getLong(0), data.getLong(8));
+                }
             }
+            return snapshot;
         }
 
         public synchronized DatabaseInfo refresh() {
             check(API.vdb_sdk_refresh(active()));
+            snapshot = null;
             return info();
         }
 
@@ -67,13 +76,18 @@ public final class VectorDB {
             if (k <= 0) throw new IllegalArgumentException("k must be positive");
             DatabaseInfo snapshot = info();
             if (query.length != snapshot.dimensions()) throw new IllegalArgumentException("Wrong dimensions");
-            var written = new LongByReference();
-            var hits = new ArrayList<SearchHit>();
-            try (var results = new Memory(16L * Math.max(1, Math.min(k, snapshot.records())))) {
-                check(API.vdb_sdk_search(active(), query, query.length, k, filter(tag), results, written));
-                for (long i = 0; i < written.getValue(); i++) {
-                    hits.add(new SearchHit(results.getLong(i * 16), results.getDouble(i * 16 + 8)));
-                }
+            long bytes = HIT_BYTES * Math.max(1L, Math.min(k, snapshot.records()));
+            if (results == null || results.size() < bytes) {
+                Memory larger = new Memory(bytes);
+                if (results != null) results.close();
+                results = larger;
+            }
+            check(API.vdb_sdk_search(handle, query, query.length, k, filter(tag), results, written));
+            int count = Math.toIntExact(written.getValue());
+            var hits = new ArrayList<SearchHit>(count);
+            for (int i = 0; i < count; i++) {
+                long offset = (long) i * HIT_BYTES;
+                hits.add(new SearchHit(results.getLong(offset), results.getDouble(offset + 8)));
             }
             return hits;
         }
@@ -81,6 +95,9 @@ public final class VectorDB {
         @Override public synchronized void close() {
             if (handle != null) API.vdb_sdk_close(handle);
             handle = null;
+            snapshot = null;
+            if (results != null) results.close();
+            results = null;
         }
     }
 }

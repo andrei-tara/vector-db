@@ -28,6 +28,26 @@ before building the graph. `refresh()` prepares a replacement snapshot and
 graph before swapping them in. If the reload fails, the previous snapshot
 remains available. During a refresh, both snapshots can occupy memory.
 
+## HNSW distance scoring
+
+For 96- and 256-dimensional queries, GCC and Clang x86-64 builds select
+AVX-512F or AVX2 with FMA at runtime when the CPU and OS support them.
+ARM64 uses NEON. Other widths and unsupported processors keep the portable
+path. No architecture-specific build flag is required.
+
+For 96 dimensions, the AVX-512 scorer loads the query into six registers
+once per neighborhood. It reuses those values across neighbors and keeps
+the previous order of the two multiply-add chains and final reduction.
+See the [SDK measurements](performance.md#sdk-search-on-50000-deep-vectors).
+
+The vectorized paths use float32 estimates to order candidates whose
+distance bounds are disjoint. Overlapping bounds and overflow trigger
+the ordered double-precision calculation. The engine also recomputes
+each returned distance in double precision. For graphs with 32-bit row
+indices, a sorted shortlist handles search widths up to 256 for 96
+dimensions and up to 64 for 256 dimensions. Larger searches use heaps.
+These choices do not change the on-disk graph or the search API.
+
 ## Persistent HNSW graph
 
 The optional `FILE.hnsw` sidecar stores little-endian adjacency lists. Its
@@ -53,6 +73,14 @@ checks must pass before the snapshot is returned. When a read-only map is
 available, the snapshot uses vectors, tags, and links directly from the
 existing sidecar. IDs and nodes are copied for alignment. The snapshot
 owns the map for the lifetime of its readers.
+
+Layout version 2 places the vector array immediately after a 128-byte
+header. Rows whose size is a multiple of 128 bytes, including 96-dimensional
+float32 vectors, stay aligned in a page-aligned mapping. An older layout
+causes a cache miss. The next reordered open rebuilds the layout and saves
+it when the directory is writable. The database log and the `FILE.hnsw`
+graph format are unchanged. Alternating old and new clients on one file
+can cause repeated cache rebuilds.
 
 Treat a sidecar held by a live session as immutable. On a miss, the reader
 can use `FILE.hnsw` as the source graph, reorder the snapshot, and publish

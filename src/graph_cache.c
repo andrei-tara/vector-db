@@ -282,8 +282,11 @@ VdbGraph *vdb_graph_cached(const VdbStore *snapshot, const char *path, bool expl
 
 /* The layout cache stores fixed-width little-endian arrays. The format
  * version also identifies the row permutation and the Node encoding. */
-enum { LAYOUT_HEADER_SIZE = 52, LAYOUT_BLOCK = 4 * 1024 * 1024 };
-static const unsigned char LAYOUT_MAGIC[8] = {'V', 'D', 'B', 'L', 'A', 'Y', 'T', 1};
+/* v2 puts vectors immediately after a zero-padded header. With a page-aligned
+ * mapping, rows whose width is a multiple of 128 bytes (including 96 floats)
+ * no longer straddle an extra cache line. Older caches are rebuilt on miss. */
+enum { LAYOUT_HEADER_SIZE = 128, LAYOUT_BLOCK = 4 * 1024 * 1024 };
+static const unsigned char LAYOUT_MAGIC[8] = {'V', 'D', 'B', 'L', 'A', 'Y', 'T', 2};
 _Static_assert(sizeof(Node) == 32 && offsetof(Node, level) == 8 &&
                offsetof(Node, degrees) == 9 && offsetof(Node, reserved) == 26,
                "The layout cache requires fixed-width nodes.");
@@ -326,7 +329,10 @@ static bool layout_payload(VdbFile file, const unsigned char header[LAYOUT_HEADE
     VdbLogHash hash = vdb_log_hash_start();
     vdb_log_hash_update(&hash, header, LAYOUT_HEADER_SIZE);
     int64_t offset = LAYOUT_HEADER_SIZE;
-    for (size_t i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) {
+    /* Keep the size table in logical order, but serialize vectors first. */
+    static const unsigned char order[] = {2, 0, 1, 3, 4, 5};
+    for (size_t section = 0; section < sizeof(order); ++section) {
+        size_t i = order[section];
         unsigned char *bytes = sections[i];
         for (size_t done = 0; done < sizes[i];) {
             size_t block = sizes[i] - done < LAYOUT_BLOCK ? sizes[i] - done : LAYOUT_BLOCK;
@@ -422,9 +428,9 @@ static bool restore_mapped_payload(const LayoutRead *read)
         memcmp(read->view, read->header, LAYOUT_HEADER_SIZE) != 0) {
         return false;
     }
-    /* The v1 header and row count can leave 64-bit arrays unaligned. */
-    const unsigned char *ids = read->view + LAYOUT_HEADER_SIZE;
-    const unsigned char *nodes = ids + read->sizes[0] + read->sizes[1] + read->sizes[2];
+    /* A variable row width or count can leave 64-bit arrays unaligned. */
+    const unsigned char *ids = read->view + LAYOUT_HEADER_SIZE + read->sizes[2];
+    const unsigned char *nodes = ids + read->sizes[0] + read->sizes[1];
     memcpy(read->graph->data->ids, ids, read->sizes[0]);
     memcpy(read->graph->nodes, nodes, read->sizes[3]);
     return true;
@@ -446,15 +452,15 @@ static bool validate_layout_log(void *arg)
 static unsigned char *map_layout(VdbFile file, int64_t length, const size_t sizes[6],
                                  VdbStore *store, VdbData *data, VdbGraph *graph)
 {
-    /* These sections start at four-byte boundaries in the v1 file. */
+    /* These sections start at four-byte boundaries in the layout file. */
     if ((uint64_t)length > SIZE_MAX || _Alignof(float) > 4 || _Alignof(uint32_t) > 4) {
         return NULL;
     }
     unsigned char *view = vdb_file_map_read(file, (size_t)length);
     if (view != NULL) {
-        unsigned char *tags = view + LAYOUT_HEADER_SIZE + sizes[0];
-        unsigned char *vectors = tags + sizes[1];
-        unsigned char *base = vectors + sizes[2] + sizes[3];
+        unsigned char *vectors = view + LAYOUT_HEADER_SIZE;
+        unsigned char *tags = vectors + sizes[2] + sizes[0];
+        unsigned char *base = tags + sizes[1] + sizes[3];
         data->tags = (void *)tags;
         data->vectors = (void *)vectors;
         graph->base_links = (void *)base;
@@ -551,7 +557,7 @@ bool vdb_graph_save_layout(const char *path, const VdbStore *snapshot, const Vdb
     if (!layout_sizes((uint32_t)data->dimensions, (uint32_t)data->count, upper, sizes, &length)) {
         return false;
     }
-    unsigned char header[LAYOUT_HEADER_SIZE];
+    unsigned char header[LAYOUT_HEADER_SIZE] = {0};
     cache_header(header, snapshot);
     memcpy(header, LAYOUT_MAGIC, sizeof(LAYOUT_MAGIC));
     vdb_pack_le(header + 36, 4, graph->entry);

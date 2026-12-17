@@ -143,6 +143,38 @@ Run the example against a new path. Creation is exclusive. The
 Python client uses the standard library and accepts iterables or
 contiguous float32 buffers. Use the same embedding model for stored vectors and queries.
 
+For repeated searches, open one read session and pass contiguous float32
+queries. For example, if your model returns a list, convert it once before
+repeating a query. The CPython extension reads aligned, contiguous float32
+buffers directly and copies unaligned inputs. Keep the input unchanged while
+the call runs.
+
+A platform wheel tagged `cp311-abi3` uses the compiled extension automatically
+on compatible CPython 3.11+ installations. Both `search()` and `search_pairs()`
+use the same engine. The portable wheel, source-only installs and explicit
+overrides pointing to another SDK library use ctypes. Document collections
+also use ctypes.
+
+```python
+from array import array
+
+query = array("f", [1.0, 0.0, 0.0])
+with db.read_session() as reader:
+    nearest = reader.search(query, k=2)
+    tagged = reader.search(query, k=1, tag=7)
+    for record_id, squared_distance in reader.search_pairs(query, k=2):
+        print(record_id, squared_distance)
+```
+
+Use `search_pairs()` to skip creating a `SearchHit` object for each match.
+It returns a list of `(id, squared_distance)` tuples with the same ordering,
+precision and tag filtering as `search()`.
+
+Each call returns an independent list. Use `reader.refresh()` to see later
+writes. For approximate search on large stores, [choose an HNSW search
+breadth](usage.md#repeated-queries-in-a-read-session) based on the recall
+your application needs.
+
 ## Query the same file in Node.js
 
 Run this in the same application directory as the Python example, after [installing the SDK](quickstart.md#nodejs-and-typescript).
@@ -200,13 +232,27 @@ is sufficient.
 
 ### Use the bindings from a checkout
 
-For Python, run `python -m pip install ./bindings/python` or add `bindings/python` to `PYTHONPATH`. Use `VDB_LIBRARY` to point to the absolute path to a custom build of the shared library. The source loader also checks the checkout’s default `build` directory.
+For the CPython extension, use CMake 3.26+ with CPython 3.11+ development
+headers. Run the following from the repository root.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVDB_BUILD_PYTHON=ON
+cmake --build build --config Release
+PYTHONPATH=build/python python -c "from vector_db_native import _native; print(_native.__file__)"
+```
+
+On Windows set `$env:PYTHONPATH = "build/python"` in PowerShell before
+running the Python command.
+
+For the portable Python adapter, run `python -m pip install ./bindings/python` or add `bindings/python` to `PYTHONPATH`. Use `VDB_LIBRARY` to point to the absolute path to a custom build of the shared library. The source loader also checks the checkout’s default `build` directory.
 
 For Node.js, import `./bindings/node` from the checkout. To use a source build in another application, install the bindings directory with `npm install /path/to/vector-db/bindings/node` and import `vector-db-native`. Set `VDB_NODE_ADDON` to the absolute path to the built `vector-db-native.node` for a custom build or an installed source copy.
 
 ### Build release archives
 
 Build with the Node.js addon enabled and set `CMAKE_INSTALL_LIBDIR=lib`.
+Enable `VDB_BUILD_PYTHON` for platform-specific CPython wheels. The
+multi-platform wheel always uses the portable adapter.
 On Linux, target glibc 2.28. On macOS, build both architectures with a
 macOS 11.0 deployment target. Stage the CMake installs in these directories
 under a common parent.
@@ -235,10 +281,34 @@ For a smaller SDK archive, pass a single target and its CMake install prefix.
 cmake --install build --config Release --prefix build/staged-sdk
 python3 tools/package_sdks.py macos-universal build/staged-sdk build/sdk-packages
 python3 tools/verify_sdk_packages.py \
-  build/sdk-packages/vector_db_native-0.1.0-py3-none-macosx_11_0_universal2.whl \
+  build/sdk-packages/vector_db_native-0.1.0-*-macosx_11_0_universal2.whl \
   build/sdk-packages/vector-db-native-macos-universal-0.1.0.tgz
 ```
 
 The archive builder uses Python 3.11 or newer and npm. The verification
 script installs into fresh temporary directories and tests search,
 compaction, and reopening across the two SDKs.
+
+### Prepare packages for PyPI and npm
+
+Use the same four install prefixes as the universal build. Start with an empty output directory to keep other release files out of the upload.
+
+```sh
+python3 tools/package_sdks.py registry build/sdk-installs build/registry
+python3 -m twine check build/registry/*.whl
+npm publish --dry-run --access public build/registry/vector-db-native-0.1.0.tgz
+```
+
+The registry build produces one portable wheel per platform, an additional stable ABI wheel for each platform built with the extension, and one universal npm package. pip prefers the stable ABI wheel on supported interpreters. Run the verification script on each supported platform with its matching wheel and the universal tarball. Once authenticated with both registries, release maintainers can publish the verified files.
+
+```sh
+python3 -m twine upload build/registry/*.whl
+npm publish --access public build/registry/vector-db-native-0.1.0.tgz
+```
+
+After publication, verify in a clean virtual environment and a fresh Node.js project.
+
+```sh
+python -m pip install vector-db-native==0.1.0
+npm install vector-db-native@0.1.0
+```

@@ -3,6 +3,7 @@
 | Experiment | What it measures |
 | --- | --- |
 | [Filter-aware query planner](#filter-aware-query-planner) | Exact search, fixed HNSW, and adaptive routing over the same eligible sets |
+| [SDK search on 50,000 DEEP vectors](performance.md#sdk-search-on-50000-deep-vectors) | Python, Node.js and Java against Faiss and hnswlib, with CPU and elapsed p95 at 95% and 99% recall@10 |
 | [Unfiltered engine comparison](../results/engine-comparison.md) | Warm latency and recall against Faiss and sqlite-vec |
 | [SciFact chunk-size comparison](native-text-search.md#scifact-chunk-size-comparison) | How four chunk sizes affect document retrieval quality with fixed embeddings and exact search |
 | [Document collection compaction](#document-collection-compaction) | File size and reopen latency after reclaiming SciFact update and delete history |

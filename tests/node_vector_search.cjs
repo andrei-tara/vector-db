@@ -1,0 +1,44 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { VectorDB } = require(process.env.VDB_NODE_PACKAGE || '../bindings/node');
+const db = new VectorDB(process.argv[2]);
+db.create({ dimensions: 2 });
+const last = (1n << 64n) - 1n;
+const reader = db.readSession();
+try {
+  const query = new Float32Array([0, 1]);
+  assert.deepEqual(reader.search(query), []);
+  db.add(last, query, { tag: 7 });
+  db.add(1n, [1, 0], { tag: 8 });
+  assert.deepEqual(reader.search(query), []);
+  reader.refresh();
+  const expected = [{ id: last, squaredDistance: 0 }, { id: 1n, squaredDistance: 2 }];
+  const saved = reader.search(query, { k: 2 });
+  for (const k of [5, 64, 65, Number.MAX_SAFE_INTEGER]) {
+    assert.deepEqual(reader.search(query, { k }), expected);
+  }
+  assert.deepEqual(reader.search(query, { tag: 8 }), expected.slice(1));
+  assert.deepEqual(reader.search(query, { tag: 0 }), []);
+  assert.deepEqual(reader.search([1, 0], { k: 1 }), [{ id: 1n, squaredDistance: 0 }]);
+  assert.throws(() => reader.search([NaN, 0]), { code: 'VDB_1' });
+  for (const k of [0, -1, 1.5, NaN, Infinity]) {
+    assert.throws(() => reader.search(query, { k }));
+  }
+  assert.deepEqual(saved, expected);
+} finally {
+  reader.close();
+}
+assert.throws(() => reader.search([1, 0]), /closed/);
+
+if (process.env.VDB_NODE_ADDON) {
+  const addon = require(process.env.VDB_NODE_ADDON);
+  const handle = addon.open(db.path, 0, false);
+  try {
+    const q = new Float32Array([0, 1]);
+    assert.throws(() => addon.searchInto(handle, q, 2, null, new ArrayBuffer(16)), /buffer/);
+  } finally {
+    addon.close(handle);
+  }
+}
+console.log('Vector search passed on', process.platform, process.arch);

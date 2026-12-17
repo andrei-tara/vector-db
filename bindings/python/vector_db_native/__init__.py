@@ -5,9 +5,11 @@ from __future__ import annotations
 from array import array
 import ctypes as C
 from dataclasses import dataclass
+from importlib import import_module
 import operator
 import os
 from pathlib import Path
+from struct import Struct
 import sys
 import sysconfig
 from threading import Lock
@@ -28,6 +30,29 @@ class VectorDBError(RuntimeError):
     def __init__(self, status: int, message: str) -> None:
         super().__init__(message)
         self.status = status
+
+
+_ENGINE = Path(__file__).with_name({
+    "darwin": "libvector_db.1.dylib", "win32": "vector_db.dll",
+}.get(sys.platform, "libvector_db.so.1"))
+
+
+def _extension(library):
+    # A custom SDK must own all its readers. Never pass a pointer from one
+    # library to a different copy linked into the CPython module.
+    explicit = library or os.environ.get("VDB_LIBRARY")
+    if not _ENGINE.is_file():
+        return None
+    if explicit and (not os.path.isfile(explicit) or not _ENGINE.samefile(explicit)):
+        return None
+    try:
+        native = import_module("._native", __name__)
+    except ModuleNotFoundError as exc:
+        if exc.name != f"{__name__}._native":
+            raise
+        return None
+    native.VectorDBError = VectorDBError
+    return native
 
 
 @dataclass(frozen=True)
@@ -66,6 +91,11 @@ class _Hit(C.Structure):
     _fields_ = [("id", C.c_uint64), ("squared_distance", C.c_double)]
 
 
+# Native byte order and alignment, matching VdbResult in vector_db.h.
+_HIT_ROW = Struct("@Qd")
+_MAX_SIZE = C.c_size_t(-1).value
+
+
 class _DocumentHit(C.Structure):
     _fields_ = [("id", C.c_uint64), ("tag", C.c_uint32), ("squared_distance", C.c_double),
                 ("byte_start", C.c_size_t), ("byte_end", C.c_size_t), ("passage", C.c_char_p)]
@@ -89,7 +119,29 @@ def _uint(value, ctype, label):
     return number
 
 
+def _float_buffer(values):
+    if type(values) is array and values.typecode == "f":
+        return values
+    if type(values) in (list, tuple):
+        return array("f", values)
+    try:
+        view = memoryview(values)
+    except TypeError:
+        return array("f", values)
+    if view.ndim != 1:
+        raise ValueError("Expected one vector")
+    return view if view.format == "f" and view.c_contiguous else array("f", values)
+
+
 def _vector(values):
+    if type(values) is tuple or type(values) is list:
+        values = array("f", values)
+    if type(values) is array and values.typecode == "f":
+        # A short copy costs less than exporting a pinned ctypes view.
+        native = C.c_float * len(values)
+        if len(values) <= 256:
+            return native.from_buffer_copy(values)
+        return native.from_buffer(values)
     try:
         view = memoryview(values)
     except TypeError:
@@ -99,7 +151,7 @@ def _vector(values):
     if view.format != "f" or not view.c_contiguous:
         view = memoryview(array("f", values))
     native = C.c_float * len(view)
-    if view.readonly:
+    if view.readonly or len(view) <= 256:
         return native.from_buffer_copy(view)
     buffer = native.from_buffer(view)
     return native.from_buffer_copy(view) if C.addressof(buffer) % C.alignment(C.c_float) else buffer
@@ -141,6 +193,8 @@ class _Library:
             if target is None:
                 raise RuntimeError(f"This Vector DB SDK has no library for {interpreter_platform}")
             return native / target / _LIBRARY_NAME
+        if _ENGINE.is_file():
+            return _ENGINE
         bundled = Path(__file__).with_name(_LIBRARY_NAME)
         available = bundled if bundled.is_file() else _DEFAULT_LIBRARY
         return available if available.is_file() else _LIBRARY_NAME
@@ -162,14 +216,20 @@ class VectorDB:
     def __init__(self, path: str | Path, *, library: str | Path | None = None) -> None:
         self.path = Path(path).expanduser().absolute()
         self._path = _utf8(str(self.path))
-        self._sdk = _Library(library)
+        self._native = _extension(library)
+        self._sdk = None if self._native else _Library(library)
 
     def create(self, *, dimensions: int) -> None:
-        self._sdk.check(self._sdk.create(self._path, _uint(dimensions, C.c_size_t, "dimensions")))
+        dimensions = _uint(dimensions, C.c_size_t, "dimensions")
+        if self._native:
+            return self._native.create(self._path, dimensions)
+        self._sdk.check(self._sdk.create(self._path, dimensions))
 
     def add(self, id: int, vector, *, tag: int = 0) -> None:
         id = _uint(id, C.c_uint64, "id")
         tag = _uint(tag, C.c_uint32, "tag")
+        if self._native:
+            return self._native.add(self._path, id, tag, _float_buffer(vector))
         values = _vector(vector)
         self._sdk.check(self._sdk.add(self._path, id, tag, values, len(values)))
 
@@ -184,13 +244,25 @@ class ReadSession:
     def __init__(self, database: VectorDB, ef: int, reorder_graph: bool) -> None:
         self._sdk = database._sdk
         self._lock = Lock()
+        self._native = database._native
+        self._decode_hits = getattr(self._native, "decode_hits", None)
+        if self._native:
+            self._reader = self._native.open(database._path, ef, int(reorder_graph))
+            return
         self._reader = C.c_void_p()
         self._sdk.check(self._sdk.open(database._path, ef, int(reorder_graph), C.byref(self._reader)))
         self._finalize = finalize(self, self._sdk.close, self._reader)
 
-    def _info(self) -> _Info:
-        if not self._finalize.alive:
+        self._capacity = 0
+        self._count = C.c_size_t()
+        self._written = C.byref(self._count)
+
+    def _check_open(self) -> None:
+        if self._reader is None:
             raise RuntimeError("The read session is closed")
+
+    def _info(self) -> _Info:
+        self._check_open()
         info = _Info()
         self._sdk.check(self._sdk.info(self._reader, C.byref(info)))
         return info
@@ -198,34 +270,86 @@ class ReadSession:
     @property
     def info(self) -> DatabaseInfo:
         with self._lock:
+            if self._native:
+                self._check_open()
+                return DatabaseInfo(*self._native.info(self._reader, False))
             info = self._info()
             return DatabaseInfo(info.dimensions, info.records)
 
     def search(self, vector, *, k: int = 5, tag: int | None = None) -> list[SearchHit]:
-        values = _vector(vector)
-        limit = _uint(k, C.c_size_t, "k")
+        rows = self._search_rows(vector, k, tag)
+        # Decode the detached snapshot outside the lock. Keep the Python
+        # path for ctypes and older extension builds.
+        if self._decode_hits is not None:
+            return self._decode_hits(rows, object.__new__, (SearchHit,), "id", "squared_distance")
+        allocate = object.__new__
+        hits = []
+        for record_id, distance in _HIT_ROW.iter_unpack(rows):
+            hit = allocate(SearchHit)
+            fields = hit.__dict__
+            fields["id"] = record_id
+            fields["squared_distance"] = distance
+            hits.append(hit)
+        return hits
+
+    def search_pairs(self, vector, *, k: int = 5, tag: int | None = None) -> list[tuple[int, float]]:
+        """Return ordered (id, squared_distance) pairs without constructing SearchHit objects."""
+        return list(_HIT_ROW.iter_unpack(self._search_rows(vector, k, tag)))
+
+    def _search_rows(self, vector, k, tag) -> bytes:
+        limit = k if type(k) is int else operator.index(k)
+        if not 0 <= limit <= _MAX_SIZE:
+            raise ValueError("k is out of range")
         if limit == 0:
             raise ValueError("k must be positive")
-        predicate = None if tag is None else C.byref(C.c_uint32(_uint(tag, C.c_uint32, "tag")))
+        if tag is not None:
+            tag = _uint(tag, C.c_uint32, "tag")
+        if self._native:
+            values = _float_buffer(vector)
+            with self._lock:
+                self._check_open()
+                return self._native.search(self._reader, values, limit, tag)
+        values = _vector(vector)
+        predicate = None if tag is None else C.byref(C.c_uint32(tag))
         with self._lock:
-            info = self._info()
-            limit = min(limit, max(1, info.records))
-            results = (_Hit * limit)()
-            count = C.c_size_t()
-            self._sdk.check(self._sdk.search(self._reader, values, len(values), limit,
-                                             predicate, results, C.byref(count)))
-        return [SearchHit(hit.id, hit.squared_distance) for hit in results[:count.value]]
+            self._check_open()
+            if limit > self._capacity:
+                # Clamp oversized requests before allocating. A refresh may
+                # change the record count, so only reuse the buffer capacity.
+                limit = min(limit, max(1, self._info().records))
+                if limit > self._capacity:
+                    results = (_Hit * limit)()
+                    self._rows = memoryview(results).cast("B")
+                    self._results = results
+                    self._capacity = limit
+            status = self._sdk.search(self._reader, values, len(values), limit,
+                                      predicate, self._results, self._written)
+            if status:
+                self._sdk.check(status)
+            # Detach the populated prefix before another thread reuses it.
+            count = self._count.value
+            if count == self._capacity:
+                rows = bytes(self._results)
+            else:
+                rows = self._rows[:count * _HIT_ROW.size].tobytes()
+        return rows
 
     def refresh(self) -> DatabaseInfo:
         with self._lock:
-            self._info()
+            self._check_open()
+            if self._native:
+                return DatabaseInfo(*self._native.info(self._reader, True))
             self._sdk.check(self._sdk.refresh(self._reader))
             info = self._info()
             return DatabaseInfo(info.dimensions, info.records)
 
     def close(self) -> None:
         with self._lock:
-            self._finalize()
+            if not self._native:
+                self._finalize()
+                self._rows = None
+                self._results = None
+            self._reader = None
 
     def __enter__(self) -> ReadSession:
         return self

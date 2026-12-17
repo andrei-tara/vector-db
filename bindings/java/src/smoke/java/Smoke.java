@@ -42,12 +42,26 @@ public class Smoke {
         db.add(1, query, 7);
         try (var reader = db.readSession()) {
             assert reader.info().equals(new VectorDB.DatabaseInfo(2, 1));
+            var first = reader.search(query, Integer.MAX_VALUE);
+            assert first.size() == 1;
             db.add(2, new float[]{1, 4}, 8);
             assert reader.info().records() == 1;
             assert reader.refresh().records() == 2;
             assert reader.search(query).get(1).equals(new VectorDB.SearchHit(2, 4));
             assert reader.search(query, 1, 8).get(0).id() == 2;
+            assert reader.search(query, 2, 9).isEmpty();
+            assert first.equals(java.util.List.of(new VectorDB.SearchHit(1, 0)));
         }
+        var cached = db.readSession(32, true);
+        try (cached) {
+            assert cached.search(query, 1).get(0).id() == 1;
+            assert cached.search(query, 2).size() == 2;
+        }
+        cached.close();
+        try {
+            cached.search(query);
+            throw new AssertionError("Closed reader accepted");
+        } catch (IllegalStateException expected) {}
         try (var files = Files.list(dir)) {
             for (var file : files.toList()) Files.delete(file);
         }

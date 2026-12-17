@@ -442,7 +442,8 @@ class VectorDatabaseCLI(unittest.TestCase):
                 ):
                     self._add(record_id, vector(first, last), tag=1)
 
-                breadths = (8, 64)
+                # Exercise odd insertion spans and a full list with only one gap.
+                breadths = (5, 7, 8, 31, 64)
                 if dimensions == 96:
                     # Keep more than 257 rows so both sides of the shortlist
                     # limit exercise the requested breadth.
@@ -455,6 +456,7 @@ class VectorDatabaseCLI(unittest.TestCase):
                 query = vector(0.0, 0.0)
                 expected = [(12, 0.0), (2, 2.0 ** -160), (3, 1.0), (9, 1.0), (1, 1.0 + 2.0 ** -46)]
                 self.assertEqual(self._search(5, query), expected)
+                self.assertEqual(self._search(1, query, "--ef", "1"), expected[:1])
                 for ef in breadths:
                     with self.subTest(ef=ef):
                         self.assertEqual(self._search(5, query, "--ef", str(ef)), expected)
@@ -580,6 +582,18 @@ class VectorDatabaseCLI(unittest.TestCase):
         original = search(5)
         self.assertIn("layout_cache=miss saved=yes", original.stderr)
         saved = cache.read_bytes()
+        self.assertEqual(saved[:8], b"VDBLAYT\x02")
+        self.assertEqual(saved[52:128], bytes(76))
+        self.assertCountEqual(struct.iter_unpack("<2f", saved[128:168]),
+                              [(1, 0), (-1, 0), (0, 2), (3, 0), (0, 0)])
+        # A cache from an older layout must be replaced without changing the log.
+        log_bytes = self.database.read_bytes()
+        cache.write_bytes(b"VDBLAYT\x01" + saved[8:])
+        migrated = search(5)
+        self.assertIn("layout_cache=miss saved=yes", migrated.stderr)
+        self.assertEqual(migrated.stdout, original.stdout)
+        self.assertEqual(self.database.read_bytes(), log_bytes)
+        self.assertEqual(cache.read_bytes(), saved)
         with self.database.open("ab") as log:
             log.write(b"\x01\x02\x03")
         hit = search(5)

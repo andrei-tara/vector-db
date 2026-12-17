@@ -45,8 +45,13 @@ function uint64(value, label = 'ID') {
   return BigInt(value);
 }
 
+// Keep the scratch space bounded even when callers request very large k.
+const bufferedHits = 64;
+
 class ReadSession {
   #handle;
+  #ids;
+  #distances;
 
   constructor(path, ef, reorderGraph) {
     this.#handle = native.open(path, ef, reorderGraph);
@@ -57,7 +62,21 @@ class ReadSession {
   }
 
   search(values, { k = 5, tag = null } = {}) {
-    return native.search(this.#handle, vector(values), k, tag);
+    const query = vector(values);
+    if (!native.searchInto || typeof k !== 'number' || k > bufferedHits) {
+      return native.search(this.#handle, query, k, tag);
+    }
+    if (!this.#ids) {
+      const buffer = new ArrayBuffer(bufferedHits * 16);
+      this.#ids = new BigUint64Array(buffer);
+      this.#distances = new Float64Array(buffer);
+    }
+    const count = native.searchInto(this.#handle, query, k, tag, this.#ids.buffer);
+    const hits = new Array(count);
+    for (let i = 0; i < count; i++) {
+      hits[i] = { id: this.#ids[2 * i], squaredDistance: this.#distances[2 * i + 1] };
+    }
+    return hits;
   }
 
   refresh() {

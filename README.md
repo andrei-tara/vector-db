@@ -18,6 +18,14 @@ In PowerShell, start the command with `.\vector-db.exe`. The result includes the
 
 ## Performance
 
+### Warm SDK searches on 50,000 vectors
+
+On a shared Linux server with AVX-512, Python’s default `search()` measured **30.16 µs at 95% recall@10** and **62.53 µs at 99%** in a warm read session. These are median round p95 elapsed times, 27% and 26% lower than Faiss on the same 96-dimensional DEEP sample. Node.js and Java also recorded lower median p95 times than Faiss at both targets.
+
+[Compare all three SDKs, AVX2 and AVX-512](docs/performance.md#sdk-search-on-50000-deep-vectors) · [Per-round estimates](results/deep96-sdk-rounds.csv)
+
+### DEEP10M engine comparison
+
 | DEEP10M search | Estimated p95 at 95% recall@10 | Estimated p95 at 99% recall@10 |
 | --- | ---: | ---: |
 | **Vector DB** | 0.39 ms | 1.30 ms |

@@ -2,7 +2,9 @@
 
 from array import array
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, FrozenInstanceError
 import os
+import pickle
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -20,6 +22,46 @@ class NativeSDKTests(unittest.TestCase):
         self.path = Path(directory.name) / "embeddings-é-日本.vdb"
         self.db = VectorDB(self.path)
         self.db.create(dimensions=2)
+
+    def test_vector_backend_and_float_buffers(self):
+        if os.environ.get("VDB_EXPECT_EXTENSION"):
+            self.assertIsNotNone(self.db._native)
+            self.assertIsNone(self.db._sdk)
+        unaligned = memoryview(bytearray(9))[1:].cast("f")
+        unaligned[0] = 1
+        self.db.add(2**64 - 1, unaligned, tag=2**32 - 1)
+        with self.db.read_session() as reader:
+            for query in (unaligned.toreadonly(), array("d", [1, 0]),
+                          memoryview(array("f", [1, 5, 0, 5]))[::2]):
+                self.assertEqual(reader.search(query, tag=2**32 - 1), [SearchHit(2**64 - 1, 0)])
+                self.assertEqual(reader.search_pairs(query), [(2**64 - 1, 0)])
+            with self.assertRaises(ValueError):
+                reader.search(memoryview(bytearray(8)).cast("f", (1, 2)))
+            with self.assertRaises(VectorDBError):
+                reader.search(array("f"))
+            for tag in (-1, 2**32):
+                with self.assertRaises(ValueError):
+                    reader.search(unaligned, tag=tag)
+
+    def test_search_integer_protocol_and_overflow(self):
+        class Index:
+            def __index__(self):
+                return 1
+
+        self.db.add(7, [0, 0], tag=1)
+        with self.db.read_session() as reader:
+            self.assertEqual(reader.search([0, 0], k=Index(), tag=Index()), [SearchHit(7, 0)])
+            with self.assertRaises(TypeError):
+                reader.search([0, 0], k=1.0)
+            if self.db._native:
+                search = self.db._native.search
+                query = array("f", [0, 0])
+                with self.assertRaises(TypeError):
+                    search(reader._reader, query, 1)
+                for k in (-1, 2**64):
+                    with self.assertRaises(OverflowError):
+                        search(reader._reader, query, k, None)
+                self.assertEqual(reader.search_pairs(query, k=1), [(7, 0)])
 
     def test_empty_reader_refresh_and_checked_inputs(self):
         with self.db.read_session(ef=8, reorder_graph=True) as reader:
@@ -40,6 +82,160 @@ class NativeSDKTests(unittest.TestCase):
             self.db.add(42, [0, 1])
         with self.assertRaises(ValueError):
             self.db.add(2**64, [0, 1])
+
+    def test_reused_search_buffer_returns_independent_hits(self):
+        largest_id = 2**64 - 1
+        self.db.add(largest_id, [0, 0], tag=1)
+        self.db.add(2, [1, 0], tag=2)
+        with self.db.read_session() as reader:
+            first = reader.search((0.5, 0.25), k=10**9)
+            self.assertEqual(first, [SearchHit(2, 0.3125), SearchHit(largest_id, 0.3125)])
+            self.assertEqual(reader.search(array("f", [0, 0]), k=1), [SearchHit(largest_id, 0)])
+            self.assertEqual(reader.search([1, 0], k=2, tag=2), [SearchHit(2, 0)])
+            self.assertEqual(reader.search([1, 0], k=2, tag=3), [])
+            with self.assertRaises(VectorDBError):
+                reader.search([float("inf"), 0], k=2)
+            self.db.add(3, [2, 0])
+            self.assertEqual(reader.refresh().records, 3)
+            self.assertEqual(reader.search(iter([2, 0]), k=3),
+                             [SearchHit(3, 0), SearchHit(2, 1), SearchHit(largest_id, 4)])
+            self.assertEqual(first, [SearchHit(2, 0.3125), SearchHit(largest_id, 0.3125)])
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            reader.search([0, 0], k=1)
+
+    def test_search_returns_frozen_dataclass_hits(self):
+        self.db.add(2**64 - 1, [0, 0])
+        with self.db.read_session() as reader:
+            hit, = reader.search([0.25, 0.5])
+        expected = SearchHit(2**64 - 1, 0.3125)
+        self.assertIs(type(hit), SearchHit)
+        self.assertEqual(asdict(hit), asdict(expected))
+        self.assertEqual(hash(hit), hash(expected))
+        self.assertEqual(pickle.loads(pickle.dumps(hit)), expected)
+        with self.assertRaises(FrozenInstanceError):
+            hit.id = 1
+
+    def test_native_hit_decoder_rejects_partial_rows_and_propagates_errors(self):
+        with self.db.read_session() as reader:
+            decode = reader._decode_hits
+            if decode is None:
+                self.skipTest("requires native hit decoding")
+            with self.assertRaises(ValueError):
+                decode(b"x", object.__new__, (SearchHit,), "id", "squared_distance")
+
+            def fail():
+                raise MemoryError("allocation failed")
+
+            with self.assertRaisesRegex(MemoryError, "allocation failed"):
+                decode(bytes(16), fail, (), "id", "squared_distance")
+
+            class RejectDistance:
+                __slots__ = ("id",)
+
+            with self.assertRaises(AttributeError):
+                decode(bytes(16), RejectDistance, (), "id", "squared_distance")
+
+    def test_search_decoder_matches_python_fallback(self):
+        for i in range(16):
+            self.db.add(2**64 - 1 - i, [i, -i], tag=i % 2)
+        with self.db.read_session() as reader:
+            decode = reader._decode_hits
+            if os.environ.get("VDB_EXPECT_EXTENSION"):
+                self.assertIsNotNone(decode)
+            for k, tag in [(1, None), (10, None), (100, 1), (5, 9)]:
+                with self.subTest(k=k, tag=tag):
+                    reader._decode_hits = decode
+                    actual = reader.search([0.25, 0.5], k=k, tag=tag)
+                    reader._decode_hits = None
+                    expected = reader.search([0.25, 0.5], k=k, tag=tag)
+                    self.assertEqual(actual, expected)
+                    for hit, other in zip(actual, expected):
+                        self.assertEqual(vars(hit), vars(other))
+                        self.assertIsNot(hit, other)
+
+    def test_search_pairs_preserves_order_precision_and_snapshot(self):
+        largest = 2**64 - 1
+        query = memoryview(array("f", [0.25, 0.5]))
+        with self.db.read_session() as reader:
+            self.db.add(largest, [0, 0], tag=7)
+            self.db.add(2, [1, 0], tag=8)
+            self.assertEqual(reader.search_pairs(query), [])
+            reader.refresh()
+            pairs = reader.search_pairs(query, k=10**9)
+            self.assertEqual(pairs, [(h.id, h.squared_distance) for h in reader.search(query)])
+            self.assertEqual(reader.search_pairs(query, k=1, tag=8), [(2, 0.8125)])
+            self.assertEqual(reader.search_pairs(query, tag=9), [])
+            self.assertEqual(pairs, [(largest, 0.3125), (2, 0.8125)])
+            with self.assertRaises(ValueError):
+                reader.search_pairs(query, k=0)
+            with self.assertRaises(VectorDBError):
+                reader.search_pairs([0])
+        with self.assertRaisesRegex(RuntimeError, "closed"):
+            reader.search_pairs(query)
+
+    def test_float32_queries_and_short_result_batches(self):
+        for dimensions in (96, 256, 257, 768):
+            db = VectorDB(self.path.with_name(f"{dimensions}.vdb"))
+            db.create(dimensions=dimensions)
+            query = array("f", [0.0]) * dimensions
+            db.add(1, query, tag=1)
+            query[-1] = 3
+            db.add(2, query, tag=2)
+            with db.read_session() as reader:
+                both = [SearchHit(2, 0), SearchHit(1, 9)]
+                self.assertEqual(reader.search(query, k=2), both)
+                self.assertEqual(reader.search(memoryview(query).toreadonly(), k=2), both)
+                self.assertEqual(reader.search(query, k=2, tag=1), both[1:])
+                query[-1] = 0
+                self.assertEqual(reader.search(query, k=1), [SearchHit(1, 0)])
+                for k in (-1, 0, 2**64):
+                    with self.assertRaises(ValueError):
+                        reader.search(query, k=k)
+
+    def test_shared_reader_keeps_concurrent_results_separate(self):
+        for i in range(1, 9):
+            self.db.add(i, [i, 0])
+        with self.db.read_session() as reader, ThreadPoolExecutor(max_workers=4) as pool:
+            queries = list(range(1, 9)) * 20
+            results = pool.map(lambda i: reader.search([i, 0], k=i), queries)
+            for i, hits in zip(queries, results):
+                self.assertEqual(len(hits), i)
+                self.assertEqual(hits[0], SearchHit(i, 0))
+
+    def test_shortlist_distances_match_ordered_exact_search(self):
+        # Cover full batches, a scalar tail, and the filtered path.
+        for dimensions in (2, 96, 256):
+            with self.subTest(dimensions=dimensions):
+                db = VectorDB(self.path.with_name(f"levels-{dimensions}.vdb"))
+                db.create(dimensions=dimensions)
+                vector = array("f", [0]) * dimensions
+                for i in range(1, 97):
+                    vector[-1] = i
+                    db.add(i, vector, tag=i % 3)
+                with db.read_session() as exact, db.read_session(ef=96, reorder_graph=True) as graph:
+                    for x in (96, 1, 47.5, 96):
+                        vector[-1] = x
+                        for k, tag in ((3, None), (4, None), (10, None), (96, None), (96, 1)):
+                            self.assertEqual(graph.search(vector, k=k, tag=tag),
+                                             exact.search(vector, k=k, tag=tag))
+
+    def test_graph_distance_reduction_covers_all_lanes(self):
+        # Each run puts a different coordinate in the leading SIMD block.
+        # The other blocks carry smaller contributions and change the order.
+        for dimensions in (96, 256):
+            with self.subTest(dimensions=dimensions):
+                db = VectorDB(self.path.with_name(f"lanes-{dimensions}.vdb"))
+                db.create(dimensions=dimensions)
+                for i in range(16):
+                    vector = array("f", [0]) * dimensions
+                    for j in range(0, dimensions, 16):
+                        vector[j + i] = 1 if j == 0 else (16 - i) / 128
+                    db.add(i + 1, vector)
+                with db.read_session() as exact, db.read_session(ef=16) as graph:
+                    for i in range(16):
+                        query = array("f", [0]) * dimensions
+                        query[i] = 0.5
+                        self.assertEqual(graph.search(query, k=16), exact.search(query, k=16))
 
     def test_failed_refresh_keeps_snapshot(self):
         self.db.add(10, [1, 0])
@@ -87,3 +283,9 @@ class NativeSDKTests(unittest.TestCase):
             self.assertEqual(reader.search([3, 0], k=1), [SearchHit(10, 4)])
             self.assertEqual(reader.refresh().records, 3)
             self.assertEqual(reader.search([3, 0], k=1), [SearchHit(9007199254740993, 0)])
+
+    @unittest.skipUnless(os.environ.get("VDB_NODE_ADDON"), "requires a Node-API build")
+    def test_node_buffered_vector_search(self):
+        script = Path(__file__).with_name("node_vector_search.cjs")
+        subprocess.run([os.environ["VDB_NODE_EXECUTABLE"], str(script),
+                        str(self.path.with_name("buffered.vdb"))], check=True, timeout=30)

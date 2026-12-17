@@ -243,13 +243,13 @@ static napi_value encode_results(napi_env env, const VdbResult *results, size_t 
     return array;
 }
 
-static napi_value search(napi_env env, napi_callback_info info)
+static napi_value search_impl(napi_env env, napi_callback_info info, bool into_buffer)
 {
-    napi_value args[4];
+    napi_value args[5];
     size_t dimensions, k;
     const float *vector;
     napi_valuetype type;
-    if (!arguments(env, info, 4, args) || !vector_value(env, args[1], &vector, &dimensions) ||
+    if (!arguments(env, info, into_buffer ? 5 : 4, args) || !vector_value(env, args[1], &vector, &dimensions) ||
         !size_value(env, args[2], &k) || k == 0 || napi_typeof(env, args[3], &type) != napi_ok) {
         return error(env, "Expected a read session, Float32Array, positive k, and optional tag");
     }
@@ -264,6 +264,27 @@ static napi_value search(napi_env env, napi_callback_info info)
             return error(env, "Expected a uint32 tag");
         }
         tag = (uint32_t)value;
+    }
+    if (into_buffer) {
+        // The JS reader views each result as two native-endian 64-bit words.
+        _Static_assert(sizeof(VdbResult) == 16 && offsetof(VdbResult, squared_distance) == 8,
+                       "Unexpected result layout");
+        void *data;
+        size_t bytes;
+        if (napi_get_arraybuffer_info(env, args[4], &data, &bytes) != napi_ok || data == NULL ||
+            k > bytes / sizeof(VdbResult) || k > UINT32_MAX ||
+            (uintptr_t)data % _Alignof(VdbResult) != 0) {
+            return error(env, "Expected an aligned result buffer large enough for k hits");
+        }
+        size_t count;
+        VdbStatus status = vdb_sdk_search(handle->reader, vector, dimensions, k,
+                                          type == napi_null ? NULL : &tag, data, &count);
+        if (status != VDB_OK) {
+            return status_error(env, status);
+        }
+        napi_value written;
+        return napi_create_uint32(env, (uint32_t)count, &written) == napi_ok
+            ? written : error(env, "Could not encode the result count");
     }
     VdbInfo state;
     VdbStatus status = vdb_sdk_info(handle->reader, &state);
@@ -288,6 +309,16 @@ static napi_value search(napi_env env, napi_callback_info info)
     napi_value output = status == VDB_OK ? encode_results(env, results, count) : status_error(env, status);
     free(results);
     return output;
+}
+
+static napi_value search(napi_env env, napi_callback_info info)
+{
+    return search_impl(env, info, false);
+}
+
+static napi_value search_into(napi_env env, napi_callback_info info)
+{
+    return search_impl(env, info, true);
 }
 
 typedef struct {
@@ -516,7 +547,7 @@ NAPI_MODULE_INIT()
     const napi_property_descriptor properties[] = {
         METHOD("create", create), METHOD("add", add), METHOD("open", open_reader),
         METHOD("close", close_reader), METHOD("info", get_info), METHOD("refresh", refresh),
-        METHOD("search", search),
+        METHOD("search", search), METHOD("searchInto", search_into),
         METHOD("openCollection", open_collection), METHOD("closeCollection", close_collection),
         METHOD("upsertDocument", upsert_document), METHOD("deleteDocument", delete_document),
         METHOD("compactCollection", compact_collection), METHOD("setAutoCompaction", set_auto_compaction),
