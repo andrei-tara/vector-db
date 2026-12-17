@@ -1,0 +1,1 @@
+The query planner chooses exact search when a filter selects very few vectors. An exact scan checks every eligible row and ranks results by distance. For a broad filter the planner can choose approximate graph search instead. The crossover depends on the dataset and the requested recall.

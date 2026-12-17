@@ -1,0 +1,3 @@
+A document collection stores source text and embeddings together. To create a collection, choose an embedding model and a directory. Give each article a stable identifier and a title. Split long articles into passages so that a result can point to the relevant paragraph. Use the same model for every article in a collection. Keep a copy of the original articles so that the collection can be rebuilt if the model changes.
+
+A local help center can organize articles by topic, language and publication date. Display the title and an excerpt for each match. Link the excerpt to the original article so that a reader can see the surrounding text. When an article is retired, remove it from the collection and update the table of contents.
