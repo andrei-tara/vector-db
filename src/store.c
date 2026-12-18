@@ -59,6 +59,9 @@ struct VdbStore {
     bool failed;
     bool incomplete_tail;
     VdbFileStamp stamp;
+#ifdef _WIN32
+    uint64_t usn;
+#endif
 #if VDB_CHECK_WRITER_HASH
     VdbLogHash writer_hash;
 #endif
@@ -299,9 +302,9 @@ static bool load_rows(VdbStore *store, size_t count, VdbLogHash *fingerprint)
     unsigned char block[LOG_READ_BUFFER];
     size_t frame_bytes = frame_size(store);
     size_t frames_per_block = sizeof(block) / frame_bytes;
-    int64_t offset = HEADER_SIZE;
+    int64_t offset = store->end;
 
-    for (size_t row = 0; row < count;) {
+    for (size_t row = store->data.count; row < count;) {
         size_t remaining = count - row;
         size_t frames = remaining < frames_per_block ? remaining : frames_per_block;
         size_t bytes = frames * frame_bytes;
@@ -403,6 +406,14 @@ static VdbStore *open_store(const char *path, bool writable, bool fingerprint)
 static bool verify_log(const VdbStore *snapshot, VdbFile file, uint64_t *legacy,
                        int64_t prefix_end, uint64_t prefix_hash);
 
+static bool writer_contents_match(const VdbStore *cached, VdbFile fd)
+{
+#ifdef _WIN32
+    if (cached->usn && cached->usn == vdb_file_usn(fd, false)) return true;
+#endif
+    return !VDB_CHECK_WRITER_HASH || verify_log(cached, fd, NULL, 0, 0);
+}
+
 /* Never hold a POSIX record lock or a descriptor between SDK calls.
  * A competing append, file replacement or edit invalidates the ID set. */
 VdbStore *vdb_store_resume(VdbStore *cached, const char *path)
@@ -416,7 +427,7 @@ VdbStore *vdb_store_resume(VdbStore *cached, const char *path)
                 current.device == last->device && current.file == last->file &&
                 current.size == last->size && current.modified == last->modified &&
                 current.changed == last->changed &&
-                (!VDB_CHECK_WRITER_HASH || verify_log(cached, fd, NULL, 0, 0))) {
+                writer_contents_match(cached, fd)) {
                 cached->fd = fd;
                 return cached;
             }
@@ -429,6 +440,9 @@ VdbStore *vdb_store_resume(VdbStore *cached, const char *path)
 
 VdbStore *vdb_store_pause(VdbStore *store)
 {
+#ifdef _WIN32
+    if (!store->failed) store->usn = vdb_file_usn(store->fd, true);
+#endif
     if (!store->failed && vdb_file_stamp(store->fd, &store->stamp)) {
         bool closed = vdb_file_close(store->fd);
         store->fd = VDB_FILE_INVALID;
@@ -477,8 +491,8 @@ static bool snapshot_length_matches(const VdbStore *snapshot, VdbFile file)
            (uint64_t)(length - snapshot->end) < frame_size(snapshot);
 }
 
-static bool verify_log(const VdbStore *snapshot, VdbFile file, uint64_t *legacy,
-                       int64_t prefix_end, uint64_t prefix_hash)
+static bool verify_prefix(const VdbStore *snapshot, VdbFile file, uint64_t *legacy,
+                          int64_t prefix_end, uint64_t prefix_hash, VdbLogHash *continuation)
 {
     unsigned char bytes[256 * 1024];
     VdbLogHash hash = vdb_log_hash_start();
@@ -499,7 +513,54 @@ static bool verify_log(const VdbStore *snapshot, VdbFile file, uint64_t *legacy,
     if (legacy != NULL) {
         *legacy = fnv;
     }
+    if (continuation) *continuation = hash;
     return vdb_log_hash_value(&hash) == snapshot->fingerprint;
+}
+
+static bool verify_log(const VdbStore *snapshot, VdbFile file, uint64_t *legacy,
+                       int64_t prefix_end, uint64_t prefix_hash)
+{
+    return verify_prefix(snapshot, file, legacy, prefix_end, prefix_hash, NULL);
+}
+
+/* Preserve the owned prefix, even if a realloc moves a buffer. Existing
+ * graphs reference VdbData, never a saved pointer to a vector. */
+void vdb_store_restore(VdbStore *store, size_t rows, uint64_t fingerprint)
+{
+    store->data.count = rows;
+    store->end = HEADER_SIZE + (int64_t)(rows * frame_size(store));
+    store->fingerprint = fingerprint;
+}
+
+bool vdb_store_refresh_prefix(VdbStore *store, const char *path, bool reordered)
+{
+    VdbFile fd = vdb_file_open(path, false);
+    if (fd == VDB_FILE_INVALID) return false;
+    int64_t length;
+    bool regular;
+    VdbLogHash hash;
+    size_t old = store->data.count;
+    uint64_t fingerprint = store->fingerprint;
+    bool ok = vdb_file_lock(fd, false) && vdb_file_info(fd, &length, &regular) &&
+              regular && length >= store->end;
+    if (ok) {
+        uint64_t more = (uint64_t)(length - store->end) / frame_size(store);
+        /* A reordered snapshot has no canonical row order for appending. */
+        ok = (!more || !reordered) && more <= SIZE_MAX - old &&
+             verify_prefix(store, fd, NULL, 0, 0, &hash);
+        if (ok && more) {
+            store->fd = fd;
+            ok = load_rows(store, old + (size_t)more, &hash);
+            store->fd = VDB_FILE_INVALID;
+            if (ok) store->fingerprint = vdb_log_hash_value(&hash);
+        }
+    }
+    if (!vdb_file_close(fd)) ok = false;
+    if (!ok) {
+        vdb_store_restore(store, old, fingerprint);
+        if (store->layout_map) vdb_file_discard_pages(store->layout_map, store->layout_length);
+    }
+    return ok;
 }
 
 static bool snapshot_is_current(const VdbStore *snapshot, VdbFile file, uint64_t *legacy)
@@ -537,10 +598,13 @@ bool vdb_store_allocate_layout(VdbStore *snapshot)
     return reserve_rows(snapshot, snapshot->data.count);
 }
 
-void vdb_store_adopt_layout_map(VdbStore *snapshot, void *address, size_t length)
+VdbData *vdb_store_adopt_layout_map(VdbStore *snapshot, void *address, size_t length)
 {
     snapshot->layout_map = address;
     snapshot->layout_length = length;
+    free(snapshot->data.vectors);
+    free(snapshot->data.tags);
+    return &snapshot->data;
 }
 
 bool vdb_store_layout_is_mapped(const VdbStore *snapshot)
@@ -597,54 +661,75 @@ bool vdb_store_publish_cache(const VdbStore *snapshot, const char *path,
     return ok;
 }
 
-bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vector)
+/* Encode and check the entire group before touching the log. The file lock
+ * covers all frames and the sync. A failed I/O invalidates the cached set. */
+bool vdb_store_add_batch(VdbStore *store, const uint64_t *ids, const uint32_t *tags,
+                         const float *vectors, size_t count)
 {
-    if (!store->writable || store->failed) {
-        fputs("Open a writable store before adding rows.\n", stderr);
-        return false;
-    }
+    if (!store->writable || store->failed || !count || !ids || !vectors) return false;
     size_t row = store->data.count;
-    if (row == SIZE_MAX || !reserve_ids(store, row + 1)) return false;
-    size_t slot = id ? id_slot(store->slots, store->slot_count, id) : 0;
-    if (id ? store->slots[slot] != 0 : store->has_zero) {
-        fputs("Vector ID already exists.\n", stderr);
-        return false;
-    }
-    unsigned char frame[FRAME_OVERHEAD + 4 * VDB_MAX_DIMENSIONS];
     size_t size = frame_size(store);
-    vdb_pack_le(frame, 8, id);
-    vdb_pack_le(frame + 8, 4, tag);
-    for (size_t axis = 0; axis < store->data.dimensions; ++axis) {
-        if (!isfinite(vector[axis])) {
-            fputs("Vector components must be finite.\n", stderr);
-            return false;
-        }
-        uint32_t bits;
-        memcpy(&bits, &vector[axis], sizeof(bits));
-        vdb_pack_le(frame + 12 + axis * 4, 4, bits);
-    }
-    vdb_pack_le(frame + size - 4, 4, checksum(&store->crc32, frame, size - 4));
+    if (count > SIZE_MAX - row || count > SIZE_MAX / size ||
+        count > (uintmax_t)(INT64_MAX - store->end) / size ||
+        !reserve_ids(store, row + count)) return false;
 
-    if ((uintmax_t)store->end > (uintmax_t)INT64_MAX - size) {
-        fputs("Database exceeds the file size limit.\n", stderr);
-        return false;
+    unsigned char single[FRAME_OVERHEAD + 4 * VDB_MAX_DIMENSIONS];
+    size_t bytes = size * count;
+    unsigned char *frames = bytes <= sizeof(single) ? single : malloc(bytes);
+    if (!frames) return false;
+    bool ok = false;
+    /* Staged IDs are private until sync. Undo in reverse probe order on
+     * validation failure, so collisions cannot break an existing chain. */
+    size_t staged = 0;
+    for (; staged < count; ++staged) {
+        uint64_t id = ids[staged];
+        size_t slot = id ? id_slot(store->slots, store->slot_count, id) : 0;
+        if (id ? store->slots[slot] != 0 : store->has_zero) {
+            fputs("Vector ID already exists.\n", stderr);
+            goto done;
+        }
+        unsigned char *frame = frames + staged * size;
+        vdb_pack_le(frame, 8, id);
+        vdb_pack_le(frame + 8, 4, tags ? tags[staged] : 0);
+        const float *vector = vectors + staged * store->data.dimensions;
+        for (size_t axis = 0; axis < store->data.dimensions; ++axis) {
+            if (!isfinite(vector[axis])) goto done;
+            uint32_t bits;
+            memcpy(&bits, vector + axis, sizeof(bits));
+            vdb_pack_le(frame + 12 + axis * 4, 4, bits);
+        }
+        vdb_pack_le(frame + size - 4, 4, checksum(&store->crc32, frame, size - 4));
+        if (id) store->slots[slot] = id;
+        else store->has_zero = true;
     }
     if ((store->incomplete_tail && !vdb_file_truncate(store->fd, store->end)) ||
-        !vdb_file_write_at(store->fd, frame, size, store->end) ||
+        !vdb_file_write_at(store->fd, frames, bytes, store->end) ||
         !vdb_file_sync(store->fd)) {
         store->failed = true;
-        return sys_error("Append vector record");
+        sys_error("Append vector records");
+        goto done;
     }
 #if VDB_CHECK_WRITER_HASH
-    vdb_log_hash_update(&store->writer_hash, frame, size);
+    vdb_log_hash_update(&store->writer_hash, frames, bytes);
     store->fingerprint = vdb_log_hash_value(&store->writer_hash);
 #endif
-    if (id) store->slots[slot] = id;
-    else store->has_zero = true;
-    store->data.count++;
-    store->end += (int64_t)size;
+    store->data.count += count;
+    store->end += (int64_t)bytes;
     store->incomplete_tail = false;
-    return true;
+    ok = true;
+done:
+    while (!ok && staged) {
+        uint64_t id = ids[--staged];
+        if (id) store->slots[id_slot(store->slots, store->slot_count, id)] = 0;
+        else store->has_zero = false;
+    }
+    if (frames != single) free(frames);
+    return ok;
+}
+
+bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vector)
+{
+    return vdb_store_add_batch(store, &id, &tag, vector, 1);
 }
 
 void vdb_store_close(VdbStore *store)

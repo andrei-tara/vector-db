@@ -109,6 +109,27 @@ class VectorDB {
     native.add(this.#writer, uint64(id), tag, vector(values));
   }
 
+  addBatch(ids, vectors, { tags } = {}) {
+    const keys = BigUint64Array.from(ids, id => {
+      const key = uint64(id);
+      if (key < 0n || key > 0xffffffffffffffffn) throw new RangeError('Invalid uint64 ID');
+      return key;
+    });
+    const labels = tags == null ? new Uint32Array(keys.length) : Uint32Array.from(tags, tag => {
+      if (!Number.isInteger(tag) || tag < 0 || tag > 0xffffffff) throw new RangeError('Invalid tag');
+      return tag;
+    });
+    const rows = Array.from(vectors, vector);
+    if (!keys.length || labels.length !== keys.length || rows.length !== keys.length)
+      throw new RangeError('Expected one vector and tag per ID and a nonempty batch');
+    const width = rows[0].length;
+    if (!width || rows.some(row => row.length !== width)) throw new RangeError('Invalid dimensions');
+    const flat = new Float32Array(keys.length * width);
+    rows.forEach((row, i) => flat.set(row, i * width));
+    this.#writer ??= native.writer(this.#path);
+    native.addBatch(this.#writer, keys, labels, flat);
+  }
+
   closeWriter() {
     if (this.#writer) native.closeWriter(this.#writer);
     this.#writer = undefined;

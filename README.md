@@ -18,7 +18,13 @@ In PowerShell, start the command with `.\vector-db.exe`. The result includes the
 
 ## Performance
 
-### Durable vector writes
+### P1 batch writes (development build)
+
+On Linux with 50,000 DEEP vectors, one batch of 100 rows reached **3,654 writes/s** versus **150 writes/s** for 100 individually synced calls in v0.1.2. The batch shares one sync before returning success. Individual writes stayed near 151/s. Peak process memory in the reordered reader trial fell from **81.7 to 50.3 MiB**.
+
+[Benchmark data and search recall](docs/performance.md#p1-batch-writes-and-refresh-memory) · [Batch APIs and recovery](docs/sdk.md#durable-batch-writes)
+
+### Durable vector writes in v0.1.2
 
 On 50,000 DEEP vectors, reusing a Python `VectorDB` instance increased throughput from **38.7 to 151.5 individually synced writes per second**. Refreshing a reordered HNSW reader after 100 additions took **150 ms**, down from 12.64 s. We detected no significant change in warm search throughput at 95% or 99% recall@10.
 

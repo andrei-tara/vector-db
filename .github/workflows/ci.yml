@@ -182,5 +182,21 @@ jobs:
               configure.extend(["-A", "x64", f"-DVDB_NODE_IMPORT_LIBRARY={node_lib}"])
           subprocess.run(configure, check=True)
       - run: cmake --build build --config Release
+      - name: Verify NTFS journal reuse, fallback and same-size corruption detection
+        if: matrix.os == 'windows-2022'
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --target test-ntfs-writer
+          if ($LASTEXITCODE -ne 0) { throw 'NTFS test build failed' }
+          $exe = Resolve-Path build/test-ntfs-writer.exe
+          $scratch = New-Item -ItemType Directory -Path (Join-Path $env:LOCALAPPDATA ([guid]::NewGuid().ToString()))
+          Push-Location $scratch
+          try {
+            & $exe
+            if ($LASTEXITCODE -ne 0) { throw 'NTFS journal verification failed' }
+          } finally {
+            Pop-Location
+            Remove-Item -LiteralPath $scratch.FullName -Recurse -Force
+          }
       - run: ctest --test-dir build -C Release --output-on-failure -V
       - run: cmake --build build --config Release --target vdb-benchmark

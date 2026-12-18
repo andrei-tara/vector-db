@@ -11,11 +11,76 @@
 static SRWLOCK file_mutex = SRWLOCK_INIT;
 void vdb_sdk_lock_files(void) { AcquireSRWLockExclusive(&file_mutex); }
 void vdb_sdk_unlock_files(void) { ReleaseSRWLockExclusive(&file_mutex); }
+/* Windows range locks already serialize distinct handles in one process. */
+typedef SRWLOCK WriterLock;
+static bool writer_init(WriterLock *l) { InitializeSRWLock(l); return true; }
+static void writer_destroy(WriterLock *l) { (void)l; }
+static void writer_lock(WriterLock *l) { AcquireSRWLockExclusive(l); }
+static void writer_unlock(WriterLock *l) { ReleaseSRWLockExclusive(l); }
+typedef struct { int unused; } DatabaseGuard;
+static void acquire_database(DatabaseGuard *g, const char *path) { (void)g; (void)path; }
+static void release_database(DatabaseGuard *g) { (void)g; }
 #else
 #include <pthread.h>
-static pthread_mutex_t file_mutex = PTHREAD_MUTEX_INITIALIZER;
-void vdb_sdk_lock_files(void) { pthread_mutex_lock(&file_mutex); }
-void vdb_sdk_unlock_files(void) { pthread_mutex_unlock(&file_mutex); }
+#include <sys/stat.h>
+typedef pthread_mutex_t WriterLock;
+static bool writer_init(WriterLock *l) { return pthread_mutex_init(l, NULL) == 0; }
+static void writer_destroy(WriterLock *l) { pthread_mutex_destroy(l); }
+static void writer_lock(WriterLock *l) { pthread_mutex_lock(l); }
+static void writer_unlock(WriterLock *l) { pthread_mutex_unlock(l); }
+
+/* POSIX record locks are process-wide. Key by device and inode so aliases
+ * share the guard. Never open/close a second descriptor to identify a file:
+ * that would release the current owner's record lock. */
+typedef struct DatabaseGuard {
+    struct stat identity;
+    struct DatabaseGuard *next;
+    bool exclusive;
+} DatabaseGuard;
+static pthread_rwlock_t file_gate = PTHREAD_RWLOCK_INITIALIZER;
+static pthread_mutex_t registry = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t released = PTHREAD_COND_INITIALIZER;
+static DatabaseGuard *active;
+
+void vdb_sdk_lock_files(void) { pthread_rwlock_wrlock(&file_gate); }
+void vdb_sdk_unlock_files(void) { pthread_rwlock_unlock(&file_gate); }
+
+static void acquire_database(DatabaseGuard *g, const char *path)
+{
+    pthread_rwlock_rdlock(&file_gate);
+    pthread_mutex_lock(&registry);
+    for (;;) {
+        if (stat(path, &g->identity) != 0) {
+            pthread_mutex_unlock(&registry);
+            pthread_rwlock_unlock(&file_gate);
+            vdb_sdk_lock_files();
+            g->exclusive = true;
+            return;
+        }
+        DatabaseGuard *owner = active;
+        while (owner && (owner->identity.st_dev != g->identity.st_dev ||
+                         owner->identity.st_ino != g->identity.st_ino)) owner = owner->next;
+        if (!owner) break;
+        pthread_cond_wait(&released, &registry);
+    }
+    g->exclusive = false;
+    g->next = active;
+    active = g;
+    pthread_mutex_unlock(&registry);
+}
+
+static void release_database(DatabaseGuard *g)
+{
+    if (!g->exclusive) {
+        pthread_mutex_lock(&registry);
+        DatabaseGuard **p = &active;
+        while (*p != g) p = &(*p)->next;
+        *p = g->next;
+        pthread_cond_broadcast(&released);
+        pthread_mutex_unlock(&registry);
+    }
+    pthread_rwlock_unlock(&file_gate);
+}
 #endif
 
 typedef struct {
@@ -81,6 +146,7 @@ VdbStatus vdb_sdk_create(const char *path, size_t dimensions)
 struct VdbWriter {
     char *path;
     VdbStore *cached;
+    WriterLock lock;
 };
 
 VdbStatus vdb_sdk_writer_open(const char *path, VdbWriter **out)
@@ -96,6 +162,11 @@ VdbStatus vdb_sdk_writer_open(const char *path, VdbWriter **out)
         return VDB_ALLOCATION_FAILED;
     }
     memcpy(writer->path, path, strlen(path) + 1);
+    if (!writer_init(&writer->lock)) {
+        free(writer->path);
+        free(writer);
+        return VDB_ALLOCATION_FAILED;
+    }
     *out = writer;
     return VDB_OK;
 }
@@ -104,45 +175,58 @@ void vdb_sdk_writer_close(VdbWriter *writer)
 {
     if (!writer) return;
     vdb_store_close(writer->cached);
+    writer_destroy(&writer->lock);
     free(writer->path);
     free(writer);
 }
 
-static VdbStatus append(VdbWriter *writer, const char *path, uint64_t id, uint32_t tag,
-                      const float *vector, size_t dimensions)
+static VdbStatus append(VdbWriter *writer, const char *path, const uint64_t *ids,
+                        const uint32_t *tags, const float *vectors, size_t count, size_t dimensions)
 {
-    if (path == NULL || *path == '\0' || !valid_vector(vector, dimensions)) {
-        return VDB_INVALID_ARGUMENT;
+    if (!path || !*path || !ids || !vectors || !count || !dimensions ||
+        dimensions > VDB_MAX_DIMENSIONS || count > SIZE_MAX / dimensions / sizeof(float) ||
+        count > SIZE_MAX / sizeof(*ids)) return VDB_INVALID_ARGUMENT;
+    for (size_t i = 0; i < count; ++i) {
+        if (!valid_vector(vectors + i * dimensions, dimensions)) return VDB_INVALID_ARGUMENT;
     }
-    /* POSIX record locks coordinate processes. The mutex also coordinates
-     * calls from multiple threads within this SDK instance. */
-    vdb_sdk_lock_files();
+    if (writer) writer_lock(&writer->lock);
+    DatabaseGuard guard;
+    acquire_database(&guard, path);
     VdbStore *store = vdb_store_resume(writer ? writer->cached : NULL, path);
     if (writer) writer->cached = NULL;
     VdbStatus status = VDB_OPEN_FAILED;
     if (store != NULL) {
         status = VDB_INVALID_ARGUMENT;
         if (vdb_store_data(store)->dimensions == dimensions) {
-            status = vdb_store_add(store, id, tag, vector) ? VDB_OK : VDB_WRITE_FAILED;
+            status = vdb_store_add_batch(store, ids, tags, vectors, count) ? VDB_OK : VDB_WRITE_FAILED;
         }
         if (writer) writer->cached = vdb_store_pause(store);
         else vdb_store_close(store);
     }
-    vdb_sdk_unlock_files();
+    release_database(&guard);
+    if (writer) writer_unlock(&writer->lock);
     return status;
 }
 
 VdbStatus vdb_sdk_add(const char *path, uint64_t id, uint32_t tag,
                       const float *vector, size_t dimensions)
 {
-    return append(NULL, path, id, tag, vector, dimensions);
+    return append(NULL, path, &id, &tag, vector, 1, dimensions);
 }
 
 VdbStatus vdb_sdk_writer_add(VdbWriter *writer, uint64_t id, uint32_t tag,
                              const float *vector, size_t dimensions)
 {
     if (!writer) return VDB_INVALID_ARGUMENT;
-    return append(writer, writer->path, id, tag, vector, dimensions);
+    return append(writer, writer->path, &id, &tag, vector, 1, dimensions);
+}
+
+VdbStatus vdb_sdk_writer_add_batch(VdbWriter *writer, const uint64_t *ids,
+                                   const uint32_t *tags, const float *vectors,
+                                   size_t count, size_t dimensions)
+{
+    if (!writer) return VDB_INVALID_ARGUMENT;
+    return append(writer, writer->path, ids, tags, vectors, count, dimensions);
 }
 
 static void close_snapshot(Snapshot snapshot)
@@ -154,11 +238,11 @@ static void close_snapshot(Snapshot snapshot)
 
 static VdbStatus load_snapshot(const VdbReader *reader, Snapshot *snapshot)
 {
-    if (reader->reorder) {
+    if (!snapshot->store && reader->reorder) {
         snapshot->graph = vdb_graph_load_layout(reader->path, &snapshot->store);
     }
     if (snapshot->store == NULL) {
-        snapshot->store = vdb_store_snapshot(reader->path, reader->ef != 0);
+        snapshot->store = vdb_store_snapshot(reader->path, true);
         if (snapshot->store == NULL) {
             return VDB_OPEN_FAILED;
         }
@@ -220,9 +304,27 @@ VdbStatus vdb_sdk_refresh(VdbReader *reader)
         return VDB_INVALID_ARGUMENT;
     }
     Snapshot replacement = {0};
-    vdb_sdk_lock_files();
+    DatabaseGuard guard;
+    acquire_database(&guard, reader->path);
+    VdbStore *old = reader->snapshot.store;
+    size_t rows = old ? vdb_store_data(old)->count : 0;
+    uint64_t fingerprint = old ? vdb_store_fingerprint(old) : 0;
+    if (old && vdb_store_refresh_prefix(old, reader->path, reader->reorder)) {
+        if (vdb_store_data(old)->count == rows) {
+            release_database(&guard);
+            return VDB_OK;
+        }
+        replacement.store = old;
+    }
     VdbStatus status = load_snapshot(reader, &replacement);
-    vdb_sdk_unlock_files();
+    if (old && replacement.store == old) {
+        if (status == VDB_OK) reader->snapshot.store = NULL;
+        else {
+            vdb_store_restore(old, rows, fingerprint);
+            replacement.store = NULL;
+        }
+    }
+    release_database(&guard);
     if (status == VDB_OK) {
         close_snapshot(reader->snapshot);
         reader->snapshot = replacement;

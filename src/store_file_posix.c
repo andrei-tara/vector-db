@@ -1,6 +1,9 @@
 #if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
 #define _DARWIN_C_SOURCE
 #endif
+#if defined(__linux__) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE
+#endif
 #ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700
 #endif
@@ -70,6 +73,15 @@ void *vdb_file_map_read(VdbFile fd, size_t length)
 {
     void *view = mmap(NULL, length, PROT_READ, MAP_PRIVATE, fd, 0);
     return view == MAP_FAILED ? NULL : view;
+}
+
+void vdb_file_discard_pages(void *address, size_t length)
+{
+#ifdef MADV_DONTNEED
+    (void)madvise(address, length, MADV_DONTNEED);
+#else
+    (void)posix_madvise(address, length, POSIX_MADV_DONTNEED);
+#endif
 }
 
 void vdb_file_unmap(void *address, size_t length)

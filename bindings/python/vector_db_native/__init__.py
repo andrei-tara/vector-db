@@ -174,6 +174,10 @@ class _Library:
             self.writer_close = self._bind("writer_close", None, C.c_void_p)
             self.writer_add = self._bind("writer_add", C.c_int32, C.c_void_p, C.c_uint64,
                                          C.c_uint32, C.POINTER(C.c_float), C.c_size_t)
+        if hasattr(self.lib, "vdb_sdk_writer_add_batch"):
+            self.writer_add_batch = self._bind("writer_add_batch", C.c_int32, C.c_void_p,
+                C.POINTER(C.c_uint64), C.POINTER(C.c_uint32), C.POINTER(C.c_float),
+                C.c_size_t, C.c_size_t)
         self.open = self._bind("open", C.c_int32, C.c_char_p, C.c_size_t, C.c_int32,
                                C.POINTER(C.c_void_p))
         self.refresh = self._bind("refresh", C.c_int32, C.c_void_p)
@@ -258,6 +262,38 @@ class VectorDB:
             self._sdk.check(self._sdk.writer_add(writer.handle, id, tag, values, len(values)))
         else:
             self._sdk.check(self._sdk.add(self._path, id, tag, values, len(values)))
+
+    def add_batch(self, ids, vectors, *, tags=None) -> None:
+        """Sync a nonempty group once. An I/O error may leave a complete prefix."""
+        keys = array("Q", (_uint(i, C.c_uint64, "id") for i in ids))
+        count = len(keys)
+        labels = (array("I", [0]) * count if tags is None else
+                  array("I", (_uint(t, C.c_uint32, "tag") for t in tags)))
+        if not count or len(labels) != count:
+            raise ValueError("Expected one tag per ID and at least one ID")
+        flat = array("f")
+        width = None
+        for row in vectors:
+            values = _float_buffer(row)
+            if width is None:
+                width = len(values)
+            if len(values) != width or not width:
+                raise ValueError("Expected equal, nonzero vector dimensions")
+            flat.extend(values)
+        if not width or len(flat) != count * width:
+            raise ValueError("Expected one vector per ID")
+        writer = self._writer
+        if self._native and hasattr(self._native, "add_batch"):
+            if writer is None:
+                writer = self._writer = self._native.writer(self._path)
+            return self._native.add_batch(writer, keys, labels, flat)
+        if not hasattr(self._sdk, "writer_add_batch"):
+            raise RuntimeError("Batch writes require a newer Vector DB engine")
+        if writer is None:
+            writer = self._writer = _Writer(self._sdk, self._path)
+        self._sdk.check(self._sdk.writer_add_batch(writer.handle,
+            (C.c_uint64 * count).from_buffer(keys), (C.c_uint32 * count).from_buffer(labels),
+            (C.c_float * len(flat)).from_buffer(flat), count, width))
 
     def read_session(self, *, ef: int = 0, reorder_graph: bool = False) -> ReadSession:
         ef = _uint(ef, C.c_size_t, "ef")

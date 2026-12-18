@@ -464,7 +464,7 @@ static bool validate_layout_log(void *arg)
 }
 
 static unsigned char *map_layout(VdbFile file, int64_t length, const size_t sizes[6],
-                                 VdbStore *store, VdbData *data, VdbGraph *graph)
+                                 VdbStore *store, VdbGraph *graph)
 {
     /* These sections start at four-byte boundaries in the layout file. */
     if ((uint64_t)length > SIZE_MAX || _Alignof(float) > 4 || _Alignof(uint32_t) > 4) {
@@ -475,12 +475,14 @@ static unsigned char *map_layout(VdbFile file, int64_t length, const size_t size
         unsigned char *vectors = view + LAYOUT_HEADER_SIZE;
         unsigned char *tags = vectors + sizes[2] + sizes[0];
         unsigned char *base = tags + sizes[1] + sizes[3];
+        VdbData *data = vdb_store_adopt_layout_map(store, view, (size_t)length);
+        free(graph->base_links);
+        free(graph->upper_links);
         data->tags = (void *)tags;
         data->vectors = (void *)vectors;
         graph->base_links = (void *)base;
         graph->upper_links = sizes[5] == 0 ? NULL : (void *)(base + sizes[4]);
         graph->mapped_links = true;
-        vdb_store_adopt_layout_map(store, view, (size_t)length);
     }
     return view;
 }
@@ -519,7 +521,7 @@ static VdbGraph *read_layout(VdbFile file, const char *path, VdbStore **snapshot
         graph->entry = entry;
         graph->top = top;
         graph->nodes = malloc(sizes[3]);
-        unsigned char *view = map_layout(file, expected, sizes, store, data, graph);
+        unsigned char *view = map_layout(file, expected, sizes, store, graph);
         if (view != NULL) {
             data->ids = malloc(sizes[0]);
         } else if (vdb_store_allocate_layout(store)) {
@@ -556,7 +558,7 @@ VdbGraph *vdb_graph_load_layout(const char *path, VdbStore **snapshot)
     return graph;
 }
 
-bool vdb_graph_save_layout(const char *path, const VdbStore *snapshot, const VdbGraph *graph)
+bool vdb_graph_save_layout(const char *path, VdbStore *snapshot, VdbGraph *graph)
 {
     const VdbData *data = vdb_store_data(snapshot);
     if (!layout_supported() || data != graph->data || data->count == 0 || wide_neighbors(data->count)) {
@@ -585,6 +587,11 @@ bool vdb_graph_save_layout(const char *path, const VdbStore *snapshot, const Vdb
         if (file != VDB_FILE_INVALID) {
             bool written = vdb_file_write_at(file, header, sizeof(header), 0) &&
                            layout_payload(file, header, graph, sizes, true) && vdb_file_sync(file);
+            /* Map the exact immutable file we wrote, before publication can
+             * race another cache writer. Failure keeps the owned buffers. */
+            if (written && !graph->mapped_links) {
+                (void)map_layout(file, length, sizes, snapshot, graph);
+            }
             bool closed = vdb_file_close(file);
             saved = written && closed && vdb_store_publish_cache(snapshot, path, temporary, cache);
             if (!saved) {

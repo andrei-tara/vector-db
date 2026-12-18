@@ -20,14 +20,22 @@ Each SDK writer builds an in-memory hash table of IDs on its first append.
 It checks all complete frames without retaining their vectors. Each subsequent
 append locks the file and checks its identity, length, modification and change
 times. A mismatch or unavailable metadata forces validation from disk.
-On Windows, rapid same-size edits can share timestamps, so the writer also
-reads and fingerprints the complete prefix under lock before reusing the
-table. This adds a linear read on Windows. A fingerprint mismatch forces a
-fresh load with per-frame checksum validation. The table grows before writing and records the new ID only after sync succeeds.
+Windows can give rapid same-size edits identical timestamps. The development
+writer checkpoints the file change journal under lock. With matching metadata
+and a positive matching update sequence number, it can reuse the table. When
+the journal check fails or is unavailable, it fingerprints the entire prefix.
+A fingerprint mismatch forces a fresh load with per-frame checksum validation.
+
+For a batch, the writer stages IDs and checksummed frames under the lock,
+then writes them together. Only a successful sync commits the staged IDs.
+Validation failure removes the staged entries in reverse insertion order.
+POSIX vector operations use a process-local guard keyed by device and inode
+so hard links share a lock while unrelated stores can progress independently.
+Windows uses kernel range locks and a mutex on each writer handle.
 An I/O failure discards the table. Idle writers keep no open file or lock.
 This optimization assumes a local filesystem with reliable metadata and
-cooperating writers. On Linux and macOS, a warm append does not recheck unchanged historical
-frames for silent corruption.
+cooperating writers. On Linux and macOS, a warm append does not recheck
+unchanged historical frames for silent corruption.
 
 Readers accept the complete prefix of a short final frame. The next append
 truncates the incomplete tail before writing. An invalid checksum in a full
@@ -36,10 +44,15 @@ check whether the ID exists before retrying. Tests cover concurrent writers,
 partial-tail recovery, and, on POSIX, a writer interrupted mid-record.
 [Store implementation](../src/store.c) · [CLI tests](../tests/test_cli.py)
 
-Read sessions copy and validate records under the read lock and release it
-before building the graph. `refresh()` prepares a replacement snapshot and
-graph before swapping them in. If the reload fails, the previous snapshot
-remains available. During a refresh, both snapshots can occupy memory.
+Read sessions validate records under the read lock and release it before
+building the graph. An unchanged `refresh()` verifies the log fingerprint
+and keeps the current reader. For exact and original-order HNSW readers, a
+matching prefix allows the reader to extend its arrays with only the new
+frames. Failed refreshes restore the previous row count and fingerprint.
+Reordered readers still build a replacement layout. Where possible the SDK
+maps the newly saved layout and lets the OS reclaim old clean pages. The
+previous snapshot stays usable if refresh fails. Large refreshes can still
+need space for both graphs and the prefix check reads the entire old log.
 
 ## HNSW distance scoring
 

@@ -29,17 +29,41 @@ public final class VectorDB {
 
     public synchronized void add(long id, float[] vector, int tag) {
         if (vector.length == 0) throw new IllegalArgumentException("Empty vector");
+        ensureWriter();
+        try {
+            check(API.vdb_sdk_writer_add(writer, id, tag, vector, vector.length));
+        } finally {
+            Reference.reachabilityFence(this);
+        }
+    }
+
+    public void addBatch(long[] ids, float[][] vectors) { addBatch(ids, vectors, null); }
+
+    public synchronized void addBatch(long[] ids, float[][] vectors, int[] tags) {
+        if (ids.length == 0 || ids.length != vectors.length || (tags != null && tags.length != ids.length))
+            throw new IllegalArgumentException("Expected a nonempty batch and one row per ID");
+        int width = vectors[0].length;
+        if (width == 0) throw new IllegalArgumentException("Empty vector");
+        float[] flat = new float[Math.multiplyExact(width, ids.length)];
+        for (int i = 0; i < ids.length; i++) {
+            if (vectors[i].length != width) throw new IllegalArgumentException("Inconsistent dimensions");
+            System.arraycopy(vectors[i], 0, flat, i * width, width);
+        }
+        ensureWriter();
+        try {
+            check(API.vdb_sdk_writer_add_batch(writer, ids, tags, flat, ids.length, width));
+        } finally {
+            Reference.reachabilityFence(this);
+        }
+    }
+
+    private void ensureWriter() {
         if (writer == null) {
             var out = new PointerByReference();
             check(API.vdb_sdk_writer_open(Engine.path(path), out));
             Pointer handle = out.getValue();
             cleanup = CLEANER.register(this, () -> API.vdb_sdk_writer_close(handle));
             writer = handle;
-        }
-        try {
-            check(API.vdb_sdk_writer_add(writer, id, tag, vector, vector.length));
-        } finally {
-            Reference.reachabilityFence(this);
         }
     }
 

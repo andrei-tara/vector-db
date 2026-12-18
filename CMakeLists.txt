@@ -184,7 +184,13 @@ if(BUILD_TESTING)
     target_include_directories(test-document-search PRIVATE src)
     vdb_configure(test-document-search)
     add_test(NAME native-document-search COMMAND test-document-search)
-    if(NOT WIN32)
+    if(WIN32)
+        # Requires an active NTFS journal. Run explicitly on the CI system drive.
+        add_executable(test-ntfs-writer EXCLUDE_FROM_ALL tests/test_ntfs_writer.c
+            src/store_file_windows.c src/platform.c src/log_hash.c)
+        target_include_directories(test-ntfs-writer PRIVATE src)
+        vdb_configure(test-ntfs-writer)
+    else()
         add_executable(test-writer-sync tests/test_writer_sync.c src/store.c
             src/store_file_posix.c src/log_hash.c)
         target_include_directories(test-writer-sync PRIVATE src)

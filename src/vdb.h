@@ -51,7 +51,7 @@ bool vdb_graph_reorder(VdbGraph *graph);
 /* Load both reordered rows and graph from the same validated snapshot. A
  * cache miss leaves snapshot untouched. Free the graph before the snapshot. */
 VdbGraph *vdb_graph_load_layout(const char *path, VdbStore **snapshot);
-bool vdb_graph_save_layout(const char *path, const VdbStore *snapshot, const VdbGraph *graph);
+bool vdb_graph_save_layout(const char *path, VdbStore *snapshot, VdbGraph *graph);
 void vdb_graph_free(VdbGraph *graph);
 size_t vdb_graph_search(const VdbGraph *graph, const float *query, size_t k,
                         size_t ef, const uint32_t *tag, VdbHit *out);
@@ -89,6 +89,8 @@ VdbStore *vdb_store_open(const char *path, bool writable);
 /* Load a read-only snapshot and release the file lock before returning. */
 VdbStore *vdb_store_snapshot(const char *path, bool fingerprint);
 const VdbData *vdb_store_data(const VdbStore *store);
+bool vdb_store_refresh_prefix(VdbStore *store, const char *path, bool reordered);
+void vdb_store_restore(VdbStore *store, size_t rows, uint64_t fingerprint);
 bool vdb_store_layout_is_mapped(const VdbStore *store);
 uint64_t vdb_store_fingerprint(const VdbStore *store);
 /* Resume a writer's ID index only after acquiring the current file lock. */
@@ -99,6 +101,8 @@ bool vdb_store_matches_legacy(const VdbStore *snapshot, const char *path, uint64
 /* Publish a cache only while a fingerprinted snapshot still matches the log. */
 bool vdb_store_publish_cache(const VdbStore *snapshot, const char *path,
                              const char *temporary, const char *cache_path);
+bool vdb_store_add_batch(VdbStore *store, const uint64_t *ids, const uint32_t *tags,
+                         const float *vectors, size_t count);
 bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vector);
 void vdb_store_close(VdbStore *store);
 

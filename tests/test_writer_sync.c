@@ -48,9 +48,18 @@ static bool run(const char *path)
     if (!store) return false;
     bool ok = !vdb_store_add(store, 2, 0, vector) && calls == first + 3 &&
               vdb_store_add(store, 3, 0, vector) && calls == first + 4;
-    vdb_store_close(store);
+    const uint64_t ids[] = {4, 5, 6, 7};
+    const float rows[] = {1, 2, 3, 4, 5, 6, 7, 8};
+    ok = ok && vdb_store_add_batch(store, ids, NULL, rows, 2) && calls == first + 5;
+    fail = true;
+    ok = ok && !vdb_store_add_batch(store, ids + 2, NULL, rows + 4, 2) && calls == first + 6;
+    store = vdb_store_pause(store);
+    if (store) {
+        vdb_store_close(store);
+        return false;
+    }
     store = vdb_store_snapshot(path, false);
-    ok = ok && store && vdb_store_data(store)->count == 4;
+    ok = ok && store && vdb_store_data(store)->count == 8;
     vdb_store_close(store);
     return ok;
 }

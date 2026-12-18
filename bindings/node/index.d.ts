@@ -20,6 +20,8 @@ export class VectorDB {
     readonly path: string;
     create(options: { dimensions: number }): void;
     closeWriter(): void;
+    addBatch(ids: Iterable<number | bigint>, vectors: Iterable<Iterable<number>>,
+             options?: { tags?: Iterable<number> }): void;
     add(id: number | bigint, vector: Iterable<number>, options?: { tag?: number }): void;
     readSession(options?: { ef?: number; reorderGraph?: boolean }): ReadSession;
 }

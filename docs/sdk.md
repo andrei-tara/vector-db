@@ -169,6 +169,37 @@ In C, use `vdb_sdk_writer_open`, `vdb_sdk_writer_add` and
 `vdb_sdk_writer_close` for a sequence of writes. The one-shot `vdb_sdk_add`
 remains available. Refresh existing readers to see new rows.
 
+### Durable batch writes
+
+The development build adds explicit group commit. Use the same database
+handle for successive groups. For example, on a new three-dimensional store
+choose the call for your language.
+
+```python
+db.add_batch([101, 102], [[1, 0, 0], [0, 1, 0]], tags=[7, 8])
+```
+
+```js
+db.addBatch([101n, 102n], [[1, 0, 0], [0, 1, 0]], { tags: [7, 8] })
+```
+
+```java
+db.addBatch(new long[]{101, 102}, new float[][]{{1, 0, 0}, {0, 1, 0}}, new int[]{7, 8});
+```
+
+C callers use `vdb_sdk_writer_add_batch(writer, ids, tags, vectors, count, dimensions)`
+with row-major float32 values. Tags are optional and default to zero. Pass
+a nonempty batch with one vector per unique ID. The SDK stages the entire
+group, so bound the batch size to fit available memory.
+
+Invalid inputs and duplicate IDs leave the file untouched. A successful call
+syncs every record in the group before returning. Individual `add` calls
+still sync separately. A batch has **no all-or-nothing rollback** on a crash
+or I/O error. Reopen the database and reconcile the IDs before retrying.
+Refresh an existing reader to see the new records.
+
+### Repeated searches
+
 For repeated searches, open one read session and pass contiguous float32
 queries. For example, if your model returns a list, convert it once before
 repeating a query. The CPython extension reads aligned, contiguous float32

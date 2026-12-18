@@ -58,6 +58,13 @@ typedef struct VdbWriter VdbWriter;
 VDB_SDK_API VdbStatus vdb_sdk_writer_open(const char *path, VdbWriter **out);
 VDB_SDK_API VdbStatus vdb_sdk_writer_add(VdbWriter *writer, uint64_t id, uint32_t tag,
                                          const float *vector, size_t dimensions);
+/* Group commit for count > 0. Supply count IDs, optional count tags and
+ * count * dimensions row-major floats. Keep inputs unchanged during the call.
+ * Validation errors write nothing. I/O failure may leave a complete prefix.
+ * A successful return means every record has been synced. */
+VDB_SDK_API VdbStatus vdb_sdk_writer_add_batch(VdbWriter *writer, const uint64_t *ids,
+                                               const uint32_t *tags, const float *vectors,
+                                               size_t count, size_t dimensions);
 VDB_SDK_API void vdb_sdk_writer_close(VdbWriter *writer);
 
 /* A reader holds a snapshot until refresh succeeds. ef=0 selects exact

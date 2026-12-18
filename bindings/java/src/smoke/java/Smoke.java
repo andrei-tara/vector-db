@@ -56,6 +56,14 @@ public class Smoke {
         try (cached) {
             assert cached.search(query, 1).get(0).id() == 1;
             assert cached.search(query, 2).size() == 2;
+            float[][] rows = {{2, 3}, {4, 5}};
+            try {
+                db.addBatch(new long[]{3, 3}, rows);
+                throw new AssertionError("Duplicate batch ID accepted");
+            } catch (IllegalStateException expected) {}
+            db.addBatch(new long[]{3, 4}, rows, new int[]{8, 9});
+            assert cached.refresh().records() == 4;
+            assert cached.search(rows[1], 1, 9).get(0).id() == 4;
         }
         cached.close();
         db.closeWriter();

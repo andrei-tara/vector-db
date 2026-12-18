@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
+#include <winioctl.h>
 
 static bool win_error(DWORD code)
 {
@@ -98,7 +99,7 @@ VdbFile vdb_file_temporary(char *path_template)
             suffix[i] = digits[value % 36];
             value /= 36;
         }
-        VdbFile file = open_file(path_template, GENERIC_WRITE, CREATE_NEW);
+        VdbFile file = open_file(path_template, GENERIC_READ | GENERIC_WRITE, CREATE_NEW);
         if (file != VDB_FILE_INVALID || errno != EEXIST) {
             return file;
         }
@@ -113,6 +114,30 @@ bool vdb_file_lock(VdbFile file, bool exclusive)
     OVERLAPPED position = {0};
     return LockFileEx(file, exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0, 0, 1, 0, &position) ||
            win_error(GetLastError());
+}
+
+/* Close the current set of journal reasons under our exclusive lock.
+ * Otherwise NTFS can coalesce later writes with this writer's last change.
+ * Only trust a positive, freshly checkpointed USN. Unsupported filesystems,
+ * inactive journals and denied control requests use the log hash instead. */
+uint64_t vdb_file_usn(VdbFile file, bool checkpoint)
+{
+    DWORD returned = 0;
+    USN sequence = 0;
+    if (checkpoint) {
+        if (!DeviceIoControl(file, FSCTL_WRITE_USN_CLOSE_RECORD, NULL, 0,
+                             &sequence, sizeof(sequence), &returned, NULL) ||
+            returned != sizeof(sequence) || sequence <= 0) return 0;
+    }
+    union {
+        USN_RECORD record;
+        unsigned char buffer[4096];
+    } info;
+    if (!DeviceIoControl(file, FSCTL_READ_FILE_USN_DATA, NULL, 0, &info,
+                         sizeof(info), &returned, NULL) ||
+        returned < offsetof(USN_RECORD, FileName) || info.record.MajorVersion != 2 ||
+        info.record.Usn <= 0 || (checkpoint && sequence != info.record.Usn)) return 0;
+    return (uint64_t)info.record.Usn;
 }
 
 bool vdb_file_stamp(VdbFile file, VdbFileStamp *stamp)
@@ -153,6 +178,13 @@ void *vdb_file_map_read(VdbFile file, size_t length)
     void *view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, length);
     CloseHandle(mapping);
     return view;
+}
+
+void vdb_file_discard_pages(void *address, size_t length)
+{
+    /* The views are read-only file mappings. Windows can reclaim clean pages. */
+    (void)address;
+    (void)length;
 }
 
 void vdb_file_unmap(void *address, size_t length)

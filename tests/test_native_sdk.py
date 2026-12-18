@@ -1,7 +1,7 @@
 """Exercise the public embedded SDK and the shared Python/Node file format."""
 
 from array import array
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from dataclasses import asdict, FrozenInstanceError
 import os
 import pickle
@@ -36,6 +36,75 @@ class NativeSDKTests(unittest.TestCase):
             self.db.add(record_id, vector)
         # Allow incidental interpreter activity, but catch losing one reference per call.
         self.assertGreater(sys.getrefcount(None), before - 32)
+
+    def test_batch_validation_recovery_and_refresh(self):
+        vector = [1, 2]
+        high = 2**64 - 1
+        self.db.add_batch([0, high], [vector, [4, 5]], tags=[2, 9])
+        original = self.path.read_bytes()
+        for ids, values in [([7, 7], [vector]*2), ([7, 0], [vector]*2),
+                            ([7, high], [vector]*2), ([7, 8], [vector, [1, float("nan")]])]:
+            with self.assertRaises(VectorDBError):
+                self.db.add_batch(ids, values)
+            self.assertEqual(self.path.read_bytes(), original)
+        for ids, values in [([], []), ([8], []), ([8, 9], [vector, [1]])]:
+            with self.assertRaises(ValueError):
+                self.db.add_batch(ids, values)
+        for ef, reorder in [(0, False), (32, False), (32, True)]:
+            key = 7 + ef + int(reorder) * 1000
+            with self.db.read_session(ef=ef, reorder_graph=reorder) as r:
+                old = r.info
+                self.assertEqual(r.refresh(), old)
+                self.assertEqual(r.search([4, 5], k=1, tag=9)[0].id, high)
+                with self.path.open("ab") as log:
+                    log.write(b"partial")
+                self.db.add_batch(range(key, key+20), ([i, i] for i in range(20)))
+                intact = self.path.read_bytes()
+                self.path.write_bytes(intact[:-1] + bytes([intact[-1] ^ 1]))
+                with self.assertRaises(VectorDBError):
+                    r.refresh()
+                self.assertEqual(r.info, old)
+                self.assertEqual(r.search(vector, k=1)[0].id, 0)
+                self.path.write_bytes(intact)
+                self.assertEqual(r.refresh().records, old.records + 20)
+                self.assertEqual(r.refresh().records, old.records + 20)
+
+    def test_batch_writers_coordinate_across_file_aliases(self):
+        alias = self.path.with_name("alias.vdb")
+        os.link(self.path, alias)
+        def write(i):
+            writer = VectorDB(alias if i % 2 else self.path)
+            writer.add_batch(range(i*20, i*20+20), [[i, 0]]*20)
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(write, range(24)))
+        with self.db.read_session() as r:
+            self.assertEqual({h.id for h in r.search([0, 0], k=480)}, set(range(480)))
+
+    @unittest.skipIf(os.name == "nt", "requires POSIX record locks")
+    def test_blocked_file_does_not_block_unrelated_writer(self):
+        other = VectorDB(self.path.with_name("independent.vdb"))
+        other.create(dimensions=2)
+        # A different process must own this lock. POSIX locks in this
+        # process would be released when the writer closes its descriptor.
+        child = """
+import fcntl, sys
+with open(sys.argv[1], 'rb+') as f:
+    fcntl.lockf(f, fcntl.LOCK_EX)
+    print('locked', flush=True)
+    sys.stdin.read(1)
+"""
+        with subprocess.Popen([sys.executable, "-c", child, self.path],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                try:
+                    self.assertEqual(proc.stdout.readline().strip(), b"locked")
+                    blocked = pool.submit(self.db.add, 1, [1, 2])
+                    with self.assertRaises(TimeoutError):
+                        blocked.result(timeout=0.2)
+                    pool.submit(other.add, 1, [3, 4]).result(timeout=5)
+                finally:
+                    proc.stdin.close()
+                blocked.result(timeout=5)
 
     def test_writer_revalidates_changes_and_recovers_short_tail(self):
         maximum = 2**64 - 1
@@ -336,6 +405,10 @@ class NativeSDKTests(unittest.TestCase):
           assert.throws(() => db.add(9007199254740993n, [3, 0]));
           assert.equal(reader.search([3, 0], { k: 1 }).at(0).id, 10n);
           assert.equal(reader.refresh().records, 3);
+          assert.throws(() => db.addBatch([4, 4], [[1, 2], [2, 1]]));
+          assert.throws(() => db.addBatch([-1n], [[1, 2]]), RangeError);
+          db.addBatch([4, 5n], [[1, 2], [2, 1]], { tags: [4, 5] });
+          assert.equal(reader.refresh().records, 5);
           assert.equal(reader.search([3, 0], { k: 1 }).at(0).id, 9007199254740993n);
           reader.close();
           reader.close();
@@ -346,7 +419,7 @@ class NativeSDKTests(unittest.TestCase):
                                     capture_output=True, encoding="utf-8", timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(reader.search([3, 0], k=1), [SearchHit(10, 4)])
-            self.assertEqual(reader.refresh().records, 3)
+            self.assertEqual(reader.refresh().records, 5)
             self.assertEqual(reader.search([3, 0], k=1), [SearchHit(9007199254740993, 0)])
 
     @unittest.skipUnless(os.environ.get("VDB_NODE_ADDON"), "requires a Node-API build")

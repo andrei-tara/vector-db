@@ -5,6 +5,56 @@ snapshot and its graph open across queries. A fresh HNSW process can reuse
 the persisted graph after validating the database log. The measurements below
 separate process startup from query latency.
 
+## P1 batch writes and refresh memory
+
+On 18 December 2026 we compared the development build with v0.1.2 on the
+same 50,000-row DEEP workload described below. Both builds used the Python
+extension on the same shared Linux host, pinned to CPU 25 with private
+core scheduling, 2 GiB cgroup protection and limit, and swap disabled.
+The files were on ext4 on NVMe. No throttling, major faults or swap were
+recorded. Writes and search were timed separately.
+
+| Median across four trials per build | v0.1.2 | Development |
+| --- | ---: | ---: |
+| 100 individually synced calls, writes/s | 150.5 | 151.5 |
+| 100 rows with a reordered reader, writes/s | 149.9 individual | 3,653.7 grouped |
+| Exact refresh after 100 rows | 36.52 ms | 3.99 ms |
+| Original-order HNSW refresh after 100 rows | 102.74 ms | 72.91 ms |
+| Reordered HNSW refresh after 100 rows | 141.10 ms | 133.32 ms |
+| Reordered HNSW refresh with no new rows | 10.59 ms | 3.18 ms |
+| Peak process RSS with a reordered reader | 81.65 MiB | 50.28 MiB |
+| Two writers on independent files, combined individual writes/s | 151.0 | 152.7 |
+
+The grouped case uses one [batch call](sdk.md#durable-batch-writes) and one
+sync for all 100 rows. Acknowledgment comes after that sync. v0.1.2 issued
+100 separate calls with 100 syncs. Both produced identical logs. This speedup
+requires batching. Two writers on the same drive saw little throughput gain
+even on separate databases. The refresh and RSS trials used fresh worker
+processes, one append group and five additional unchanged refreshes each.
+RSS includes the Python process and mapped pages.
+
+| Measured recall@10 | v0.1.2 median QPS | P1 median QPS | Median paired change | 95% bootstrap interval | Paired change in p95 latency |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 95.11% | 37,609 | 37,712 | +0.54% | +0.16% to +0.85% | −0.45% |
+| 99.02% | 17,606 | 17,580 | +0.03% | −0.24% to +0.38% | −0.08% |
+
+We retained 384 pairs per target, alternating build order and using the same
+2,048 held-out queries and 10,000 bootstrap resamples as the v0.1.2 study.
+The ordered IDs and distances matched exactly. These warm search trials
+cannot rule out a small slowdown at 99% recall. They do not establish
+performance under sustained concurrent writes or on Windows.
+
+The paired change is the median of within-pair percentage differences. At
+99% recall this is slightly positive even though the separate QPS medians
+go in the opposite direction. The [individual write trials](../results/p1/refresh.csv),
+[batch and memory trials](../results/p1/extra.csv) and [search pairs](../results/p1/paired.csv)
+use `old` for v0.1.2 and `new` for P1. Search latency columns are in
+microseconds. In the parallel case only combined throughput was timed.
+
+The separate [24-hour reliability exercise](../tools/soak_writes.py)
+uses two writers, periodic reopen and refresh checks, and synthetic inserts
+far from the query set. Its results are excluded from these measurements.
+
 ## Durable vector writes and refresh
 
 For repeated inserts, reuse one [SDK database instance](sdk.md#create-and-query-a-database-in-python).
@@ -34,7 +84,7 @@ kept the original 50,000 rows until refresh and saw 50,100 afterward. Every
 incrementally updated graph matched the full rebuild byte for byte. Storage
 sync cost affects throughput. These figures cover a single writer on a local
 NVMe drive. They do not measure concurrent writers or document upserts.
-The Windows writer also [checks the log fingerprint](architecture.md#storage-and-recovery)
+The v0.1.2 Windows writer also [checks the log fingerprint](architecture.md#storage-and-recovery)
 on reuse, so the Linux timings do not predict Windows throughput.
 [Download the eight write trials](../results/deep96-write-trials.csv).
 

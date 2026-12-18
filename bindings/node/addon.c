@@ -181,6 +181,28 @@ static napi_value add(napi_env env, napi_callback_info info)
     return status == VDB_OK ? undefined(env) : status_error(env, status);
 }
 
+static napi_value add_batch(napi_env env, napi_callback_info info)
+{
+    napi_value args[4];
+    void *writer, *ids, *tags;
+    bool matches;
+    size_t count, labels, length;
+    napi_typedarray_type key_type, tag_type;
+    const float *vectors;
+    if (!arguments(env, info, 4, args) ||
+        napi_check_object_type_tag(env, args[0], &writer_tag, &matches) != napi_ok || !matches ||
+        napi_unwrap(env, args[0], &writer) != napi_ok ||
+        napi_get_typedarray_info(env, args[1], &key_type, &count, &ids, NULL, NULL) != napi_ok ||
+        key_type != napi_biguint64_array || !count ||
+        napi_get_typedarray_info(env, args[2], &tag_type, &labels, &tags, NULL, NULL) != napi_ok ||
+        tag_type != napi_uint32_array || labels != count ||
+        !vector_value(env, args[3], &vectors, &length) || length % count != 0) {
+        return error(env, "Expected writer, uint64 IDs, uint32 tags and flat float32 vectors");
+    }
+    VdbStatus status = vdb_sdk_writer_add_batch(writer, ids, tags, vectors, count, length / count);
+    return status == VDB_OK ? undefined(env) : status_error(env, status);
+}
+
 static napi_value open_reader(napi_env env, napi_callback_info info)
 {
     napi_value args[3], value;
@@ -590,7 +612,7 @@ NAPI_MODULE_INIT()
     }
     const napi_property_descriptor properties[] = {
         METHOD("create", create), METHOD("writer", open_writer), METHOD("closeWriter", close_writer),
-        METHOD("add", add), METHOD("open", open_reader),
+        METHOD("add", add), METHOD("addBatch", add_batch), METHOD("open", open_reader),
         METHOD("close", close_reader), METHOD("info", get_info), METHOD("refresh", refresh),
         METHOD("search", search), METHOD("searchInto", search_into),
         METHOD("openCollection", open_collection), METHOD("closeCollection", close_collection),

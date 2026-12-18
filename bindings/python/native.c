@@ -127,6 +127,33 @@ static PyObject *add_vector(PyObject *self, PyObject *args)
     return owned_none();
 }
 
+static PyObject *add_batch(PyObject *self, PyObject *args)
+{
+    PyObject *capsule;
+    Py_buffer ids, tags, vectors;
+    if (!PyArg_ParseTuple(args, "Oy*y*y*", &capsule, &ids, &tags, &vectors)) return NULL;
+    VdbWriter *writer = PyCapsule_GetPointer(capsule, WRITER_CAPSULE);
+    size_t count = (size_t)ids.len / sizeof(uint64_t);
+    VdbStatus status = VDB_INVALID_ARGUMENT;
+    if (writer && count && (size_t)ids.len == count * sizeof(uint64_t) &&
+        (size_t)tags.len == count * sizeof(uint32_t) &&
+        (size_t)vectors.len % (count * sizeof(float)) == 0 &&
+        (uintptr_t)ids.buf % _Alignof(uint64_t) == 0 &&
+        (uintptr_t)tags.buf % _Alignof(uint32_t) == 0 &&
+        (uintptr_t)vectors.buf % _Alignof(float) == 0) {
+        size_t width = (size_t)vectors.len / (count * sizeof(float));
+        Py_BEGIN_ALLOW_THREADS
+        status = vdb_sdk_writer_add_batch(writer, ids.buf, tags.buf, vectors.buf, count, width);
+        Py_END_ALLOW_THREADS
+    }
+    PyBuffer_Release(&vectors);
+    PyBuffer_Release(&tags);
+    PyBuffer_Release(&ids);
+    if (!writer) return NULL;
+    if (status != VDB_OK) return sdk_error(self, status);
+    return owned_none();
+}
+
 static PyObject *open_reader(PyObject *self, PyObject *args)
 {
     const char *path;
@@ -301,6 +328,7 @@ static PyMethodDef methods[] = {
     {"decode_hits", (PyCFunction)(void (*)(void))decode_hits, METH_FASTCALL, NULL},
     {"create", create_db, METH_VARARGS, NULL},
     {"writer", open_writer, METH_VARARGS, NULL},
+    {"add_batch", add_batch, METH_VARARGS, NULL},
     {"add", add_vector, METH_VARARGS, NULL},
     {"open", open_reader, METH_VARARGS, NULL},
     {"info", reader_info, METH_VARARGS, NULL},
