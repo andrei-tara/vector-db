@@ -115,6 +115,20 @@ bool vdb_file_lock(VdbFile file, bool exclusive)
            win_error(GetLastError());
 }
 
+bool vdb_file_stamp(VdbFile file, VdbFileStamp *stamp)
+{
+    BY_HANDLE_FILE_INFORMATION info;
+    FILE_BASIC_INFO times;
+    if (!GetFileInformationByHandle(file, &info) ||
+        !GetFileInformationByHandleEx(file, FileBasicInfo, &times, sizeof(times))) return false;
+    stamp->device = info.dwVolumeSerialNumber;
+    stamp->file = ((uint64_t)info.nFileIndexHigh << 32) | info.nFileIndexLow;
+    stamp->size = ((uint64_t)info.nFileSizeHigh << 32) | info.nFileSizeLow;
+    stamp->modified = (uint64_t)times.LastWriteTime.QuadPart;
+    stamp->changed = (uint64_t)times.ChangeTime.QuadPart;
+    return true;
+}
+
 bool vdb_file_info(VdbFile file, int64_t *length, bool *regular)
 {
     *regular = GetFileType(file) == FILE_TYPE_DISK;

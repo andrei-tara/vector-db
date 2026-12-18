@@ -153,7 +153,7 @@ class VectorDatabaseCLI(unittest.TestCase):
         return self._run("search", str(self.database), "2", query,
                          "--policy", str(policy), "--explain")
 
-    def test_graph_cache_hits_until_a_complete_append_invalidates_it(self) -> None:
+    def test_graph_cache_extends_only_after_complete_append(self) -> None:
         self._seed_search_corpus()
         cache = self.database.with_suffix(".vdb.hnsw")
         self._search(2, "4,4")
@@ -172,10 +172,31 @@ class VectorDatabaseCLI(unittest.TestCase):
         rebuilt = self._cached_search("4,4", 6)
         self.assertIn("graph_cache=miss saved=yes", rebuilt.stderr)
         self.assertEqual(rebuilt.stdout.splitlines()[0], "99\t0")
+        self.assertIn("extended=1", rebuilt.stderr)
         self.assertNotEqual(cache.read_bytes(), old_cache)
         reopened = self._cached_search("4,4", 6)
         self.assertEqual(reopened.stdout, rebuilt.stdout)
         self.assertIn("graph_cache=hit", reopened.stderr)
+
+    def test_graph_cache_rejects_unrelated_or_damaged_prefix(self):
+        self._add(10, "0,0")
+        self._add(11, "2,2")
+        self._cached_search("0,0", 2)
+        cache = self.database.with_suffix(".vdb.hnsw")
+        original = cache.read_bytes()
+        self._add(20, "1,1")
+        cache.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+        self.assertNotIn("extended=", self._cached_search("0,0", 2).stderr)
+        replacement = self.database.with_name("replacement.vdb")
+        self._run("init", str(replacement), "2")
+        self._add(30, "3,3", database=replacement)
+        self._add(40, "4,4", database=replacement)
+        self._add(50, "5,5", database=replacement)
+        replacement.replace(self.database)
+        cache.write_bytes(original)
+        result = self._cached_search("3,3", 2)
+        self.assertNotIn("extended=", result.stderr)
+        self.assertEqual(result.stdout.splitlines()[0], "30\t0")
 
     def test_graph_cache_checks_contents_when_record_count_is_unchanged(self) -> None:
         self._add(10, "20,20")

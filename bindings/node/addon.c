@@ -115,6 +115,49 @@ static napi_value create(napi_env env, napi_callback_info info)
     return status == VDB_OK ? undefined(env) : status_error(env, status);
 }
 
+static const napi_type_tag writer_tag = {UINT64_C(0x06f613ba45b78323), UINT64_C(0x035a710cea4649da)};
+
+static void finalize_writer(napi_env env, void *data, void *hint)
+{
+    (void)env;
+    (void)hint;
+    vdb_sdk_writer_close(data);
+}
+
+static napi_value open_writer(napi_env env, napi_callback_info info)
+{
+    napi_value args[1], value;
+    if (!arguments(env, info, 1, args) || napi_create_object(env, &value) != napi_ok ||
+        napi_type_tag_object(env, value, &writer_tag) != napi_ok) {
+        return error(env, "Could not create a writer");
+    }
+    char *path = string_value(env, args[0]);
+    if (!path) return error(env, "Expected a valid database path");
+    VdbWriter *writer;
+    VdbStatus status = vdb_sdk_writer_open(path, &writer);
+    free(path);
+    if (status != VDB_OK) return status_error(env, status);
+    if (napi_wrap(env, value, writer, finalize_writer, NULL, NULL) != napi_ok) {
+        vdb_sdk_writer_close(writer);
+        return error(env, "Could not wrap writer");
+    }
+    return value;
+}
+
+static napi_value close_writer(napi_env env, napi_callback_info info)
+{
+    napi_value args[1];
+    bool matches;
+    void *writer;
+    if (!arguments(env, info, 1, args) ||
+        napi_check_object_type_tag(env, args[0], &writer_tag, &matches) != napi_ok || !matches ||
+        napi_remove_wrap(env, args[0], &writer) != napi_ok) {
+        return error(env, "Expected an open writer");
+    }
+    vdb_sdk_writer_close(writer);
+    return undefined(env);
+}
+
 static napi_value add(napi_env env, napi_callback_info info)
 {
     napi_value args[4];
@@ -126,14 +169,15 @@ static napi_value add(napi_env env, napi_callback_info info)
         napi_get_value_bigint_uint64(env, args[1], &id, &lossless) != napi_ok || !lossless ||
         !size_value(env, args[2], &tag) || tag > UINT32_MAX ||
         !vector_value(env, args[3], &vector, &dimensions)) {
-        return error(env, "Expected a path, uint64 ID, uint32 tag, and Float32Array");
+        return error(env, "Expected a writer, uint64 ID, uint32 tag, and Float32Array");
     }
-    char *path = string_value(env, args[0]);
-    if (path == NULL) {
-        return error(env, "Expected a valid database path");
+    bool matches;
+    void *writer;
+    if (napi_check_object_type_tag(env, args[0], &writer_tag, &matches) != napi_ok || !matches ||
+        napi_unwrap(env, args[0], &writer) != napi_ok) {
+        return error(env, "Expected a writer");
     }
-    VdbStatus status = vdb_sdk_add(path, id, (uint32_t)tag, vector, dimensions);
-    free(path);
+    VdbStatus status = vdb_sdk_writer_add(writer, id, (uint32_t)tag, vector, dimensions);
     return status == VDB_OK ? undefined(env) : status_error(env, status);
 }
 
@@ -545,7 +589,8 @@ NAPI_MODULE_INIT()
         return error(env, "Incompatible Vector DB SDK ABI");
     }
     const napi_property_descriptor properties[] = {
-        METHOD("create", create), METHOD("add", add), METHOD("open", open_reader),
+        METHOD("create", create), METHOD("writer", open_writer), METHOD("closeWriter", close_writer),
+        METHOD("add", add), METHOD("open", open_reader),
         METHOD("close", close_reader), METHOD("info", get_info), METHOD("refresh", refresh),
         METHOD("search", search), METHOD("searchInto", search_into),
         METHOD("openCollection", open_collection), METHOD("closeCollection", close_collection),

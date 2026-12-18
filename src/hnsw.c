@@ -772,26 +772,35 @@ VdbGraph *vdb_graph_allocate(const VdbData *data)
     return graph;
 }
 
-VdbGraph *vdb_graph_build(const VdbData *data)
+/* A prefix restored in original log order has exactly the levels and
+ * entry point of the same deterministic build stopped at first. */
+bool vdb_graph_extend(VdbGraph *graph, size_t first)
 {
-    VdbGraph *graph = vdb_graph_allocate(data);
-    if (graph == NULL || data->count == 0) {
-        return graph;
+    size_t count = graph->data->count;
+    if (first >= count) return first == count;
+    if (!first) {
+        graph->top = graph->nodes[0].level;
+        first = 1;
     }
     VdbSearchWorkspace search;
-    if (!search_init(&search, data->count)) {
-        vdb_graph_free(graph);
-        return NULL;
-    }
-    graph->top = graph->nodes[0].level;
-    for (size_t row = 1; row < data->count; ++row) {
+    if (!search_init(&search, count)) return false;
+    for (size_t row = first; row < count; ++row) {
         if (!insert_node(graph, &search, row)) {
             search_free(&search);
-            vdb_graph_free(graph);
-            return NULL;
+            return false;
         }
     }
     search_free(&search);
+    return true;
+}
+
+VdbGraph *vdb_graph_build(const VdbData *data)
+{
+    VdbGraph *graph = vdb_graph_allocate(data);
+    if (graph != NULL && !vdb_graph_extend(graph, 0)) {
+        vdb_graph_free(graph);
+        return NULL;
+    }
     return graph;
 }
 

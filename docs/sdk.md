@@ -160,6 +160,15 @@ Run the example against a new path. Creation is exclusive. The
 Python client uses the standard library and accepts iterables or
 contiguous float32 buffers. Use the same embedding model for stored vectors and queries.
 
+For repeated writes, reuse one `VectorDB` instance in Python, Node.js or Java.
+The first `add` validates the file and builds an ID table. Subsequent calls
+reuse it while the file is unchanged by other writers. Every successful add
+is synced individually. To release the table early, use `db.close_writer()`
+in Python or `db.closeWriter()` in Node.js and Java. The next add recreates it.
+In C, use `vdb_sdk_writer_open`, `vdb_sdk_writer_add` and
+`vdb_sdk_writer_close` for a sequence of writes. The one-shot `vdb_sdk_add`
+remains available. Refresh existing readers to see new rows.
+
 For repeated searches, open one read session and pass contiguous float32
 queries. For example, if your model returns a list, convert it once before
 repeating a query. The CPython extension reads aligned, contiguous float32

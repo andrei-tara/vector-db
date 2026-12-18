@@ -81,13 +81,34 @@ static const float *aligned_vector(const Py_buffer *view, void **copy)
     return *copy;
 }
 
-static PyObject *add_vector(PyObject *self, PyObject *args)
+#define WRITER_CAPSULE "vector_db_native.Writer"
+
+static void release_writer(PyObject *capsule)
+{
+    vdb_sdk_writer_close(PyCapsule_GetPointer(capsule, WRITER_CAPSULE));
+}
+
+static PyObject *open_writer(PyObject *self, PyObject *args)
 {
     const char *path;
+    if (!PyArg_ParseTuple(args, "y", &path)) return NULL;
+    VdbWriter *writer;
+    VdbStatus status = vdb_sdk_writer_open(path, &writer);
+    if (status != VDB_OK) return sdk_error(self, status);
+    PyObject *capsule = PyCapsule_New(writer, WRITER_CAPSULE, release_writer);
+    if (!capsule) vdb_sdk_writer_close(writer);
+    return capsule;
+}
+
+static PyObject *add_vector(PyObject *self, PyObject *args)
+{
+    PyObject *capsule;
     unsigned long long id;
     unsigned int tag;
     PyObject *obj;
-    if (!PyArg_ParseTuple(args, "yKIO", &path, &id, &tag, &obj)) return NULL;
+    if (!PyArg_ParseTuple(args, "OKIO", &capsule, &id, &tag, &obj)) return NULL;
+    VdbWriter *writer = PyCapsule_GetPointer(capsule, WRITER_CAPSULE);
+    if (!writer) return NULL;
     Py_buffer view;
     if (!vector_buffer(obj, &view)) return NULL;
     void *copy;
@@ -98,7 +119,7 @@ static PyObject *add_vector(PyObject *self, PyObject *args)
     }
     VdbStatus status;
     Py_BEGIN_ALLOW_THREADS
-    status = vdb_sdk_add(path, id, tag, values, (size_t)view.len / sizeof(float));
+    status = vdb_sdk_writer_add(writer, id, tag, values, (size_t)view.len / sizeof(float));
     Py_END_ALLOW_THREADS
     PyMem_Free(copy);
     PyBuffer_Release(&view);
@@ -279,6 +300,7 @@ fail:
 static PyMethodDef methods[] = {
     {"decode_hits", (PyCFunction)(void (*)(void))decode_hits, METH_FASTCALL, NULL},
     {"create", create_db, METH_VARARGS, NULL},
+    {"writer", open_writer, METH_VARARGS, NULL},
     {"add", add_vector, METH_VARARGS, NULL},
     {"open", open_reader, METH_VARARGS, NULL},
     {"info", reader_info, METH_VARARGS, NULL},

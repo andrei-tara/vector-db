@@ -19,6 +19,7 @@ export class VectorDB {
     constructor(path: string);
     readonly path: string;
     create(options: { dimensions: number }): void;
+    closeWriter(): void;
     add(id: number | bigint, vector: Iterable<number>, options?: { tag?: number }): void;
     readSession(options?: { ef?: number; reorderGraph?: boolean }): ReadSession;
 }

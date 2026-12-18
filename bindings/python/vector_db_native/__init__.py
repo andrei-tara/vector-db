@@ -169,6 +169,11 @@ class _Library:
         self.create = self._bind("create", C.c_int32, C.c_char_p, C.c_size_t)
         self.add = self._bind("add", C.c_int32, C.c_char_p, C.c_uint64, C.c_uint32,
                               C.POINTER(C.c_float), C.c_size_t)
+        if hasattr(self.lib, "vdb_sdk_writer_open"):
+            self.writer_open = self._bind("writer_open", C.c_int32, C.c_char_p, C.POINTER(C.c_void_p))
+            self.writer_close = self._bind("writer_close", None, C.c_void_p)
+            self.writer_add = self._bind("writer_add", C.c_int32, C.c_void_p, C.c_uint64,
+                                         C.c_uint32, C.POINTER(C.c_float), C.c_size_t)
         self.open = self._bind("open", C.c_int32, C.c_char_p, C.c_size_t, C.c_int32,
                                C.POINTER(C.c_void_p))
         self.refresh = self._bind("refresh", C.c_int32, C.c_void_p)
@@ -210,6 +215,13 @@ class _Library:
             raise VectorDBError(status, self.message(status).decode("utf-8"))
 
 
+class _Writer:
+    def __init__(self, sdk, path):
+        self.handle = C.c_void_p()
+        sdk.check(sdk.writer_open(path, C.byref(self.handle)))
+        finalize(self, sdk.writer_close, self.handle)
+
+
 class VectorDB:
     """A local Vector DB file. Open a read session to query a snapshot."""
 
@@ -218,6 +230,11 @@ class VectorDB:
         self._path = _utf8(str(self.path))
         self._native = _extension(library)
         self._sdk = None if self._native else _Library(library)
+        self._writer = None
+
+    def close_writer(self) -> None:
+        """Release the cached ID table. The next add opens a new writer."""
+        self._writer = None
 
     def create(self, *, dimensions: int) -> None:
         dimensions = _uint(dimensions, C.c_size_t, "dimensions")
@@ -229,9 +246,18 @@ class VectorDB:
         id = _uint(id, C.c_uint64, "id")
         tag = _uint(tag, C.c_uint32, "tag")
         if self._native:
-            return self._native.add(self._path, id, tag, _float_buffer(vector))
+            writer = self._writer
+            if writer is None:
+                writer = self._writer = getattr(self._native, "writer", bytes)(self._path)
+            return self._native.add(writer, id, tag, _float_buffer(vector))
         values = _vector(vector)
-        self._sdk.check(self._sdk.add(self._path, id, tag, values, len(values)))
+        if hasattr(self._sdk, "writer_open"):
+            writer = self._writer
+            if writer is None:
+                writer = self._writer = _Writer(self._sdk, self._path)
+            self._sdk.check(self._sdk.writer_add(writer.handle, id, tag, values, len(values)))
+        else:
+            self._sdk.check(self._sdk.add(self._path, id, tag, values, len(values)))
 
     def read_session(self, *, ef: int = 0, reorder_graph: bool = False) -> ReadSession:
         ef = _uint(ef, C.c_size_t, "ef")

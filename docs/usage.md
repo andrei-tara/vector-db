@@ -132,11 +132,13 @@ request. Responses are flushed after every command.
 The first HNSW search creates a `FILE.hnsw` sidecar when the database directory
 is writable. Later HNSW searches and read sessions load the graph when the
 sidecar matches the current log. After an append, the next HNSW open or
-session refresh rebuilds the cache for the updated snapshot. You can delete
-the sidecar to force a rebuild. Exact search needs only the database file.
+session refresh verifies the cached graph against the earlier log prefix and
+inserts the new rows. If verification fails, it builds a fresh graph. You can
+delete the sidecar to force a rebuild. Exact search needs only the database file.
 
 With a calibrated `--policy` that selects HNSW, `--explain` prints the cache
-result on stderr, including when it reuses and upgrades a version 1 sidecar.
+result on stderr. `extended=N` reports how many rows were inserted into an
+existing graph. A version 1 sidecar can be reused and upgraded on a full match.
 See [measured startup times](performance.md#hnsw-cache-startup-benchmark).
 
 For repeated HNSW queries, `--reorder-graph` groups neighboring graph rows

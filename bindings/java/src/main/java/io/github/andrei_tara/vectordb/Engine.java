@@ -47,7 +47,9 @@ interface Engine extends Library {
     int vdb_sdk_abi_version();
     String vdb_sdk_status_message(int status);
     int vdb_sdk_create(String path, long dimensions);
-    int vdb_sdk_add(String path, long id, int tag, float[] vector, long dimensions);
+    int vdb_sdk_writer_open(String path, PointerByReference out);
+    int vdb_sdk_writer_add(Pointer writer, long id, int tag, float[] vector, long dimensions);
+    void vdb_sdk_writer_close(Pointer writer);
     int vdb_sdk_open(String path, long ef, int reorder, PointerByReference out);
     int vdb_sdk_info(Pointer reader, Pointer info);
     int vdb_sdk_refresh(Pointer reader);

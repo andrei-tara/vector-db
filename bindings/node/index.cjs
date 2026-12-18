@@ -89,6 +89,7 @@ class ReadSession {
 }
 
 class VectorDB {
+  #writer;
   #path;
 
   constructor(path) {
@@ -104,7 +105,13 @@ class VectorDB {
   }
 
   add(id, values, { tag = 0 } = {}) {
-    native.add(this.#path, uint64(id), tag, vector(values));
+    this.#writer ??= native.writer(this.#path);
+    native.add(this.#writer, uint64(id), tag, vector(values));
+  }
+
+  closeWriter() {
+    if (this.#writer) native.closeWriter(this.#writer);
+    this.#writer = undefined;
   }
 
   readSession({ ef = 0, reorderGraph = false } = {}) {

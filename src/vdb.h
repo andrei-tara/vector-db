@@ -91,6 +91,10 @@ VdbStore *vdb_store_snapshot(const char *path, bool fingerprint);
 const VdbData *vdb_store_data(const VdbStore *store);
 bool vdb_store_layout_is_mapped(const VdbStore *store);
 uint64_t vdb_store_fingerprint(const VdbStore *store);
+/* Resume a writer's ID index only after acquiring the current file lock. */
+VdbStore *vdb_store_resume(VdbStore *cached, const char *path);
+VdbStore *vdb_store_pause(VdbStore *store);
+bool vdb_store_matches_prefix(const VdbStore *snapshot, const char *path, size_t rows, uint64_t fingerprint);
 bool vdb_store_matches_legacy(const VdbStore *snapshot, const char *path, uint64_t fingerprint);
 /* Publish a cache only while a fingerprinted snapshot still matches the log. */
 bool vdb_store_publish_cache(const VdbStore *snapshot, const char *path,

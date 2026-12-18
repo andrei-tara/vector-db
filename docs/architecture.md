@@ -16,6 +16,16 @@ ID, a tag, the little-endian float32 vector, and a checksum. Writers take an
 exclusive file lock and sync after each append. Linux and macOS use POSIX
 locks and Windows uses a Win32 byte-range lock.
 
+Each SDK writer builds an in-memory hash table of IDs on its first append.
+It checks all complete frames without retaining their vectors. Each subsequent
+append locks the file and checks its identity, length, modification and change
+times. A mismatch or unavailable metadata forces validation from disk. The
+table grows before writing and records the new ID only after sync succeeds.
+An I/O failure discards the table. Idle writers keep no open file or lock.
+This optimization assumes a local filesystem with reliable metadata and
+cooperating writers. A warm append does not recheck unchanged historical
+frames for silent corruption.
+
 Readers accept the complete prefix of a short final frame. The next append
 truncates the incomplete tail before writing. An invalid checksum in a full
 frame causes the read to fail. If syncing an append fails, reopen the file and
@@ -87,11 +97,16 @@ can use `FILE.hnsw` as the source graph, reorder the snapshot, and publish
 the new sidecar by atomic replacement. If mapping is unavailable, Vector DB
 can load the same sidecar into owned buffers.
 
-A successful append changes the next snapshot's cache identity. An incomplete
-tail leaves the identity of the complete prefix intact. When rebuilding, the
+After an append the engine can extend a version 2 graph in log order. It
+validates the old prefix and current snapshot fingerprints against the same
+locked file, checks the graph digest and bounds links to the old row count.
+Only new rows require HNSW insertion. Loading, validation, saving and optional
+layout reordering still involve the full snapshot. The previous reader stays
+usable until refresh succeeds. An incomplete tail leaves the identity of the
+complete prefix intact. When publishing the new graph, the
 engine writes a sibling temporary file and verifies the log prefix again under
 a shared lock before replacing the cache. An append that advances the log during
-the rebuild prevents publication of that older graph. A missing, stale, or
+the rebuild prevents publication of that older graph. A missing, incompatible, or
 corrupt cache triggers a rebuild. Queries can still use an in-memory graph
 when the sidecar cannot be opened or saved. [Cache implementation](../src/graph_cache.c)
 

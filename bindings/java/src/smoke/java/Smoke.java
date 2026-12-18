@@ -58,6 +58,13 @@ public class Smoke {
             assert cached.search(query, 2).size() == 2;
         }
         cached.close();
+        db.closeWriter();
+        db.closeWriter();
+        try {
+            db.add(2, query);
+            throw new AssertionError("Duplicate ID accepted");
+        } catch (IllegalStateException expected) {}
+        db.closeWriter();
         try {
             cached.search(query);
             throw new AssertionError("Closed reader accepted");

@@ -184,6 +184,14 @@ if(BUILD_TESTING)
     target_include_directories(test-document-search PRIVATE src)
     vdb_configure(test-document-search)
     add_test(NAME native-document-search COMMAND test-document-search)
+    if(NOT WIN32)
+        add_executable(test-writer-sync tests/test_writer_sync.c src/store.c
+            src/store_file_posix.c src/log_hash.c)
+        target_include_directories(test-writer-sync PRIVATE src)
+        target_compile_definitions(test-writer-sync PRIVATE fsync=test_fsync)
+        vdb_configure(test-writer-sync)
+        add_test(NAME writer-sync COMMAND test-writer-sync)
+    endif()
     add_test(NAME integration
         COMMAND "${CMAKE_COMMAND}" -E env "VECTOR_DB_BIN=$<TARGET_FILE:vector-db>" ${sdk_test_env}
             "${Python3_EXECUTABLE}" -B -m unittest discover -s tests -v)

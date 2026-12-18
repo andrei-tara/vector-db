@@ -37,6 +37,53 @@ class NativeSDKTests(unittest.TestCase):
         # Allow incidental interpreter activity, but catch losing one reference per call.
         self.assertGreater(sys.getrefcount(None), before - 32)
 
+    def test_writer_revalidates_changes_and_recovers_short_tail(self):
+        maximum = 2**64 - 1
+        self.db.add(0, [1, 2])
+        other = VectorDB(self.path)
+        other.add(maximum, [3, 4])
+        for key in (maximum, 0):
+            with self.assertRaises(VectorDBError):
+                self.db.add(key, [0, 0])
+        with self.path.open("ab") as log:
+            log.write(b"short")
+        self.db.add(7, [5, 6])
+        with other.read_session() as reader:
+            self.assertEqual(reader.info.records, 3)
+        replacement = VectorDB(self.path.with_name("replacement.vdb"))
+        replacement.create(dimensions=2)
+        for key in (8, 9, 10):
+            replacement.add(key, [1, 1])
+        replacement.path.replace(self.path)
+        with self.assertRaises(VectorDBError):
+            self.db.add(8, [0, 0])
+        self.db.add(0, [0, 0])
+        damaged = bytearray(self.path.read_bytes())
+        damaged[-1] ^= 1
+        self.path.write_bytes(damaged)
+        with self.assertRaises(VectorDBError):
+            self.db.add(12, [1, 1])
+        self.assertEqual(self.path.read_bytes(), damaged)
+
+    def test_incremental_graph_matches_clean_build(self):
+        cache = Path(str(self.path) + ".hnsw")
+        for key in range(150):
+            self.db.add(key, [key % 17, key // 17])
+            if key in (0, 33, 88):
+                with self.db.read_session(ef=32) as reader:
+                    self.assertEqual(reader.info.records, key + 1)
+        self.db.close_writer()
+        self.db.close_writer()
+        with self.assertRaises(VectorDBError):
+            self.db.add(89, [0, 0])
+        with self.db.read_session(ef=32, reorder_graph=True) as reader:
+            hits = reader.search([3, 4], k=10)
+        extended = cache.read_bytes()
+        cache.unlink()
+        with self.db.read_session(ef=32) as reader:
+            self.assertEqual(reader.search([3, 4], k=10), hits)
+        self.assertEqual(cache.read_bytes(), extended)
+
     def test_vector_backend_and_float_buffers(self):
         if os.environ.get("VDB_EXPECT_EXTENSION"):
             self.assertIsNotNone(self.db._native)
@@ -283,6 +330,10 @@ class NativeSDKTests(unittest.TestCase):
           assert.throws(() => reader.search([0]), { code: 'VDB_1' });
           assert.throws(() => db.add(9007199254740993, [1, 2]), TypeError);
           db.add(9007199254740993n, [3, 0], { tag: 7 });
+          assert.throws(() => db.add(9007199254740993n, [3, 0]));
+          db.closeWriter();
+          db.closeWriter();
+          assert.throws(() => db.add(9007199254740993n, [3, 0]));
           assert.equal(reader.search([3, 0], { k: 1 }).at(0).id, 10n);
           assert.equal(reader.refresh().records, 3);
           assert.equal(reader.search([3, 0], { k: 1 }).at(0).id, 9007199254740993n);

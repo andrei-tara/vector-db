@@ -52,6 +52,14 @@ VDB_SDK_API VdbStatus vdb_sdk_create(const char *path, size_t dimensions);
 VDB_SDK_API VdbStatus vdb_sdk_add(const char *path, uint64_t id, uint32_t tag,
                                   const float *vector, size_t dimensions);
 
+/* Reuse the validated ID table across durable appends. Open copies the path,
+ * file validation is lazy. Close only after all writer calls have finished. */
+typedef struct VdbWriter VdbWriter;
+VDB_SDK_API VdbStatus vdb_sdk_writer_open(const char *path, VdbWriter **out);
+VDB_SDK_API VdbStatus vdb_sdk_writer_add(VdbWriter *writer, uint64_t id, uint32_t tag,
+                                         const float *vector, size_t dimensions);
+VDB_SDK_API void vdb_sdk_writer_close(VdbWriter *writer);
+
 /* A reader holds a snapshot until refresh succeeds. ef=0 selects exact
  * search. A positive ef selects HNSW and enables optional reordering.
  * Serialize calls on a reader, including close. Separate readers may

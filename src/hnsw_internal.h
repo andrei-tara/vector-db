@@ -33,6 +33,7 @@ typedef struct {
 } NeighborList;
 
 VdbGraph *vdb_graph_allocate(const VdbData *data);
+bool vdb_graph_extend(VdbGraph *graph, size_t first);
 
 /* Graphs outside the cache format's row range use two words per neighbor. */
 static inline bool wide_neighbors(size_t count)

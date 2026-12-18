@@ -64,9 +64,8 @@ static const unsigned char *read_bytes(CacheReader *reader, size_t count)
     return bytes;
 }
 
-static bool read_links(CacheReader *reader, VdbGraph *graph, unsigned char *seen)
+static bool read_links(CacheReader *reader, VdbGraph *graph, unsigned char *seen, size_t count)
 {
-    size_t count = graph->data->count;
     for (size_t row = 0; row < count; ++row) {
         unsigned top = graph->nodes[row].level;
         if (top > graph->top) {
@@ -118,7 +117,7 @@ static bool matches_legacy_header(const VdbStore *snapshot, const char *path,
 }
 
 static VdbGraph *load_graph(VdbFile file, const VdbStore *snapshot, const char *path,
-                            const unsigned char header[CACHE_HEADER_SIZE], bool *legacy)
+                            const unsigned char header[CACHE_HEADER_SIZE], bool *legacy, size_t *extended)
 {
     const VdbData *data = vdb_store_data(snapshot);
     unsigned char stored_header[CACHE_HEADER_SIZE];
@@ -126,14 +125,25 @@ static VdbGraph *load_graph(VdbFile file, const VdbStore *snapshot, const char *
     int64_t length;
     bool regular;
     if (!vdb_file_info(file, &length, &regular) || !regular ||
-        length < CACHE_HEADER_SIZE + (int64_t)sizeof(footer) + (int64_t)data->count ||
+        length < CACHE_HEADER_SIZE + (int64_t)sizeof(footer) ||
         !vdb_file_read_at(file, stored_header, sizeof(stored_header), 0) ||
         !vdb_file_read_at(file, footer, sizeof(footer), length - (int64_t)sizeof(footer))) {
         return NULL;
     }
-    *legacy = memcmp(stored_header, header, sizeof(stored_header)) != 0;
-    if (*legacy && !matches_legacy_header(snapshot, path, stored_header, header)) {
-        return NULL;
+    size_t rows = (size_t)vdb_unpack_le(stored_header + 12, 4);
+    if (!rows || rows > data->count ||
+        length < CACHE_HEADER_SIZE + (int64_t)sizeof(footer) + (int64_t)rows) return NULL;
+    if (rows < data->count) {
+        /* Only the canonical graph uses insertion order. Bound all decoded
+         * neighbors to the old count, even though storage fits the new rows. */
+        if (memcmp(stored_header, header, 12) != 0 ||
+            memcmp(stored_header + 24, header + 24, CACHE_HEADER_SIZE - 24) != 0 ||
+            !vdb_store_matches_prefix(snapshot, path, rows, vdb_unpack_le(stored_header + 16, 8))) {
+            return NULL;
+        }
+    } else {
+        *legacy = memcmp(stored_header, header, sizeof(stored_header)) != 0;
+        if (*legacy && !matches_legacy_header(snapshot, path, stored_header, header)) return NULL;
     }
 
     CacheReader reader = {
@@ -146,13 +156,14 @@ static VdbGraph *load_graph(VdbFile file, const VdbStore *snapshot, const char *
     }
     size_t seen_bytes = data->count / 8 + (data->count % 8 != 0);
     unsigned char *seen = calloc(seen_bytes, sizeof(*seen));
-    bool valid = seen != NULL && read_links(&reader, graph, seen) &&
+    bool valid = seen != NULL && read_links(&reader, graph, seen, rows) &&
                  reader.digest == vdb_unpack_le(footer, sizeof(footer));
     free(seen);
-    if (!valid) {
+    if (!valid || !vdb_graph_extend(graph, rows)) {
         vdb_graph_free(graph);
         return NULL;
     }
+    *extended = data->count - rows;
     return graph;
 }
 
@@ -256,14 +267,17 @@ VdbGraph *vdb_graph_cached(const VdbStore *snapshot, const char *path, bool expl
     VdbFile file = vdb_file_open(cache_path, false);
     VdbGraph *graph = NULL;
     bool legacy = false;
+    size_t extended = 0;
     if (file != VDB_FILE_INVALID) {
-        graph = load_graph(file, snapshot, path, header, &legacy);
+        graph = load_graph(file, snapshot, path, header, &legacy, &extended);
         vdb_file_close(file);
     }
     if (graph != NULL) {
-        if (legacy) {
+        if (legacy || extended) {
             bool saved = save_graph(path, cache_path, snapshot, graph, header);
-            if (explain) {
+            if (explain && extended) {
+                fprintf(stderr, "graph_cache=miss saved=%s extended=%zu\n", saved ? "yes" : "no", extended);
+            } else if (explain) {
                 fprintf(stderr, "graph_cache=legacy_hit saved=%s\n", saved ? "yes" : "no");
             }
         } else if (explain) {

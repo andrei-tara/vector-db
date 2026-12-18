@@ -50,15 +50,11 @@ struct VdbStore {
     bool writable;
     bool failed;
     bool incomplete_tail;
+    VdbFileStamp stamp;
+    uint64_t *slots;
+    size_t slot_count;
+    bool has_zero;
 };
-
-static float unpack_float(const unsigned char *bytes)
-{
-    uint32_t bits = (uint32_t)vdb_unpack_le(bytes, 4);
-    float value;
-    memcpy(&value, &bits, sizeof(value));
-    return value;
-}
 
 static void crc32_init(Crc32 *table)
 {
@@ -209,15 +205,54 @@ static size_t frame_size(const VdbStore *store)
     return FRAME_OVERHEAD + 4 * store->data.dimensions;
 }
 
+/* Writers retain only a set of IDs. Zero denotes a free slot and is
+ * tracked separately so the entire uint64_t range remains usable. */
+static size_t id_slot(const uint64_t *slots, size_t capacity, uint64_t id)
+{
+    uint64_t hash = id;
+    hash = (hash ^ (hash >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+    hash = (hash ^ (hash >> 27)) * UINT64_C(0x94d049bb133111eb);
+    size_t pos = (size_t)(hash ^ (hash >> 31)) & (capacity - 1);
+    while (slots[pos] && slots[pos] != id) pos = (pos + 1) & (capacity - 1);
+    return pos;
+}
+
+static bool reserve_ids(VdbStore *store, size_t rows)
+{
+    if (rows <= store->slot_count / 2) return true;
+    size_t capacity = 16;
+    while (capacity / 2 < rows) {
+        if (capacity > SIZE_MAX / sizeof(uint64_t) / 2) return false;
+        capacity *= 2;
+    }
+    uint64_t *slots = calloc(capacity, sizeof(*slots));
+    if (!slots) return false;
+    for (size_t i = 0; i < store->slot_count; ++i) {
+        uint64_t id = store->slots[i];
+        if (id) slots[id_slot(slots, capacity, id)] = id;
+    }
+    free(store->slots);
+    store->slots = slots;
+    store->slot_count = capacity;
+    return true;
+}
+
 static bool decode_frame(VdbStore *store, const unsigned char *frame, size_t size, size_t row)
 {
     if (vdb_unpack_le(frame + size - 4, 4) != checksum(&store->crc32, frame, size - 4)) {
         fprintf(stderr, "Invalid checksum in vector record %zu.\n", row + 1);
         return false;
     }
-    store->data.ids[row] = vdb_unpack_le(frame, 8);
-    store->data.tags[row] = (uint32_t)vdb_unpack_le(frame + 8, 4);
-    float *vector = store->data.vectors + row * store->data.dimensions;
+    uint64_t id = vdb_unpack_le(frame, 8);
+    float *vector = NULL;
+    if (store->writable) {
+        if (id) store->slots[id_slot(store->slots, store->slot_count, id)] = id;
+        else store->has_zero = true;
+    } else {
+        store->data.ids[row] = id;
+        store->data.tags[row] = (uint32_t)vdb_unpack_le(frame + 8, 4);
+        vector = store->data.vectors + row * store->data.dimensions;
+    }
     const unsigned char *encoded = frame + 12;
     const uint32_t exponent = UINT32_C(0x7f800000);
     uint32_t nonfinite = 0;
@@ -228,7 +263,7 @@ static bool decode_frame(VdbStore *store, const unsigned char *frame, size_t siz
         memcpy(&bits, encoded + axis * 4, sizeof(bits));
 #else
         bits = (uint32_t)vdb_unpack_le(encoded + axis * 4, 4);
-        memcpy(vector + axis, &bits, sizeof(bits));
+        if (vector) memcpy(vector + axis, &bits, sizeof(bits));
 #endif
         nonfinite |= (bits & exponent) == exponent;
     }
@@ -237,7 +272,7 @@ static bool decode_frame(VdbStore *store, const unsigned char *frame, size_t siz
         return false;
     }
 #if VDB_NATIVE_FLOAT_ORDER
-    memcpy(vector, encoded, store->data.dimensions * sizeof(*vector));
+    if (vector) memcpy(vector, encoded, store->data.dimensions * sizeof(*vector));
 #endif
     return true;
 }
@@ -247,7 +282,7 @@ static bool load_rows(VdbStore *store, size_t count, VdbLogHash *fingerprint)
     if (count == 0) {
         return true;
     }
-    if (!reserve_rows(store, count)) {
+    if (!(store->writable ? reserve_ids(store, count) : reserve_rows(store, count))) {
         return false;
     }
     unsigned char block[LOG_READ_BUFFER];
@@ -350,6 +385,40 @@ static VdbStore *open_store(const char *path, bool writable, bool fingerprint)
     return store;
 }
 
+/* Never hold a POSIX record lock or a descriptor between SDK calls.
+ * A competing append, file replacement or edit invalidates the ID set. */
+VdbStore *vdb_store_resume(VdbStore *cached, const char *path)
+{
+    if (cached) {
+        VdbFile fd = vdb_file_open(path, true);
+        if (fd != VDB_FILE_INVALID) {
+            VdbFileStamp current;
+            const VdbFileStamp *last = &cached->stamp;
+            if (vdb_file_lock(fd, true) && vdb_file_stamp(fd, &current) &&
+                current.device == last->device && current.file == last->file &&
+                current.size == last->size && current.modified == last->modified &&
+                current.changed == last->changed) {
+                cached->fd = fd;
+                return cached;
+            }
+            vdb_file_close(fd);
+        }
+        vdb_store_close(cached);
+    }
+    return open_store(path, true, false);
+}
+
+VdbStore *vdb_store_pause(VdbStore *store)
+{
+    if (!store->failed && vdb_file_stamp(store->fd, &store->stamp)) {
+        bool closed = vdb_file_close(store->fd);
+        store->fd = VDB_FILE_INVALID;
+        if (closed) return store;
+    }
+    vdb_store_close(store);
+    return NULL;
+}
+
 VdbStore *vdb_store_open(const char *path, bool writable)
 {
     return open_store(path, writable, false);
@@ -389,13 +458,14 @@ static bool snapshot_length_matches(const VdbStore *snapshot, VdbFile file)
            (uint64_t)(length - snapshot->end) < frame_size(snapshot);
 }
 
-static bool snapshot_fingerprint_matches(const VdbStore *snapshot, VdbFile file, uint64_t *legacy)
+static bool verify_log(const VdbStore *snapshot, VdbFile file, uint64_t *legacy,
+                       int64_t prefix_end, uint64_t prefix_hash)
 {
     unsigned char bytes[256 * 1024];
     VdbLogHash hash = vdb_log_hash_start();
     uint64_t fnv = VDB_FNV_OFFSET;
     for (int64_t offset = 0; offset < snapshot->end;) {
-        int64_t remaining = snapshot->end - offset;
+        int64_t remaining = (offset < prefix_end ? prefix_end : snapshot->end) - offset;
         size_t count = remaining < (int64_t)sizeof(bytes) ? (size_t)remaining : sizeof(bytes);
         if (!vdb_file_read_at(file, bytes, count, offset)) {
             return false;
@@ -405,6 +475,7 @@ static bool snapshot_fingerprint_matches(const VdbStore *snapshot, VdbFile file,
             fnv = vdb_digest(fnv, bytes, count);
         }
         offset += (int64_t)count;
+        if (offset == prefix_end && vdb_log_hash_value(&hash) != prefix_hash) return false;
     }
     if (legacy != NULL) {
         *legacy = fnv;
@@ -414,7 +485,7 @@ static bool snapshot_fingerprint_matches(const VdbStore *snapshot, VdbFile file,
 
 static bool snapshot_is_current(const VdbStore *snapshot, VdbFile file, uint64_t *legacy)
 {
-    return snapshot_length_matches(snapshot, file) && snapshot_fingerprint_matches(snapshot, file, legacy);
+    return snapshot_length_matches(snapshot, file) && verify_log(snapshot, file, legacy, 0, 0);
 }
 
 VdbStore *vdb_store_prepare_layout(const char *path, size_t dimensions, size_t count,
@@ -460,10 +531,25 @@ bool vdb_store_layout_is_mapped(const VdbStore *snapshot)
 
 bool vdb_store_validate_layout(VdbStore *snapshot)
 {
-    bool current = snapshot_fingerprint_matches(snapshot, snapshot->fd, NULL);
+    bool current = verify_log(snapshot, snapshot->fd, NULL, 0, 0);
     bool closed = vdb_file_close(snapshot->fd);
     snapshot->fd = VDB_FILE_INVALID;
     return current && closed;
+}
+
+/* Bind the cached prefix and the full snapshot to the same locked log.
+ * Even a same-length replacement cannot seed a different graph. */
+bool vdb_store_matches_prefix(const VdbStore *snapshot, const char *path, size_t rows,
+                              uint64_t fingerprint)
+{
+    if (!rows || rows >= snapshot->data.count) return false;
+    int64_t end = HEADER_SIZE + (int64_t)rows * (int64_t)frame_size(snapshot);
+    VdbFile file = vdb_file_open(path, false);
+    if (file == VDB_FILE_INVALID) return false;
+    bool matches = vdb_file_lock(file, false) && snapshot_length_matches(snapshot, file) &&
+                   verify_log(snapshot, file, NULL, end, fingerprint);
+    vdb_file_close(file);
+    return matches;
 }
 
 bool vdb_store_matches_legacy(const VdbStore *snapshot, const char *path, uint64_t fingerprint)
@@ -499,11 +585,11 @@ bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vect
         return false;
     }
     size_t row = store->data.count;
-    for (size_t i = 0; i < row; ++i) {
-        if (store->data.ids[i] == id) {
-            fputs("Vector ID already exists.\n", stderr);
-            return false;
-        }
+    if (row == SIZE_MAX || !reserve_ids(store, row + 1)) return false;
+    size_t slot = id ? id_slot(store->slots, store->slot_count, id) : 0;
+    if (id ? store->slots[slot] != 0 : store->has_zero) {
+        fputs("Vector ID already exists.\n", stderr);
+        return false;
     }
     unsigned char frame[FRAME_OVERHEAD + 4 * VDB_MAX_DIMENSIONS];
     size_t size = frame_size(store);
@@ -520,13 +606,6 @@ bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vect
     }
     vdb_pack_le(frame + size - 4, 4, checksum(&store->crc32, frame, size - 4));
 
-    if (row > (SIZE_MAX - 16) / 2) {
-        fputs("Database has too many records.\n", stderr);
-        return false;
-    }
-    if (row == store->capacity && !reserve_rows(store, 2 * row + 16)) {
-        return false;
-    }
     if ((uintmax_t)store->end > (uintmax_t)INT64_MAX - size) {
         fputs("Database exceeds the file size limit.\n", stderr);
         return false;
@@ -537,12 +616,8 @@ bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vect
         store->failed = true;
         return sys_error("Append vector record");
     }
-    store->data.ids[row] = id;
-    store->data.tags[row] = tag;
-    for (size_t axis = 0; axis < store->data.dimensions; ++axis) {
-        store->data.vectors[row * store->data.dimensions + axis] =
-            unpack_float(frame + 12 + axis * 4);
-    }
+    if (id) store->slots[slot] = id;
+    else store->has_zero = true;
     store->data.count++;
     store->end += (int64_t)size;
     store->incomplete_tail = false;
@@ -557,6 +632,7 @@ void vdb_store_close(VdbStore *store)
     if (store->fd != VDB_FILE_INVALID) {
         vdb_file_close(store->fd);
     }
+    free(store->slots);
     free(store->data.ids);
     if (store->layout_map != NULL) {
         vdb_file_unmap(store->layout_map, store->layout_length);

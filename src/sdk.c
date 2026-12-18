@@ -78,7 +78,37 @@ VdbStatus vdb_sdk_create(const char *path, size_t dimensions)
     return created ? VDB_OK : VDB_WRITE_FAILED;
 }
 
-VdbStatus vdb_sdk_add(const char *path, uint64_t id, uint32_t tag,
+struct VdbWriter {
+    char *path;
+    VdbStore *cached;
+};
+
+VdbStatus vdb_sdk_writer_open(const char *path, VdbWriter **out)
+{
+    if (!out) return VDB_INVALID_ARGUMENT;
+    *out = NULL;
+    if (!path || !*path) return VDB_INVALID_ARGUMENT;
+    VdbWriter *writer = calloc(1, sizeof(*writer));
+    if (!writer) return VDB_ALLOCATION_FAILED;
+    writer->path = malloc(strlen(path) + 1);
+    if (!writer->path) {
+        free(writer);
+        return VDB_ALLOCATION_FAILED;
+    }
+    memcpy(writer->path, path, strlen(path) + 1);
+    *out = writer;
+    return VDB_OK;
+}
+
+void vdb_sdk_writer_close(VdbWriter *writer)
+{
+    if (!writer) return;
+    vdb_store_close(writer->cached);
+    free(writer->path);
+    free(writer);
+}
+
+static VdbStatus append(VdbWriter *writer, const char *path, uint64_t id, uint32_t tag,
                       const float *vector, size_t dimensions)
 {
     if (path == NULL || *path == '\0' || !valid_vector(vector, dimensions)) {
@@ -87,17 +117,32 @@ VdbStatus vdb_sdk_add(const char *path, uint64_t id, uint32_t tag,
     /* POSIX record locks coordinate processes. The mutex also coordinates
      * calls from multiple threads within this SDK instance. */
     vdb_sdk_lock_files();
-    VdbStore *store = vdb_store_open(path, true);
+    VdbStore *store = vdb_store_resume(writer ? writer->cached : NULL, path);
+    if (writer) writer->cached = NULL;
     VdbStatus status = VDB_OPEN_FAILED;
     if (store != NULL) {
         status = VDB_INVALID_ARGUMENT;
         if (vdb_store_data(store)->dimensions == dimensions) {
             status = vdb_store_add(store, id, tag, vector) ? VDB_OK : VDB_WRITE_FAILED;
         }
-        vdb_store_close(store);
+        if (writer) writer->cached = vdb_store_pause(store);
+        else vdb_store_close(store);
     }
     vdb_sdk_unlock_files();
     return status;
+}
+
+VdbStatus vdb_sdk_add(const char *path, uint64_t id, uint32_t tag,
+                      const float *vector, size_t dimensions)
+{
+    return append(NULL, path, id, tag, vector, dimensions);
+}
+
+VdbStatus vdb_sdk_writer_add(VdbWriter *writer, uint64_t id, uint32_t tag,
+                             const float *vector, size_t dimensions)
+{
+    if (!writer) return VDB_INVALID_ARGUMENT;
+    return append(writer, writer->path, id, tag, vector, dimensions);
 }
 
 static void close_snapshot(Snapshot snapshot)

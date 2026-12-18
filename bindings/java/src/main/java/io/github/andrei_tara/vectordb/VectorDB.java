@@ -2,6 +2,8 @@ package io.github.andrei_tara.vectordb;
 
 import com.sun.jna.*;
 import com.sun.jna.ptr.*;
+import java.lang.ref.Cleaner;
+import java.lang.ref.Reference;
 import java.nio.file.Path;
 import java.util.*;
 import static io.github.andrei_tara.vectordb.Engine.*;
@@ -10,7 +12,10 @@ public final class VectorDB {
     public record DatabaseInfo(long dimensions, long records) {}
     public record SearchHit(long id, double squaredDistance) {}
 
+    private static final Cleaner CLEANER = Cleaner.create();
     private final Path path;
+    private Pointer writer;
+    private Cleaner.Cleanable cleanup;
 
     public VectorDB(Path path) { this.path = path.toAbsolutePath(); }
     public Path path() { return path; }
@@ -22,9 +27,27 @@ public final class VectorDB {
 
     public void add(long id, float[] vector) { add(id, vector, 0); }
 
-    public void add(long id, float[] vector, int tag) {
+    public synchronized void add(long id, float[] vector, int tag) {
         if (vector.length == 0) throw new IllegalArgumentException("Empty vector");
-        check(API.vdb_sdk_add(Engine.path(path), id, tag, vector, vector.length));
+        if (writer == null) {
+            var out = new PointerByReference();
+            check(API.vdb_sdk_writer_open(Engine.path(path), out));
+            Pointer handle = out.getValue();
+            cleanup = CLEANER.register(this, () -> API.vdb_sdk_writer_close(handle));
+            writer = handle;
+        }
+        try {
+            check(API.vdb_sdk_writer_add(writer, id, tag, vector, vector.length));
+        } finally {
+            Reference.reachabilityFence(this);
+        }
+    }
+
+    /** Release the ID table early. A later add starts a new writer. */
+    public synchronized void closeWriter() {
+        if (cleanup != null) cleanup.clean();
+        writer = null;
+        cleanup = null;
     }
 
     public ReadSession readSession() { return readSession(0, false); }

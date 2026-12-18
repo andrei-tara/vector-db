@@ -23,6 +23,12 @@ typedef int VdbFile;
 #define VDB_FILE_INVALID (-1)
 #endif
 
+/* Cache only while the file identity, length and change times still match. */
+typedef struct {
+    uint64_t device, file, size, modified, changed;
+} VdbFileStamp;
+bool vdb_file_stamp(VdbFile file, VdbFileStamp *stamp);
+
 /* Handles belong to one store and are used sequentially. Closing releases the lock. */
 VdbFile vdb_file_open(const char *path, bool writable);
 /* Resolve aliases when choosing the lock pathname for an existing file. */

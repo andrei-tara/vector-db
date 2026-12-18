@@ -1,3 +1,6 @@
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE
+#endif
 #ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700
 #endif
@@ -33,6 +36,23 @@ VdbFile vdb_file_open_lock(const char *path)
 VdbFile vdb_file_temporary(char *path_template)
 {
     return mkstemp(path_template);
+}
+
+bool vdb_file_stamp(VdbFile fd, VdbFileStamp *stamp)
+{
+    struct stat info;
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode)) return false;
+#ifdef __APPLE__
+    struct timespec m = info.st_mtimespec, c = info.st_ctimespec;
+#else
+    struct timespec m = info.st_mtim, c = info.st_ctim;
+#endif
+    stamp->device = info.st_dev;
+    stamp->file = info.st_ino;
+    stamp->size = (uint64_t)info.st_size;
+    stamp->modified = (uint64_t)m.tv_sec * 1000000000 + m.tv_nsec;
+    stamp->changed = (uint64_t)c.tv_sec * 1000000000 + c.tv_nsec;
+    return true;
 }
 
 bool vdb_file_info(VdbFile fd, int64_t *length, bool *regular)
