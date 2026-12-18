@@ -15,6 +15,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+LICENSE = ROOT / "LICENSE"
 BLINK_LICENSE = ROOT / "models/blink-8m.LICENSE"
 PLATFORMS = {
     # Wheel tag, npm OS, npm CPU types, native library location.
@@ -47,6 +48,8 @@ def wheel(output, libraries, *, prefer_extension=True):
     metadata = (
         f"Metadata-Version: 2.4\nName: {name}\nVersion: {version}\n"
         f"Summary: {project['description']}\nRequires-Python: {requires}\n"
+        f"License-Expression: {project['license']}\n"
+        "License-File: LICENSE\n"
         "License-File: blink-8m.LICENSE\n"
         "Project-URL: Source, https://github.com/andrei-tara/vector-db\n"
         "Description-Content-Type: text/markdown\n\n"
@@ -64,6 +67,7 @@ def wheel(output, libraries, *, prefer_extension=True):
         f"{module}/__init__.py": python / module / "__init__.py",
         f"{dist}/METADATA": metadata.encode(),
         f"{dist}/WHEEL": wheel_metadata.encode(),
+        f"{dist}/licenses/LICENSE": LICENSE,
         f"{dist}/licenses/blink-8m.LICENSE": BLINK_LICENSE,
     }
     for target, library in libraries.items():
@@ -104,7 +108,7 @@ def npm_package(output, libraries):
         # npm also checks libc on macOS and Windows for multi-OS packages.
         if manifest["os"] == ["linux"]:
             manifest["libc"] = ["glibc"]
-        for file in (bindings / "index.cjs", bindings / "index.d.ts", BLINK_LICENSE):
+        for file in (bindings / "index.cjs", bindings / "index.d.ts", LICENSE, BLINK_LICENSE):
             shutil.copyfile(file, stage / file.name)
         for target, library in libraries.items():
             directory = stage / "native" / target if universal else stage

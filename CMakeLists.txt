@@ -48,6 +48,7 @@ if(WIN32)
     set_target_properties(vdb-sdk PROPERTIES PREFIX "")
 endif()
 install(TARGETS vdb-sdk)
+install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/vector-db")
 install(FILES include/vector_db.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 
 option(VDB_BUILD_PYTHON "Build the CPython 3.11+ stable ABI vector extension" OFF)

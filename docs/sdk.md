@@ -5,6 +5,23 @@ process. Python, Node.js, Java, and C can share a vector database or an editable
 document collection. The vector API works with the same `.vdb` files as
 the CLI and supports reusable read sessions.
 
+## Registry installation
+
+The [GitHub release quickstart](quickstart.md#install-directly) is the verified install path for v0.1.1.
+The following commands are for use **after** the corresponding official registry
+lists the official Vector DB v0.1.1 package.
+Public registry installation is pending verification.
+
+| Client | Registry | Install after publication |
+| --- | --- | --- |
+| Python 3.10+ | PyPI | `python -m pip install vector-db-native==0.1.1` |
+| Node.js 18+ | npm | `npm install vector-db-native@0.1.1` |
+| Java 17+ | Maven Central | `implementation("io.github.andrei-tara:vector-db-native:0.1.1")` with `mavenCentral()` |
+
+On compatible CPython 3.11+ installations, pip prefers the native extension.
+The Java dependency includes the native engines and resolves JNA transitively.
+See the [Maven XML and Gradle examples](../bindings/java/README.md#build-and-install-locally).
+
 ## Install SDK archives offline
 
 Install the universal Python wheel or Node.js tarball to use the same archive across Windows x64, macOS, Linux x64, and Linux ARM64. The [Python](quickstart.md#python) and [Node.js](quickstart.md#nodejs-and-typescript) quickstarts also work with [platform-specific release archives](quickstart.md#download-vector-db). Both package formats contain the C engine and Blink-8M.
@@ -295,7 +312,7 @@ Use the same four install prefixes as the universal build. Start with an empty o
 
 ```sh
 python3 tools/package_sdks.py registry build/sdk-installs build/registry
-python3 -m twine check build/registry/*.whl
+python3 -m twine check --strict build/registry/*.whl
 npm publish --dry-run --access public build/registry/vector-db-native-0.1.1.tgz
 ```
 
@@ -312,3 +329,20 @@ After publication, verify in a clean virtual environment and a fresh Node.js pro
 python -m pip install vector-db-native==0.1.1
 npm install vector-db-native@0.1.1
 ```
+
+### Prepare the Maven Central bundle
+
+Use JDK 17, Gradle 8.13, the same four SDK prefixes and the publisher's configured
+GPG signing key. The POM declares [Apache-2.0](../LICENSE) for Vector DB.
+The library JAR also includes the [Blink-8M MIT license](../models/blink-8m.LICENSE).
+
+```sh
+gradle -p bindings/java check centralBundle -PcentralBundle \
+  -PsdkInstalls="$PWD/build/sdk-installs"
+```
+
+The ZIP in `bindings/java/build/distributions/` contains the library, sources,
+Javadoc, POM, signatures and checksums. Upload it under the verified
+`io.github.andrei-tara` namespace in the
+[Central Publisher Portal](https://central.sonatype.org/publish/publish-portal-upload/).
+Verify the dependency in a fresh project with only `mavenCentral()` configured.

@@ -1,6 +1,7 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
+    id 'signing'
 }
 
 group = 'io.github.andrei-tara'
@@ -8,6 +9,8 @@ version = '0.1.1'
 repositories { mavenCentral() }
 dependencies { implementation 'net.java.dev.jna:jna:5.14.0' }
 java {
+    withSourcesJar()
+    withJavadocJar()
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
 }
@@ -29,6 +32,11 @@ def libraries = [
     'linux-x64-gnu': 'lib/libvector_db.so.1',
     'linux-arm64-gnu': 'lib/libvector_db.so.1'
 ]
+// The standalone JAR also contains JNA's own META-INF/LICENSE.
+tasks.withType(Jar).configureEach {
+    from('../../LICENSE') { into 'META-INF' }
+}
+
 processResources {
     from('../../models/blink-8m.LICENSE') { into 'META-INF' }
     libraries.each { target, relative ->
@@ -41,7 +49,36 @@ processResources {
 }
 
 publishing {
-    publications { sdk(MavenPublication) { from components.java } }
+    publications {
+        sdk(MavenPublication) {
+            from components.java
+            pom {
+                name = 'Vector DB'
+                description = 'Embedded vector and document search for Java with native libraries and offline Blink-8M.'
+                url = 'https://github.com/andrei-tara/vector-db'
+                developers {
+                    developer {
+                        id = 'andrei-tara'
+                        name = 'Andrei Tara'
+                        url = 'https://github.com/andrei-tara'
+                    }
+                }
+                scm {
+                    connection = 'scm:git:https://github.com/andrei-tara/vector-db.git'
+                    developerConnection = 'scm:git:ssh://git@github.com/andrei-tara/vector-db.git'
+                    url = 'https://github.com/andrei-tara/vector-db'
+                    tag = "v${project.version}"
+                }
+                licenses {
+                    license {
+                        name = 'Apache License, Version 2.0'
+                        url = 'https://www.apache.org/licenses/LICENSE-2.0.txt'
+                        distribution = 'repo'
+                    }
+                }
+            }
+        }
+    }
 }
 
 tasks.register('standalone', Jar) {
@@ -49,6 +86,7 @@ tasks.register('standalone', Jar) {
     from sourceSets.main.output
     from({ configurations.runtimeClasspath.collect { zipTree(it) } }) {
         exclude 'META-INF/MANIFEST.MF'
+        rename 'LICENSE', 'JNA-LICENSE'
     }
 }
 
@@ -63,4 +101,37 @@ check.dependsOn smoke
 publishing.repositories.maven {
     name = 'buildRepo'
     url = layout.buildDirectory.dir('repo')
+}
+
+// Keep ordinary builds and local Maven installs independent of signing credentials.
+if (providers.gradleProperty('centralBundle').isPresent()) {
+    signing {
+        useGpgCmd()
+        sign publishing.publications.sdk
+    }
+
+    tasks.register('centralBundle', Zip) {
+        dependsOn 'publishSdkPublicationToBuildRepoRepository'
+        def path = "${project.group.replace('.', '/')}/${project.name}/${project.version}"
+        def source = layout.buildDirectory.dir("repo/$path")
+        def base = "${project.name}-${project.version}"
+        def required = ['.jar', '-sources.jar', '-javadoc.jar', '.pom'].collect { base + it }
+        archiveFileName = "${base}-central.zip"
+        destinationDirectory = layout.buildDirectory.dir('distributions')
+        into(path) {
+            from(source)
+            required.each { artifact ->
+                include artifact, "${artifact}.asc", "${artifact}.md5", "${artifact}.sha1",
+                    "${artifact}.sha256", "${artifact}.sha512"
+            }
+        }
+        doFirst {
+            required.each { artifact ->
+                ['', '.asc', '.md5', '.sha1'].each { suffix ->
+                    def file = source.get().file(artifact + suffix).asFile
+                    if (!file.isFile()) throw new GradleException("Missing Central file: $file")
+                }
+            }
+        }
+    }
 }

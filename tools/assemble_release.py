@@ -17,6 +17,7 @@ def cli_archive(out, target, prefix, version):
         (folder / "examples").mkdir(parents=True)
         binary = shutil.copy(prefix / ("vector-db.exe" if windows else "vector-db"), folder)
         Path(binary).chmod(0o755)
+        shutil.copy(ROOT / "LICENSE", folder)
         shutil.copy(BLINK_LICENSE, folder)
         for file in (ROOT / "tests/fixtures/document-search").glob("*.txt"):
             shutil.copy(file, folder / "examples")

@@ -1,5 +1,11 @@
 name: Build release archives
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      build_only:
+        description: Verify archives without creating a new release draft
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -102,7 +108,7 @@ jobs:
       - name: Check the same native wheel on CPython 3.12
         run: python tools/verify_release.py --native-only
 
-  draft:
+  finalize:
     if: github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-24.04
@@ -113,13 +119,17 @@ jobs:
         with:
           name: archives
           path: dist
-      - name: Upload verified files for review
+      - name: Verify checksums and optionally create a draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           cd dist
           sha256sum -c *SHA256SUMS
+          if [[ "${{ inputs.build_only }}" == "true" ]]; then
+            echo "Verified release files are available in the archives artifact."
+            exit 0
+          fi
           jar=(vector-db-native-*-standalone.jar)
           version=${jar[0]#vector-db-native-}
           version=${version%-standalone.jar}

@@ -54,3 +54,9 @@ On SciFact, Vector DB’s HNSW search had **18% lower p95 latency** than Faiss a
 Vector search defaults to exact. Use `--ef` to select HNSW directly or `--policy` to choose between them using a calibrated policy. A narrow tag filter can leave few enough candidates for an exact scan to be faster. Broader queries can benefit from HNSW. Use `--explain` to see the chosen route and eligible count.
 
 The planner switched to HNSW at the 35% eligibility bucket on the recorded GloVe workload. The crossover depends on the dataset, filters, and recall target. Editable document collections use exact search. [Planner design](docs/architecture.md#query-planner) · [Planner benchmark](docs/benchmarks.md#filter-aware-query-planner)
+
+## License
+
+Vector DB and its SDKs are licensed under the [Apache License 2.0](LICENSE).
+The bundled Blink-8M model retains its [MIT license](models/blink-8m.LICENSE).
+The standalone Java JAR also includes JNA and its license in `META-INF`.

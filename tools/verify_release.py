@@ -1,6 +1,8 @@
 """Test the assembled archives on the runner's native architecture."""
 
 import hashlib
+import json
+from email.parser import BytesParser
 import os
 from pathlib import Path
 import platform
@@ -8,9 +10,15 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from package_sdks import PLATFORMS, ROOT
 from verify_sdk_packages import verify
+
+
+def check_licenses(directory):
+    for name, source in [("LICENSE", ROOT / "LICENSE"), ("blink-8m.LICENSE", ROOT / "models/blink-8m.LICENSE")]:
+        assert (directory / name).read_text(encoding="utf-8") == source.read_text(encoding="utf-8"), name
 
 
 def main():
@@ -38,6 +46,12 @@ def main():
             tmp = Path(scratch)
             verify(package, npm, node, None, tmp)
             wrapper = tmp / "node/node_modules" / ("vector-db-native" if npm == universal else f"vector-db-native-{target}")
+            check_licenses(wrapper)
+            assert json.loads((wrapper / "package.json").read_text())["license"] == "Apache-2.0"
+            metadata, = (tmp / "python").glob("*.dist-info")
+            check_licenses(metadata / "licenses")
+            info = BytesParser().parsebytes((metadata / "METADATA").read_bytes())
+            assert info["License-Expression"] == "Apache-2.0"
             env = dict(os.environ, VDB_NODE_PACKAGE=str(wrapper))
             subprocess.run([node, "tests/node_vector_search.cjs", tmp / "node.vdb"], env=env, check=True)
             if package == native:
@@ -48,6 +62,10 @@ def main():
     if native_only:
         return
     jar, = dist.glob("*-standalone.jar")
+    with ZipFile(jar) as archive:
+        assert archive.read("META-INF/LICENSE") == (ROOT / "LICENSE").read_text().encode()
+        assert archive.read("META-INF/blink-8m.LICENSE") == (ROOT / "models/blink-8m.LICENSE").read_text().encode()
+        assert b"Java Native Access" in archive.read("META-INF/JNA-LICENSE")
     with TemporaryDirectory() as scratch:
         subprocess.run(["javac", "-encoding", "UTF-8", "-cp", jar, "-d", scratch,
                         "bindings/java/src/smoke/java/Smoke.java"], check=True)
@@ -55,6 +73,7 @@ def main():
         archive, = dist.glob(f"vector-db-v*-{target.removesuffix('-gnu')}-blink-8m.*")
         shutil.unpack_archive(archive, scratch)
         folder, = Path(scratch).glob("vector-db-v*")
+        check_licenses(folder)
         cli = folder / ("vector-db.exe" if os.name == "nt" else "vector-db")
         result = subprocess.check_output([cli, "search-docs", "--builtin", "1", "128",
                                           "How does a database recover after an incomplete log write?",
