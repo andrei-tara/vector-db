@@ -536,7 +536,7 @@ bool vdb_store_refresh_prefix(VdbStore *store, const char *path, bool reordered)
 {
     VdbFile fd = vdb_file_open(path, false);
     if (fd == VDB_FILE_INVALID) return false;
-    int64_t length;
+    int64_t length = 0;
     bool regular;
     VdbLogHash hash;
     size_t old = store->data.count;
