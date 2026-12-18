@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from vector_db import VectorDB
+from bindings.python.vector_db_cli import VectorDB
 
 
 STORAGE = 1

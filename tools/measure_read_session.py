@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 from time import perf_counter_ns
 
 from tools.measure_cli import BATCH_SIZE, HNSW_EF, K, make_fixture
-from vector_db import VectorDB
+from bindings.python.vector_db_cli import VectorDB
 
 DEFAULT_QUERIES = 24
 DEFAULT_PASSES = 3

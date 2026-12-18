@@ -12,7 +12,7 @@ from time import perf_counter_ns
 
 from tools.measure_cli import HNSW_EF, K, make_fixture
 from tools.measure_read_session import milliseconds
-from vector_db import VectorDB
+from bindings.python.vector_db_cli import VectorDB
 
 QUERY_COUNT = 4
 

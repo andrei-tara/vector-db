@@ -5,3 +5,10 @@ __pycache__/
 *.hnsw.tmp.*
 *.hnsw.layout
 *.hnsw.layout.tmp.*
+/stage/
+/prefixes/
+/dist/
+/bindings/python/build/
+/bindings/python/dist/
+/bindings/python/*.egg-info/
+/bindings/node/node_modules/

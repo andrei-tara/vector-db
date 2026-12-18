@@ -68,10 +68,14 @@ save the document index and `search-doc-index` to query it again.
 
 ## Python adapter
 
-This checkout adapter runs the CLI as a subprocess. For in-process search, install the [Python SDK](quickstart.md#python).
+For in-process search, install the [Python SDK](quickstart.md#python) and
+import `vector_db_native`. The examples below use the standard-library
+[CLI adapter](../bindings/python/vector_db_cli.py), which runs the executable
+as a subprocess. Run them from the repository root so Python can import
+`bindings.python.vector_db_cli`. The adapter defaults to `build/vector-db`
+(`build/vector-db.exe` on Windows).
 
-The [adapter](../vector_db.py) uses the Python standard library. Run it from
-the repository root. Reopen a file with a new `VectorDB(path)` instance.
+Reopen a file with a new `VectorDB(path)` instance.
 Call `create(dimensions=...)` only when creating the file. Keep source
 documents in your application and resolve the returned IDs to their text.
 Use the same embedding model for the stored vectors and the queries.
@@ -79,7 +83,7 @@ Use the same embedding model for the stored vectors and the queries.
 For a file named `docs.vdb` that already contains three-dimensional vectors:
 
 ```python
-from vector_db import VectorDB
+from bindings.python.vector_db_cli import VectorDB
 
 db = VectorDB("docs.vdb")
 hits = db.search_many([[1, 0, 0], [2, 0, 0]], k=2, tag=7, ef=64)
@@ -101,7 +105,7 @@ original snapshot until `refresh()` succeeds. Use the context manager to
 release its resources.
 
 ```python
-from vector_db import VectorDB
+from bindings.python.vector_db_cli import VectorDB
 
 db = VectorDB("docs.vdb")
 with db.read_session(k=2, tag=7, ef=64) as reader:

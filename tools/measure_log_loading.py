@@ -14,7 +14,7 @@ from time import perf_counter_ns
 from tools.measure_cli import HNSW_EF, K, make_fixture
 from tools.measure_graph_cache import QUERY_COUNT, open_and_search, verify_cache_hit
 from tools.measure_read_session import milliseconds
-from vector_db import DatabaseInfo, VectorDB
+from bindings.python.vector_db_cli import DatabaseInfo, VectorDB
 
 
 def measure(before, after, queries, info, repeats):

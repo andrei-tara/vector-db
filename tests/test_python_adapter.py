@@ -1,11 +1,22 @@
 """Integration tests for the Python adapter and the native CLI."""
 
+import os
 import signal
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from vector_db import DatabaseInfo, ReadSession, SearchHit, VectorDB, VectorDBError
+from bindings.python.vector_db_cli import DatabaseInfo, ReadSession, SearchHit, VectorDB, VectorDBError
+
+
+class AdapterLocationTests(unittest.TestCase):
+    def test_default_binary_is_in_repository_build_directory(self):
+        with patch.dict(os.environ):
+            os.environ.pop("VECTOR_DB_BIN", None)
+            db = VectorDB("unused.vdb")
+        binary = "vector-db.exe" if os.name == "nt" else "vector-db"
+        self.assertEqual(db.binary, Path(__file__).resolve().parents[1] / "build" / binary)
 
 
 class PythonAdapterTests(unittest.TestCase):

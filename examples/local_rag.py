@@ -13,7 +13,7 @@ import torch
 from sentence_transformers import CrossEncoder, SentenceTransformer
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-from vector_db import SearchHit, VectorDB
+from bindings.python.vector_db_cli import SearchHit, VectorDB
 
 
 ROOT = Path(__file__).resolve().parents[1]
