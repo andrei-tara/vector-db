@@ -7,16 +7,16 @@ the CLI and supports reusable read sessions.
 
 ## Registry installation
 
-The [GitHub release quickstart](quickstart.md#install-directly) is the verified install path for v0.1.2.
+The [GitHub release quickstart](quickstart.md#install-directly) is the verified install path for v0.1.3.
 The following commands are for use **after** the corresponding official registry
-lists the official Vector DB v0.1.2 package.
+lists the official Vector DB v0.1.3 package.
 Public registry installation is pending verification.
 
 | Client | Registry | Install after publication |
 | --- | --- | --- |
-| Python 3.10+ | PyPI | `python -m pip install vector-db-native==0.1.2` |
-| Node.js 18+ | npm | `npm install vector-db-native@0.1.2` |
-| Java 17+ | Maven Central | `implementation("io.github.andrei-tara:vector-db-native:0.1.2")` with `mavenCentral()` |
+| Python 3.10+ | PyPI | `python -m pip install vector-db-native==0.1.3` |
+| Node.js 18+ | npm | `npm install vector-db-native@0.1.3` |
+| Java 17+ | Maven Central | `implementation("io.github.andrei-tara:vector-db-native:0.1.3")` with `mavenCentral()` |
 
 On compatible CPython 3.11+ installations, pip prefers the native extension.
 The Java dependency includes the native engines and resolves JNA transitively.
@@ -171,7 +171,7 @@ remains available. Refresh existing readers to see new rows.
 
 ### Durable batch writes
 
-The development build adds explicit group commit. Use the same database
+Version 0.1.3 adds explicit group commit. Use the same database
 handle for successive groups. For example, on a new three-dimensional store
 choose the call for your language.
 
@@ -338,8 +338,8 @@ For a smaller SDK archive, pass a single target and its CMake install prefix.
 cmake --install build --config Release --prefix build/staged-sdk
 python3 tools/package_sdks.py macos-universal build/staged-sdk build/sdk-packages
 python3 tools/verify_sdk_packages.py \
-  build/sdk-packages/vector_db_native-0.1.2-*-macosx_11_0_universal2.whl \
-  build/sdk-packages/vector-db-native-macos-universal-0.1.2.tgz
+  build/sdk-packages/vector_db_native-0.1.3-*-macosx_11_0_universal2.whl \
+  build/sdk-packages/vector-db-native-macos-universal-0.1.3.tgz
 ```
 
 The archive builder uses Python 3.11 or newer and npm. The verification
@@ -353,21 +353,21 @@ Use the same four install prefixes as the universal build. Start with an empty o
 ```sh
 python3 tools/package_sdks.py registry build/sdk-installs build/registry
 python3 -m twine check --strict build/registry/*.whl
-npm publish --dry-run --access public build/registry/vector-db-native-0.1.2.tgz
+npm publish --dry-run --access public build/registry/vector-db-native-0.1.3.tgz
 ```
 
 The registry build produces one portable wheel per platform, an additional stable ABI wheel for each platform built with the extension, and one universal npm package. pip prefers the stable ABI wheel on supported interpreters. Run the verification script on each supported platform with its matching wheel and the universal tarball. Once authenticated with both registries, release maintainers can publish the verified files.
 
 ```sh
 python3 -m twine upload build/registry/*.whl
-npm publish --access public build/registry/vector-db-native-0.1.2.tgz
+npm publish --access public build/registry/vector-db-native-0.1.3.tgz
 ```
 
 After publication, verify in a clean virtual environment and a fresh Node.js project.
 
 ```sh
-python -m pip install vector-db-native==0.1.2
-npm install vector-db-native@0.1.2
+python -m pip install vector-db-native==0.1.3
+npm install vector-db-native@0.1.3
 ```
 
 ### Prepare the Maven Central bundle

@@ -18,7 +18,7 @@ In PowerShell, start the command with `.\vector-db.exe`. The result includes the
 
 ## Performance
 
-### P1 batch writes (development build)
+### P1 batch writes (v0.1.3)
 
 On Linux with 50,000 DEEP vectors, one batch of 100 rows reached **3,654 writes/s** versus **150 writes/s** for 100 individually synced calls in v0.1.2. The batch shares one sync before returning success. Individual writes stayed near 151/s. Peak process memory in the reordered reader trial fell from **81.7 to 50.3 MiB**.
 
