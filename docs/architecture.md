@@ -19,11 +19,14 @@ locks and Windows uses a Win32 byte-range lock.
 Each SDK writer builds an in-memory hash table of IDs on its first append.
 It checks all complete frames without retaining their vectors. Each subsequent
 append locks the file and checks its identity, length, modification and change
-times. A mismatch or unavailable metadata forces validation from disk. The
-table grows before writing and records the new ID only after sync succeeds.
+times. A mismatch or unavailable metadata forces validation from disk.
+On Windows, rapid same-size edits can share timestamps, so the writer also
+reads and fingerprints the complete prefix under lock before reusing the
+table. This adds a linear read on Windows. A fingerprint mismatch forces a
+fresh load with per-frame checksum validation. The table grows before writing and records the new ID only after sync succeeds.
 An I/O failure discards the table. Idle writers keep no open file or lock.
 This optimization assumes a local filesystem with reliable metadata and
-cooperating writers. A warm append does not recheck unchanged historical
+cooperating writers. On Linux and macOS, a warm append does not recheck unchanged historical
 frames for silent corruption.
 
 Readers accept the complete prefix of a short final frame. The next append

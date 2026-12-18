@@ -188,7 +188,7 @@ if(BUILD_TESTING)
         add_executable(test-writer-sync tests/test_writer_sync.c src/store.c
             src/store_file_posix.c src/log_hash.c)
         target_include_directories(test-writer-sync PRIVATE src)
-        target_compile_definitions(test-writer-sync PRIVATE fsync=test_fsync)
+        target_compile_definitions(test-writer-sync PRIVATE fsync=test_fsync VDB_VERIFY_WRITER_LOG=1)
         vdb_configure(test-writer-sync)
         add_test(NAME writer-sync COMMAND test-writer-sync)
     endif()

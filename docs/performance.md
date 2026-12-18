@@ -34,6 +34,8 @@ kept the original 50,000 rows until refresh and saw 50,100 afterward. Every
 incrementally updated graph matched the full rebuild byte for byte. Storage
 sync cost affects throughput. These figures cover a single writer on a local
 NVMe drive. They do not measure concurrent writers or document upserts.
+The Windows writer also [checks the log fingerprint](architecture.md#storage-and-recovery)
+on reuse, so the Linux timings do not predict Windows throughput.
 [Download the eight write trials](../results/deep96-write-trials.csv).
 
 ### Search after the write path changes

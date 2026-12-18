@@ -22,6 +22,14 @@
 #define VDB_NATIVE_FLOAT_ORDER 0
 #endif
 
+/* Rapid same-size writes can share Windows file timestamps. Exercise the
+ * same conservative path in the POSIX writer regression target. */
+#if defined(_WIN32) || defined(VDB_VERIFY_WRITER_LOG)
+#define VDB_CHECK_WRITER_HASH 1
+#else
+#define VDB_CHECK_WRITER_HASH 0
+#endif
+
 enum { HEADER_SIZE = 16, FRAME_OVERHEAD = 16, LOG_READ_BUFFER = 64 * 1024 };
 static const unsigned char MAGIC[8] = {'V', 'D', 'B', 'L', 'O', 'G', 1, 0};
 
@@ -51,6 +59,9 @@ struct VdbStore {
     bool failed;
     bool incomplete_tail;
     VdbFileStamp stamp;
+#if VDB_CHECK_WRITER_HASH
+    VdbLogHash writer_hash;
+#endif
     uint64_t *slots;
     size_t slot_count;
     bool has_zero;
@@ -344,6 +355,7 @@ static bool read_database(VdbStore *store, bool fingerprint)
     }
     store->end = HEADER_SIZE;
     store->incomplete_tail = payload % frame_size(store) != 0;
+    if (VDB_CHECK_WRITER_HASH && store->writable) fingerprint = true;
     VdbLogHash hash = vdb_log_hash_start();
     if (fingerprint) {
         vdb_log_hash_update(&hash, header, sizeof(header));
@@ -353,6 +365,9 @@ static bool read_database(VdbStore *store, bool fingerprint)
     }
     if (fingerprint) {
         store->fingerprint = vdb_log_hash_value(&hash);
+#if VDB_CHECK_WRITER_HASH
+        if (store->writable) store->writer_hash = hash;
+#endif
     }
     return true;
 }
@@ -385,6 +400,9 @@ static VdbStore *open_store(const char *path, bool writable, bool fingerprint)
     return store;
 }
 
+static bool verify_log(const VdbStore *snapshot, VdbFile file, uint64_t *legacy,
+                       int64_t prefix_end, uint64_t prefix_hash);
+
 /* Never hold a POSIX record lock or a descriptor between SDK calls.
  * A competing append, file replacement or edit invalidates the ID set. */
 VdbStore *vdb_store_resume(VdbStore *cached, const char *path)
@@ -397,7 +415,8 @@ VdbStore *vdb_store_resume(VdbStore *cached, const char *path)
             if (vdb_file_lock(fd, true) && vdb_file_stamp(fd, &current) &&
                 current.device == last->device && current.file == last->file &&
                 current.size == last->size && current.modified == last->modified &&
-                current.changed == last->changed) {
+                current.changed == last->changed &&
+                (!VDB_CHECK_WRITER_HASH || verify_log(cached, fd, NULL, 0, 0))) {
                 cached->fd = fd;
                 return cached;
             }
@@ -616,6 +635,10 @@ bool vdb_store_add(VdbStore *store, uint64_t id, uint32_t tag, const float *vect
         store->failed = true;
         return sys_error("Append vector record");
     }
+#if VDB_CHECK_WRITER_HASH
+    vdb_log_hash_update(&store->writer_hash, frame, size);
+    store->fingerprint = vdb_log_hash_value(&store->writer_hash);
+#endif
     if (id) store->slots[slot] = id;
     else store->has_zero = true;
     store->data.count++;
