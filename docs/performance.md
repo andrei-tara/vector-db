@@ -5,6 +5,65 @@ snapshot and its graph open across queries. A fresh HNSW process can reuse
 the persisted graph after validating the database log. The measurements below
 separate process startup from query latency.
 
+## Durable vector writes and refresh
+
+For repeated inserts, reuse one [SDK database instance](sdk.md#create-and-query-a-database-in-python).
+The first write validates the log and builds a hash table of IDs. Later writes
+reuse that table while the file stays unchanged between calls. Each successful
+append still takes the file lock and syncs its record. On refresh, a verified
+graph prefix lets HNSW insert only the new rows. Validation, layout reordering
+and saving the updated graph still involve the full snapshot.
+
+On 18 December 2026 we compared [the baseline](https://github.com/andrei-tara/vector-db/commit/0024a5b)
+with [the optimized writer](https://github.com/andrei-tara/vector-db/commit/a1a32a7)
+using Python's CPython extension and 50,000 96-dimensional DEEP vectors.
+Each trial started with fresh copies of the database, graph and reordered
+layout. We added 100 distinct IDs with the same vector, then refreshed an
+open reader. The table reports medians across four trials per build with
+alternating run order.
+
+| Operation | Baseline | Optimized |
+| --- | ---: | ---: |
+| Throughput including first write | 38.7 writes/s | 151.5 writes/s |
+| First write | 41.28 ms | 31.73 ms |
+| Median write latency for calls 2–100 | 25.49 ms | 6.34 ms |
+| Reordered reader refresh after 100 writes | 12.64 s | 149.55 ms |
+
+Throughput increased **3.92×** and refresh was **84.5× faster**. Readers
+kept the original 50,000 rows until refresh and saw 50,100 afterward. Every
+incrementally updated graph matched the full rebuild byte for byte. Storage
+sync cost affects throughput. These figures cover a single writer on a local
+NVMe drive. They do not measure concurrent writers or document upserts.
+[Download the eight write trials](../results/deep96-write-trials.csv).
+
+### Search after the write path changes
+
+We measured warm `search()` separately on the original 50,000 rows. Both
+builds returned identical ordered IDs and distances for 2,048 held-out queries.
+Recall@10 uses exhaustive float64 rankings. Each timed block followed 128
+warmup calls and included per-query timing and Python result construction.
+
+| Recall@10 | ef | Baseline QPS | Optimized QPS | Paired change (95% interval) | Median round p95 latency, before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 95.11% | 34 | 31,196 | 31,722 | +0.13% (−0.74% to +1.07%) | 44.24 → 43.42 µs |
+| 99.02% | 96 | 14,323 | 14,368 | +1.38% (−1.36% to +2.85%) | 98.55 → 98.39 µs |
+
+We found **no statistically significant throughput change** at either target.
+Both intervals allow small regressions. Each target had 384 alternating
+pairs across two series of 96 and 288 pairs. QPS columns show each build's
+median. Paired change is the median of the within-pair percentage changes.
+Intervals use 10,000 bootstrap resamples of pairs. We retained every measured
+pair. The [round data](../results/deep96-write-search.csv) use `old` for the
+baseline and `new` for the optimized build. The earlier SDK comparison below
+uses a different query set and timing protocol.
+
+Both builds used GCC 15.2, CMake Release and Python 3.12.12 on a shared
+Intel Core i9-10980XE Linux host with ext4 on NVMe. We ran writes and searches
+sequentially, pinned workers to CPU 25 and used a private Linux core scheduling
+group for its SMT sibling. Each cgroup requested 2 GiB memory protection, a
+2 GiB limit and zero swap. The runs recorded no major page faults, swap or
+CPU throttling. Shared disk and memory bandwidth can still affect timing.
+
 ## SDK search on 50,000 DEEP vectors
 
 On 17 December 2026, we measured single-query searches over 50,000
@@ -167,7 +226,9 @@ followed an untimed warmup. The older executable was built from `2825d40`.
 
 A cache hit made median startup **33.6× faster**. The sidecar occupied
 1.96 MiB. Four held-out queries returned identical IDs and distances in
-all three paths on every pass. After appending a 25,001st vector, the first
+all three paths on every pass. In this earlier benchmark, before
+[incremental graph updates](#durable-vector-writes-and-refresh),
+after appending a 25,001st vector the first
 reopen took 1,218.71 ms and returned that vector as the nearest hit. A
 subsequent open reported a cache hit.
 

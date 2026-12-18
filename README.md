@@ -18,6 +18,12 @@ In PowerShell, start the command with `.\vector-db.exe`. The result includes the
 
 ## Performance
 
+### Durable vector writes
+
+On 50,000 DEEP vectors, reusing a Python `VectorDB` instance increased throughput from **38.7 to 151.5 individually synced writes per second**. Refreshing a reordered HNSW reader after 100 additions took **150 ms**, down from 12.64 s. We detected no significant change in warm search throughput at 95% or 99% recall@10.
+
+[Write trials and paired search results](docs/performance.md#durable-vector-writes-and-refresh)
+
 ### Warm SDK searches on 50,000 vectors
 
 On a shared Linux server with AVX-512, Python’s default `search()` measured **30.16 µs at 95% recall@10** and **62.53 µs at 99%** in a warm read session. These are median round p95 elapsed times, 27% and 26% lower than Faiss on the same 96-dimensional DEEP sample. Node.js and Java also recorded lower median p95 times than Faiss at both targets.
