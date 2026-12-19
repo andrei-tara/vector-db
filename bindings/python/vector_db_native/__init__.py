@@ -279,7 +279,11 @@ class VectorDB:
                 width = len(values)
             if len(values) != width or not width:
                 raise ValueError("Expected equal, nonzero vector dimensions")
-            flat.extend(values)
+            if type(values) is memoryview:
+                # _float_buffer returns only contiguous native float32 views or arrays.
+                flat.frombytes(values.cast("B"))
+            else:
+                flat.extend(values)
         if not width or len(flat) != count * width:
             raise ValueError("Expected one vector per ID")
         writer = self._writer

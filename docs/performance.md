@@ -5,6 +5,56 @@ snapshot and its graph open across queries. A fresh HNSW process can reuse
 the persisted graph after validating the database log. The measurements below
 separate process startup from query latency.
 
+## v0.1.4 development comparison
+
+On December 19, 2026, we tested release builds of the pinned v0.1.3 source
+(`f1c9cf1`) and the development branch on the same shared Apple Silicon Mac.
+The machine was under variable load. These numbers describe that run only.
+They cannot establish a speedup or exclude a small regression. The Linux
+endurance campaign was separate.
+
+Both versions produced identical top-ten IDs and distances on 2,048 DEEP
+queries against the same 50,000 rows. The Python search benchmark uses a
+reordered snapshot while an independent writer adds eight distant vectors
+per batch, syncs and waits two milliseconds. It checks the final log count
+and verifies both recall thresholds again after refreshing the readers.
+Each pair alternates which build runs first.
+
+| Recall@10 | Trial | QPS v0.1.3 → candidate | Paired QPS change | p95 µs v0.1.3 → candidate | p99 µs v0.1.3 → candidate |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 95.11% | Warm | 28,519 → 27,212 | +0.11% | 65.12 → 69.79 | 110.50 → 109.17 |
+| 99.02% | Warm | 11,959 → 12,381 | −2.00% | 150.40 → 164.60 | 286.73 → 257.29 |
+| 95.11% | Short mixed | 22,096 → 27,547 | +11.81% | 80.04 → 73.44 | 175.52 → 131.10 |
+| 99.02% | Short mixed | 11,942 → 12,034 | −2.25% | 155.75 → 151.48 | 291.27 → 267.92 |
+| 95.11% | Sustained mixed | 28,615 → 32,510 | +13.41% | 68.08 → 60.69 | 129.02 → 104.73 |
+| 99.02% | Sustained mixed | 15,755 → 15,317 | +0.28% | 122.58 → 125.38 | 185.77 → 191.27 |
+
+Warm and short mixed trials use 48 paired windows per setting, each with
+2,048 searches. Sustained trials use six pairs of windows lasting at least
+four seconds per setting. Values are medians of window measurements. The
+paired column takes the median of the individual ratios, so its direction
+can differ from that of the separate medians. In particular the sustained
+99% result needs a repeat on isolated hardware.
+
+| Median operation time | v0.1.3 | Candidate |
+| --- | ---: | ---: |
+| Python contiguous float32 views | 2.495 ms | 0.854 ms |
+| Node.js typed rows | 0.638 ms | 0.481 ms |
+| Node.js typed rows vs flat input | 0.532 ms | 0.372 ms |
+| Reordered refresh after 100 appends | 104.54 ms | 95.38 ms |
+
+Each write sample includes one durable batch of 512 × 96 components.
+Both builds produced identical files. There were 48 pairs for each write
+test and 16 refresh pairs, after four warmups. A reordered refresh now
+records the previous graph boundary during the validated read of the new
+snapshot. A matching canonical graph can be extended without rereading the
+entire log a second time for prefix validation. A different boundary still
+uses full verification. The reordered layout is still regenerated.
+
+[Reproduction guide](paired-soak.md) · [Short trials](../results/v0.1.4/mixed.jsonl)
+· [Longer trials](../results/v0.1.4/sustained.jsonl)
+· [Write and refresh pairs in milliseconds](../results/v0.1.4/batch.json)
+
 ## P1 batch writes and refresh memory
 
 On 18 December 2026 we compared the development build with v0.1.2 on the

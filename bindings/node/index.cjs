@@ -110,22 +110,46 @@ class VectorDB {
   }
 
   addBatch(ids, vectors, { tags } = {}) {
-    const keys = BigUint64Array.from(ids, id => {
-      const key = uint64(id);
-      if (key < 0n || key > 0xffffffffffffffffn) throw new RangeError('Invalid uint64 ID');
-      return key;
-    });
-    const labels = tags == null ? new Uint32Array(keys.length) : Uint32Array.from(tags, tag => {
-      if (!Number.isInteger(tag) || tag < 0 || tag > 0xffffffff) throw new RangeError('Invalid tag');
-      return tag;
-    });
-    const rows = Array.from(vectors, vector);
-    if (!keys.length || labels.length !== keys.length || rows.length !== keys.length)
-      throw new RangeError('Expected one vector and tag per ID and a nonempty batch');
-    const width = rows[0].length;
-    if (!width || rows.some(row => row.length !== width)) throw new RangeError('Invalid dimensions');
-    const flat = new Float32Array(keys.length * width);
-    rows.forEach((row, i) => flat.set(row, i * width));
+    const keys = ids instanceof BigUint64Array && !(ids.buffer instanceof SharedArrayBuffer)
+      ? ids : BigUint64Array.from(ids, id => {
+        const key = uint64(id);
+        if (key < 0n || key > 0xffffffffffffffffn) throw new RangeError('Invalid uint64 ID');
+        return key;
+      });
+    let labels;
+    if (tags == null) {
+      labels = new Uint32Array(keys.length);
+    } else if (tags instanceof Uint32Array && !(tags.buffer instanceof SharedArrayBuffer)) {
+      labels = tags;
+    } else {
+      labels = Uint32Array.from(tags, tag => {
+        if (!Number.isInteger(tag) || tag < 0 || tag > 0xffffffff) throw new RangeError('Invalid tag');
+        return tag;
+      });
+    }
+    const count = keys.length;
+    if (!count || labels.length !== count) throw new RangeError('Expected one tag per ID and a nonempty batch');
+    let flat;
+    if (vectors instanceof Float32Array) {
+      flat = vector(vectors);
+      if (!flat.length || flat.length % count) throw new RangeError('Invalid dimensions');
+    } else {
+      let i = 0, width;
+      for (const input of vectors) {
+        if (i >= count) throw new RangeError('Too many vectors');
+        const row = Array.isArray(input) ? input : vector(input);
+        if (i === 0) {
+          width = row.length;
+          if (!width || width > 4096) throw new RangeError('Invalid dimensions');
+          flat = new Float32Array(count * width);
+        }
+        if (row.length !== width) throw new RangeError('Invalid dimensions');
+        flat.set(row, i++ * width);
+      }
+      if (i !== count) throw new RangeError('Expected one vector per ID');
+    }
+    // Iterators can resize or detach previously supplied buffers.
+    if (keys.length !== count || labels.length !== count) throw new RangeError('Batch size changed');
     this.#writer ??= native.writer(this.#path);
     native.addBatch(this.#writer, keys, labels, flat);
   }

@@ -55,6 +55,8 @@ struct VdbStore {
     size_t layout_length;
     int64_t end;
     uint64_t fingerprint;
+    size_t prefix_rows;
+    uint64_t prefix_fingerprint;
     bool writable;
     bool failed;
     bool incomplete_tail;
@@ -363,6 +365,15 @@ static bool read_database(VdbStore *store, bool fingerprint)
     if (fingerprint) {
         vdb_log_hash_update(&hash, header, sizeof(header));
     }
+    /* Capture the canonical cache boundary during the same locked decode.
+     * A stale cache must match these bytes, even after file replacement. */
+    if (fingerprint && store->prefix_rows && store->prefix_rows < count) {
+        if (!reserve_rows(store, (size_t)count) ||
+            !load_rows(store, store->prefix_rows, &hash)) return false;
+        store->prefix_fingerprint = vdb_log_hash_value(&hash);
+    } else {
+        store->prefix_rows = 0;
+    }
     if (!load_rows(store, (size_t)count, fingerprint ? &hash : NULL)) {
         return false;
     }
@@ -375,7 +386,7 @@ static bool read_database(VdbStore *store, bool fingerprint)
     return true;
 }
 
-static VdbStore *open_store(const char *path, bool writable, bool fingerprint)
+static VdbStore *open_store(const char *path, bool writable, bool fingerprint, size_t prefix_rows)
 {
     VdbFile fd = vdb_file_open(path, writable);
     if (fd == VDB_FILE_INVALID) {
@@ -395,6 +406,7 @@ static VdbStore *open_store(const char *path, bool writable, bool fingerprint)
     }
     store->fd = fd;
     store->writable = writable;
+    store->prefix_rows = prefix_rows;
     crc32_init(&store->crc32);
     if (!read_database(store, fingerprint)) {
         vdb_store_close(store);
@@ -435,7 +447,7 @@ VdbStore *vdb_store_resume(VdbStore *cached, const char *path)
         }
         vdb_store_close(cached);
     }
-    return open_store(path, true, false);
+    return open_store(path, true, false, 0);
 }
 
 VdbStore *vdb_store_pause(VdbStore *store)
@@ -454,12 +466,17 @@ VdbStore *vdb_store_pause(VdbStore *store)
 
 VdbStore *vdb_store_open(const char *path, bool writable)
 {
-    return open_store(path, writable, false);
+    return open_store(path, writable, false, 0);
 }
 
 VdbStore *vdb_store_snapshot(const char *path, bool fingerprint)
 {
-    VdbStore *store = open_store(path, false, fingerprint);
+    return vdb_store_snapshot_split(path, fingerprint, 0);
+}
+
+VdbStore *vdb_store_snapshot_split(const char *path, bool fingerprint, size_t prefix_rows)
+{
+    VdbStore *store = open_store(path, false, fingerprint, prefix_rows);
     if (store == NULL) {
         return NULL;
     }
@@ -549,6 +566,8 @@ bool vdb_store_refresh_prefix(VdbStore *store, const char *path, bool reordered)
         ok = (!more || !reordered) && more <= SIZE_MAX - old &&
              verify_prefix(store, fd, NULL, 0, 0, &hash);
         if (ok && more) {
+            store->prefix_rows = old;
+            store->prefix_fingerprint = fingerprint;
             store->fd = fd;
             ok = load_rows(store, old + (size_t)more, &hash);
             store->fd = VDB_FILE_INVALID;
@@ -620,12 +639,13 @@ bool vdb_store_validate_layout(VdbStore *snapshot)
     return current && closed;
 }
 
-/* Bind the cached prefix and the full snapshot to the same locked log.
+/* Bind the cached prefix and full snapshot to the same locked read.
  * Even a same-length replacement cannot seed a different graph. */
 bool vdb_store_matches_prefix(const VdbStore *snapshot, const char *path, size_t rows,
                               uint64_t fingerprint)
 {
     if (!rows || rows >= snapshot->data.count) return false;
+    if (snapshot->prefix_rows == rows) return snapshot->prefix_fingerprint == fingerprint;
     int64_t end = HEADER_SIZE + (int64_t)rows * (int64_t)frame_size(snapshot);
     VdbFile file = vdb_file_open(path, false);
     if (file == VDB_FILE_INVALID) return false;

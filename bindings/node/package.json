@@ -1,6 +1,6 @@
 {
   "name": "vector-db-native",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Node.js bindings for the embedded Vector DB C SDK",
   "license": "Apache-2.0",
   "repository": "github:andrei-tara/vector-db",

@@ -37,6 +37,19 @@ class NativeSDKTests(unittest.TestCase):
         # Allow incidental interpreter activity, but catch losing one reference per call.
         self.assertGreater(sys.getrefcount(None), before - 32)
 
+    def test_batch_float32_views(self):
+        source = array("f", [0, 1, 2, 3, 4, 5])
+        view = memoryview(source)
+        self.db.add_batch([1, 2, 3], [view[1:3], view[3:5].toreadonly(), view[1:5:2]])
+        before = self.path.read_bytes()
+        source[2] = float("nan")
+        with self.assertRaises((ValueError, VectorDBError)):
+            self.db.add_batch([4, 5], [view[3:5], view[1:3]])
+        self.assertEqual(self.path.read_bytes(), before)
+        with self.db.read_session() as reader:
+            for key, coords in enumerate(([1, 2], [3, 4], [1, 3]), 1):
+                self.assertEqual(reader.search(coords, k=1), [SearchHit(key, 0)])
+
     def test_batch_validation_recovery_and_refresh(self):
         vector = [1, 2]
         high = 2**64 - 1
@@ -367,6 +380,22 @@ with open(sys.argv[1], 'rb+') as f:
                         query[i] = 0.5
                         self.assertEqual(graph.search(query, k=16), exact.search(query, k=16))
 
+    def test_reordered_refresh_rejects_unrelated_prefix(self):
+        self.db.add_batch(range(65), [[i, 0] for i in range(65)])
+        other = VectorDB(self.path.with_name("replacement.vdb"))
+        other.create(dimensions=2)
+        other.add_batch(range(100, 167), [[(i * 17) % 67, i] for i in range(67)])
+        other.close_writer()
+        self.db.close_writer()
+        with self.db.read_session(ef=34, reorder_graph=True) as reader:
+            self.path.write_bytes(other.path.read_bytes())
+            self.assertEqual(reader.refresh().records, 67)
+            with other.read_session(ef=34, reorder_graph=True) as clean:
+                for i in range(67):
+                    self.assertEqual(reader.search([i, i]), clean.search([i, i]))
+            self.assertEqual(Path(str(self.path)+".hnsw").read_bytes(),
+                             Path(str(other.path)+".hnsw").read_bytes())
+
     def test_failed_refresh_keeps_snapshot(self):
         self.db.add(10, [1, 0])
         with self.db.read_session() as reader:
@@ -409,6 +438,24 @@ with open(sys.argv[1], 'rb+') as f:
           assert.throws(() => db.addBatch([-1n], [[1, 2]]), RangeError);
           db.addBatch([4, 5n], [[1, 2], [2, 1]], { tags: [4, 5] });
           assert.equal(reader.refresh().records, 5);
+          const keys = new BigUint64Array([6n, 7n]);
+          const tags = new Uint32Array([11, 12]);
+          const flat = new Float32Array([99, 4, 0, 5, 0, 99]).subarray(1, 5);
+          assert.throws(() => db.addBatch(keys, flat.subarray(1)), RangeError);
+          assert.throws(() => db.addBatch(keys, flat, {tags: tags.subarray(1)}), RangeError);
+          assert.throws(() => db.addBatch(keys, [[4,0]]), RangeError);
+          assert.throws(() => db.addBatch(keys, [[4,0],[5,0],[6,0]]), RangeError);
+          db.addBatch(keys, flat, {tags});
+          function* rows() {
+            const row = new Float32Array([6, 0]);
+            yield row;
+            row[0] = 7;
+            yield row;
+          }
+          db.addBatch([8n,9n], rows());
+          assert.equal(reader.refresh().records, 9);
+          assert.equal(reader.search([4,0], {k:1,tag:11})[0].id, 6n);
+          assert.equal(reader.search([6,0], {k:1})[0].id, 8n);
           assert.equal(reader.search([3, 0], { k: 1 }).at(0).id, 9007199254740993n);
           reader.close();
           reader.close();
@@ -419,7 +466,7 @@ with open(sys.argv[1], 'rb+') as f:
                                     capture_output=True, encoding="utf-8", timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(reader.search([3, 0], k=1), [SearchHit(10, 4)])
-            self.assertEqual(reader.refresh().records, 5)
+            self.assertEqual(reader.refresh().records, 9)
             self.assertEqual(reader.search([3, 0], k=1), [SearchHit(9007199254740993, 0)])
 
     @unittest.skipUnless(os.environ.get("VDB_NODE_ADDON"), "requires a Node-API build")

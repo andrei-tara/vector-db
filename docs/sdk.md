@@ -187,6 +187,20 @@ db.addBatch([101n, 102n], [[1, 0, 0], [0, 1, 0]], { tags: [7, 8] })
 db.addBatch(new long[]{101, 102}, new float[][]{{1, 0, 0}, {0, 1, 0}}, new int[]{7, 8});
 ```
 
+In the v0.1.4 development build, Node.js also accepts a single row-major
+`Float32Array`. Each ID must have the same number of components. Pass
+`BigUint64Array` IDs and `Uint32Array` tags to avoid converting ordinary
+JavaScript values. Keep these buffers unchanged until the call returns.
+
+```js
+db.addBatch(new BigUint64Array([103n, 104n]),
+            new Float32Array([1, 0, 0, 0, 1, 0]),
+            { tags: new Uint32Array([7, 8]) })
+```
+
+For Python, pass an iterable of contiguous native float32 rows, such as a
+two-dimensional NumPy float32 array. The wrapper copies each row in bulk.
+
 C callers use `vdb_sdk_writer_add_batch(writer, ids, tags, vectors, count, dimensions)`
 with row-major float32 values. Tags are optional and default to zero. Pass
 a nonempty batch with one vector per unique ID. The SDK stages the entire

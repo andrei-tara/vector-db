@@ -86,9 +86,32 @@ def main():
     p.add_argument('out', type=Path)
     p.add_argument('--seconds', type=int, default=86400)
     p.add_argument('--checkpoint', type=int, default=900)
+    p.add_argument('--inspect', type=int, metavar='MIN_ROWS',
+                   help='validate an interrupted log without modifying it')
     args = p.parse_args()
     if min(args.seconds, args.checkpoint) < 1:
         p.error("Positive duration and checkpoint required")
+    if args.inspect is not None:
+        path = args.out/'live.vdb'
+        rows, tail = divmod(path.stat().st_size - 16, 400)
+        assert rows >= args.inspect >= 50000
+        with VectorDB(path).read_session() as reader:
+            assert reader.info.records == rows
+        # Two writers interleave even and odd IDs. Only the final tick may
+        # be incomplete, so validate each complete group and the last subset.
+        records = np.memmap(path, mode='r', dtype=np.dtype([
+            ('id','<u8'), ('tag','<u4'), ('v','<f4',96), ('crc','<u4')]),
+            offset=16, shape=(rows,))
+        assert np.array_equal(np.sort(records['id'][:50000]), np.arange(1, 50001))
+        for start in range(50000, rows, 16384):
+            part = records[start:start+16384]
+            ids = part['id']
+            assert np.all(part['v'][:, 0] == ids) and np.all(part['v'][:, 1:] == 0)
+            assert np.all(part['tag'] == ids % 2)
+            assert np.all((ids - 1)//8 == np.arange(start, start+len(ids))//8)
+            assert len(np.unique(ids)) == len(ids)
+        emit(event='recovered', rows=rows, partial_bytes=tail)
+        return
     args.out.mkdir()
     path = args.out / "live.vdb"
     for suffix in ('', '.hnsw'):
@@ -148,7 +171,8 @@ def main():
                 audit()
                 crash_probe(args.out/'probe.vdb')
                 emit(event="checkpoint", elapsed=time.monotonic()-started, rows=rows,
-                     searches=searches, peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+                     searches=searches, peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                     // (1024 if sys.platform == "darwin" else 1),
                      fds=len(os.listdir('/proc/self/fd')) if sys.platform=='linux' else None)
                 checkpoint = time.monotonic()+args.checkpoint
             time.sleep(max(0, tick + 1 - time.monotonic()))

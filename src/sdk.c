@@ -242,7 +242,9 @@ static VdbStatus load_snapshot(const VdbReader *reader, Snapshot *snapshot)
         snapshot->graph = vdb_graph_load_layout(reader->path, &snapshot->store);
     }
     if (snapshot->store == NULL) {
-        snapshot->store = vdb_store_snapshot(reader->path, true);
+        VdbStore *old = reader->snapshot.store;
+        size_t boundary = old && reader->reorder ? vdb_store_data(old)->count : 0;
+        snapshot->store = vdb_store_snapshot_split(reader->path, true, boundary);
         if (snapshot->store == NULL) {
             return VDB_OPEN_FAILED;
         }
