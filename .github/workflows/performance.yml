@@ -1,0 +1,46 @@
+name: Paired performance
+on:
+  push:
+    branches: ['perf/v0.1.4']
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22.14.0'
+      - run: python tools/test_performance.py
+      - name: Build pinned baseline and branch with the same toolchain
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir base
+          git -C "$GITHUB_WORKSPACE" archive f1c9cf1fad3e40608c93f22f883e7a24fc655e4f | tar -x -C base
+          ln -s "$GITHUB_WORKSPACE" work
+          for pair in base:old work:new; do
+            out="${pair#*:}"
+            cmake -S "${pair%:*}" -B "$out" -DCMAKE_BUILD_TYPE=Release \
+              -DVDB_BUILD_PYTHON=ON -DVDB_BUILD_NODE=ON -DVDB_BUILTIN_BLINK=ON \
+              -DPython3_EXECUTABLE="$(command -v python)"
+            cmake --build "$out" --target vdb-python vdb-node --parallel 2
+          done
+      - name: Compare synced writes, refresh and search
+        shell: bash
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/old/python" python tools/perf_fixture.py "$RUNNER_TEMP/data"
+          python tools/bench_batch.py "$RUNNER_TEMP" > "$RUNNER_TEMP/batch.json"
+          python tools/bench_mixed.py "$RUNNER_TEMP/data" --rounds 16 \
+            --baseline "$RUNNER_TEMP/old/python" --candidate "$RUNNER_TEMP/new/python" > "$RUNNER_TEMP/mixed.jsonl"
+          python tools/check_performance.py "$RUNNER_TEMP" 16 | tee -a "$GITHUB_STEP_SUMMARY"

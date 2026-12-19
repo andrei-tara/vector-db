@@ -5,7 +5,80 @@ snapshot and its graph open across queries. A fresh HNSW process can reuse
 the persisted graph after validating the database log. The measurements below
 separate process startup from query latency.
 
-## v0.1.4 development comparison
+## v0.1.4 isolated Linux comparison
+
+On December 19, 2026, we compared the v0.1.3 source (`f1c9cf1`) with
+v0.1.4 development commit `723edae` on nest1. **Batch writes took less time
+in all three input formats.** Search returned the same ranked top ten IDs
+and distances on 2,048 queries over 50,000 DEEP vectors. All six throughput
+intervals include zero, so the run cannot rule out small gains or losses.
+
+Both Linux release builds used CPU 27 with a private core scheduling group,
+a 2 GiB cgroup minimum and limit, and swap disabled. The endurance workers
+ran on separate physical cores. Storage and the host were shared. Peak
+cgroup memory was 702 MiB with no OOM kills. The kernel did not report
+a throttling counter for this scope.
+
+| Operation | Baseline ms | Candidate ms | Paired time change |
+|---|---:|---:|---:|
+| Python float32 rows | 2.510 | 0.527 | -79.14% |
+| Node typed rows | 0.414 | 0.301 | -28.39% |
+| Node typed rows vs flat | 0.422 | 0.211 | -49.11% |
+| Reordered refresh | 114.521 | 112.605 | -1.81% |
+
+We measured 48 pairs of 512 × 96 rows with one sync per batch, and 16 pairs of reordered refreshes after 100 appends. For each write test the two builds produced byte-identical logs.
+
+| Window | Recall | QPS old → new | Paired QPS change (95% interval) | p95 µs old → new | p99 µs old → new |
+|---|---:|---:|---:|---:|---:|
+| warm | 95.11% | 23,858 → 22,973 | -0.52% (-3.92 to +2.98%) | 56.69 → 57.93 | 67.26 → 69.10 |
+| warm | 99.02% | 10,746 → 10,695 | -2.11% (-4.16 to +0.82%) | 127.43 → 128.91 | 145.84 → 147.90 |
+| mixed | 95.11% | 21,605 → 21,297 | +1.86% (-1.85 to +5.27%) | 62.65 → 63.01 | 144.96 → 146.51 |
+| mixed | 99.02% | 9,833 → 9,728 | -1.62% (-3.15 to +3.43%) | 161.86 → 164.84 | 220.17 → 221.11 |
+| sustained | 95.11% | 21,180 → 20,552 | -1.73% (-8.64 to +1.18%) | 64.22 → 68.00 | 145.40 → 149.67 |
+| sustained | 99.02% | 9,209 → 9,082 | -0.15% (-1.94 to +4.93%) | 176.27 → 177.80 | 233.71 → 232.53 |
+
+Each warm and mixed trial used 48 alternating pairs of 2,048 searches at
+each setting (ef 34 and 96). Sustained mixed trials used six pairs lasting
+at least four seconds per window, so those estimates are less precise.
+A concurrent writer synced eight rows at a time and paused for 2 ms between
+batches in mixed trials. Both readers met the recall targets after refresh.
+The tables show separate medians per build. Paired changes use the median
+of within-pair ratios, which can differ in direction from the ratio of the
+medians. Intervals use 10,000 percentile bootstrap resamples of pairs.
+
+[Write and refresh times](../results/v0.1.4/nest1/batch.json) ·
+[Warm and mixed trials](../results/v0.1.4/nest1/mixed.jsonl) ·
+[Sustained trials](../results/v0.1.4/nest1/sustained.jsonl) ·
+[Reproduction guide](paired-soak.md)
+
+### Automated performance checks
+
+On each push to `perf/v0.1.4`, [Paired performance](../.github/workflows/performance.yml)
+builds the pinned baseline and the branch on one Ubuntu runner. It compares
+48 batches per input format, 16 refresh pairs and 16 warm and mixed pairs
+per setting. It uses a seeded 50,000-row synthetic fixture with eight
+coordinates repeated to 96 dimensions. Recall can approach 100% at both
+settings. Use DEEP and isolated hardware to evaluate small changes at the
+measured recall points above.
+
+The job requires matching write logs, identical initial search rankings and
+distances, and recall@10 of at least 95% and 99% before and after refresh.
+It fails on missing rounds or invalid timings. To limit false alarms on a
+shared runner, a timing failure requires at least 75% of pairs to slow down
+and a median paired change beyond the corresponding limit.
+
+| Metric | Failure threshold |
+|---|---:|
+| Search throughput | More than 10% lower |
+| Batch time, refresh time or p95 search latency | More than 15% higher |
+| p99 search latency | More than 25% higher |
+
+The Actions summary lists changes and counts of slower pairs. To replay
+the timing checks on the stored short trials, run
+`python tools/check_performance.py results/v0.1.4/nest1 48` from the repo root.
+The separate sustained trials and release endurance tests are outside this check.
+
+## v0.1.4 shared Apple Silicon comparison
 
 On December 19, 2026, we tested release builds of the pinned v0.1.3 source
 (`f1c9cf1`) and the development branch on the same shared Apple Silicon Mac.
@@ -33,8 +106,7 @@ Warm and short mixed trials use 48 paired windows per setting, each with
 2,048 searches. Sustained trials use six pairs of windows lasting at least
 four seconds per setting. Values are medians of window measurements. The
 paired column takes the median of the individual ratios, so its direction
-can differ from that of the separate medians. In particular the sustained
-99% result needs a repeat on isolated hardware.
+can differ from that of the separate medians. The isolated Linux run above repeats the sustained 99% test.
 
 | Median operation time | v0.1.3 | Candidate |
 | --- | ---: | ---: |

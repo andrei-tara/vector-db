@@ -18,6 +18,12 @@ In PowerShell, start the command with `.\vector-db.exe`. The result includes the
 
 ## Performance
 
+### v0.1.4 development results
+
+On nest1, synced batches of 512 vectors took **79% less time in Python** and **28% less time with Node.js typed rows** than the v0.1.3 baseline. Search rankings matched at 95.11% and 99.02% recall. The throughput measurements leave room for small regressions.
+
+[Isolated Linux results and regression checks](docs/performance.md#v014-isolated-linux-comparison)
+
 ### P1 batch writes (v0.1.3)
 
 On Linux with 50,000 DEEP vectors, one batch of 100 rows reached **3,654 writes/s** versus **150 writes/s** for 100 individually synced calls in v0.1.2. The batch shares one sync before returning success. Individual writes stayed near 151/s. Peak process memory in the reordered reader trial fell from **81.7 to 50.3 MiB**.
