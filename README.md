@@ -6,9 +6,9 @@ Vector DB is an embedded database for vector and document search. Use the CLI to
 
 ## Quickstart
 
-This branch prepares the `vector-db` packages for v0.1.4. See the
+The v0.1.4 Python package is named `vector-db-py` and imports as `vector_db`. See the
 [package migration guide](docs/sdk.md#registry-installation) for the new names.
-For the published version, follow the [v0.1.3 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.3/docs/quickstart.md).
+For earlier installations, follow the [v0.1.3 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.3/docs/quickstart.md).
 
 [Build a searchable help center](docs/quickstart.md) in Python, Node.js, or Java. Add two documents, search by meaning, then reopen the collection from disk. The model runs locally without an API key or server.
 

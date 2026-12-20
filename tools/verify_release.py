@@ -51,7 +51,9 @@ def main():
             metadata, = (tmp / "python").glob("*.dist-info")
             check_licenses(metadata / "licenses")
             info = BytesParser().parsebytes((metadata / "METADATA").read_bytes())
-            assert info["Name"] == "vector-db"
+            assert info["Name"] == "vector-db-py"
+            assert package.name.startswith(f"vector_db_py-{info['Version']}-")
+            assert (tmp / "python/vector_db/__init__.py").is_file()
             assert info["License-Expression"] == "Apache-2.0"
             env = dict(os.environ, VDB_NODE_PACKAGE=str(wrapper))
             subprocess.run([node, "tests/node_vector_search.cjs", tmp / "node.vdb"], env=env, check=True)

@@ -22,7 +22,7 @@ To search existing files, use the [CLI](#cli). For an offline machine, [download
 Use Python 3.10 or newer in a virtual environment. For faster vector search on CPython 3.11+, install the [platform wheel](#download-vector-db) labeled `cp311-abi3`. Place the wheel in the current directory. The universal wheel uses the portable ctypes adapter.
 
 ```sh
-python -m pip install --no-index --find-links=. vector-db==0.1.4
+python -m pip install --no-index --find-links=. vector-db-py==0.1.4
 ```
 
 ### 2. Save as `search_docs.py`
@@ -192,7 +192,7 @@ For Java, use the [standalone JAR](#java) on all four platforms.
 From the directory containing the wheel, run the following command. pip selects the compatible wheel.
 
 ```sh
-python -m pip install --no-index --no-deps --find-links=. vector-db==0.1.4
+python -m pip install --no-index --no-deps --find-links=. vector-db-py==0.1.4
 ```
 
 ### Offline Node.js installation

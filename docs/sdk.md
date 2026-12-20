@@ -7,14 +7,14 @@ the CLI and supports reusable read sessions.
 
 ## Registry installation
 
-This branch prepares v0.1.4. The shorter names below are **unpublished**.
+Use `vector-db-py` for the Python distribution and `vector_db` for imports.
 Use the [v0.1.3 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.3/docs/quickstart.md)
 for current downloads, or [build the SDK archives](#build-release-archives) to test locally.
 
-| Client | Planned v0.1.4 install after publication |
+| Client | v0.1.4 installation |
 | --- | --- |
-| Python 3.10+ | `python -m pip install vector-db==0.1.4` |
-| Node.js 18+ | `npm install vector-db@0.1.4` |
+| Python 3.10+ | `python -m pip install vector-db-py==0.1.4` |
+| Node.js 18+ | [Install the local tarball](quickstart.md#nodejs-and-typescript) |
 | Java 17+ | `implementation("io.github.andrei-tara:vector-db:0.1.4")` with `mavenCentral()` |
 
 **Migrating from v0.1.3.** Update Python imports to `from vector_db import VectorDB`
@@ -356,7 +356,7 @@ For a smaller SDK archive, pass a single target and its CMake install prefix.
 cmake --install build --config Release --prefix build/staged-sdk
 python3 tools/package_sdks.py macos-universal build/staged-sdk build/sdk-packages
 python3 tools/verify_sdk_packages.py \
-  build/sdk-packages/vector_db-0.1.4-*-macosx_11_0_universal2.whl \
+  build/sdk-packages/vector_db_py-0.1.4-*-macosx_11_0_universal2.whl \
   build/sdk-packages/vector-db-macos-universal-0.1.4.tgz
 ```
 
@@ -384,7 +384,7 @@ npm publish --access public build/registry/vector-db-0.1.4.tgz
 After publication, verify in a clean virtual environment and a fresh Node.js project.
 
 ```sh
-python -m pip install vector-db==0.1.4
+python -m pip install vector-db-py==0.1.4
 npm install vector-db@0.1.4
 ```
 

@@ -28,10 +28,12 @@ PLATFORMS = {
 
 def wheel(output, libraries, *, prefer_extension=True):
     python = ROOT / "bindings/python"
-    project = tomllib.loads((python / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    config = tomllib.loads((python / "pyproject.toml").read_text(encoding="utf-8"))
+    project = config["project"]
     name, version = project["name"], project["version"]
-    module = name.replace("-", "_")
-    dist = f"{module}-{version}.dist-info"
+    module, = config["tool"]["setuptools"]["packages"]
+    distribution = name.replace("-", "_")
+    dist = f"{distribution}-{version}.dist-info"
     platform_tags = sorted(PLATFORMS[target][0] for target in libraries)
     # Platform wheels can link the stable ABI extension to the SDK beside
     # it. Multi-platform archives retain the portable Python adapter.
@@ -56,8 +58,13 @@ def wheel(output, libraries, *, prefer_extension=True):
         "# Vector DB for Python\n\n"
         "Search documents locally with the bundled native engine and Blink-8M. "
         "No server, API key, or separate model download is required.\n\n"
-        "Install with `python -m pip install vector-db`, then "
-        "[run your first search](https://github.com/andrei-tara/vector-db/blob/main/docs/quickstart.md#python).\n"
+        f"Install with `python -m pip install {name}`.\n\n"
+        "```python\n"
+        f"from {module} import DocumentCollection\n\n"
+        'with DocumentCollection.create("example.vdbcol") as docs:\n'
+        '    docs.upsert(1, "Restore the database from a backup.")\n'
+        '    print(docs.search("restore", k=1)[0].passage)\n'
+        "```\n"
     )
     wheel_metadata = (
         "Wheel-Version: 1.0\nGenerator: Vector DB\nRoot-Is-Purelib: false\n"
@@ -81,7 +88,7 @@ def wheel(output, libraries, *, prefer_extension=True):
         files[f"{directory}/{library_name}"] = library
     record = io.StringIO(newline="")
     rows = csv.writer(record)
-    path = output / f"{module}-{version}-{tag}.whl"
+    path = output / f"{distribution}-{version}-{tag}.whl"
     with ZipFile(path, "w", ZIP_DEFLATED) as archive:
         for filename, payload in files.items():
             content = payload.read_bytes() if isinstance(payload, Path) else payload
