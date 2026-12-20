@@ -6,7 +6,7 @@ Vector DB is an embedded database for vector and document search. Use the CLI to
 
 ## Quickstart
 
-The v0.1.4 Python package is named `vector-db-py` and imports as `vector_db`. See the
+Install [Vector DB for Python](https://pypi.org/project/vector-db-py/) with `python -m pip install vector-db-py`, then use `from vector_db import VectorDB`. See the
 [package migration guide](docs/sdk.md#registry-installation) for the new names.
 For earlier installations, follow the [v0.1.3 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.3/docs/quickstart.md).
 

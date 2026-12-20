@@ -1,9 +1,8 @@
 # Quickstart
 
-**v0.1.4 preview.** Use [locally built archives](sdk.md#build-release-archives)
-for the examples on this branch. For published downloads and the original
-package names, see the [v0.1.3 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.3/docs/quickstart.md).
-See [registry installation](sdk.md#registry-installation) for migration instructions.
+Install [v0.1.4 from PyPI](https://pypi.org/project/vector-db-py/0.1.4/) for Python.
+For Node.js and the standalone Java example, use [locally built archives](sdk.md#build-release-archives).
+See [registry installation](sdk.md#registry-installation) for Maven Central and migration instructions.
 
 Build a searchable help center with two documents. Ask how to restore a database and get back the backup instructions. Vector DB embeds the text locally with Blink-8M and saves it in a collection file. You can disconnect after installation.
 
@@ -19,10 +18,12 @@ To search existing files, use the [CLI](#cli). For an offline machine, [download
 
 ### 1. Install with pip
 
-Use Python 3.10 or newer in a virtual environment. For faster vector search on CPython 3.11+, install the [platform wheel](#download-vector-db) labeled `cp311-abi3`. Place the wheel in the current directory. The universal wheel uses the portable ctypes adapter.
+Use Python 3.10 or newer in a virtual environment. On supported CPython 3.11+
+systems, pip automatically selects the native extension. For offline setup,
+see [offline Python installation](#offline-python-installation).
 
 ```sh
-python -m pip install --no-index --find-links=. vector-db-py==0.1.4
+python -m pip install vector-db-py
 ```
 
 ### 2. Save as `search_docs.py`

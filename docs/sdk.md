@@ -7,9 +7,9 @@ the CLI and supports reusable read sessions.
 
 ## Registry installation
 
-Use `vector-db-py` for the Python distribution and `vector_db` for imports.
+Install [`vector-db-py` from PyPI](https://pypi.org/project/vector-db-py/0.1.4/) and import `vector_db`.
 Use the [v0.1.3 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.3/docs/quickstart.md)
-for current downloads, or [build the SDK archives](#build-release-archives) to test locally.
+for earlier downloads, or [build the SDK archives](#build-release-archives) to test locally.
 
 | Client | v0.1.4 installation |
 | --- | --- |
