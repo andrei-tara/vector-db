@@ -20,7 +20,10 @@ import time
 
 import numpy as np
 
-from benchmark_sdk import load_sdk
+if __package__:
+    from .benchmark_sdk import load_sdk
+else:
+    from benchmark_sdk import load_sdk
 
 VectorDB = load_sdk().VectorDB
 

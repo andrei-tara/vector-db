@@ -11,17 +11,16 @@ This branch prepares v0.1.4. The shorter names below are **unpublished**.
 Use the [v0.1.3 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.3/docs/quickstart.md)
 for current downloads, or [build the SDK archives](#build-release-archives) to test locally.
 
-| Client | Existing v0.1.3 package | Planned v0.1.4 install after publication |
-| --- | --- | --- |
-| Python 3.10+ | `vector-db-native` | `python -m pip install vector-db==0.1.4` |
-| Node.js 18+ | `vector-db-native` (GitHub tarball) | `npm install vector-db@0.1.4` |
-| Java 17+ | `io.github.andrei-tara:vector-db-native:0.1.3` | `implementation("io.github.andrei-tara:vector-db:0.1.4")` with `mavenCentral()` |
+| Client | Planned v0.1.4 install after publication |
+| --- | --- |
+| Python 3.10+ | `python -m pip install vector-db==0.1.4` |
+| Node.js 18+ | `npm install vector-db@0.1.4` |
+| Java 17+ | `implementation("io.github.andrei-tara:vector-db:0.1.4")` with `mavenCentral()` |
 
-**Migrating from v0.1.3.** Existing installations keep their original names.
-In Python, change `from vector_db_native import VectorDB` to `from vector_db import VectorDB`.
-In Node.js, change `require("vector-db-native")` to `require("vector-db")`.
-In Java, replace the dependency instead of adding both artifacts. Java imports
-stay under `io.github.andrei_tara.vectordb`. The CLI command stays `vector-db`.
+**Migrating from v0.1.3.** Update Python imports to `from vector_db import VectorDB`
+and Node.js imports to `require("vector-db")`. Replace the Java dependency
+in your build file and keep the existing `io.github.andrei_tara.vectordb` imports.
+The CLI command stays `vector-db`.
 
 On compatible CPython 3.11+ installations, pip prefers the native extension.
 The Java dependency includes the native engines and resolves JNA transitively.

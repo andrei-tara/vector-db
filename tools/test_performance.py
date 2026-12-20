@@ -6,7 +6,29 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from check_performance import check
+if __package__:
+    from .benchmark_sdk import sdk_name
+    from .check_performance import check
+else:
+    from benchmark_sdk import sdk_name
+    from check_performance import check
+
+
+class BenchmarkSdkTest(unittest.TestCase):
+    def test_historical_and_current_builds(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old = root / 'vector_db_previous'
+            old.mkdir()
+            (old / '__init__.py').touch()
+            with self.assertRaises(ValueError):
+                sdk_name(root)
+            (old / '_native.abi3.so').touch()
+            self.assertEqual(sdk_name(root), old.name)
+            current = root / 'vector_db'
+            current.mkdir()
+            (current / '__init__.py').touch()
+            self.assertEqual(sdk_name(root), current.name)
 
 
 class PerformanceTest(unittest.TestCase):

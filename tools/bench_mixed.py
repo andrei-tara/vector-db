@@ -14,7 +14,10 @@ from tempfile import TemporaryDirectory
 from threading import Event
 import time
 
-from benchmark_sdk import load_sdk
+if __package__:
+    from .benchmark_sdk import load_sdk
+else:
+    from benchmark_sdk import load_sdk
 
 
 def audit(reader, queries, truth):

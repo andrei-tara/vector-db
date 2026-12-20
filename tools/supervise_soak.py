@@ -8,7 +8,10 @@ import subprocess
 import sys
 import time
 
-from benchmark_sdk import sdk_name
+if __package__:
+    from .benchmark_sdk import sdk_name
+else:
+    from benchmark_sdk import sdk_name
 
 SOAK = Path(__file__).with_name('soak_writes.py').resolve()
 SIDES = ('baseline', 'candidate')

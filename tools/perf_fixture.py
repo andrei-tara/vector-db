@@ -5,7 +5,10 @@ from random import Random
 import struct
 import sys
 
-from benchmark_sdk import load_sdk
+if __package__:
+    from .benchmark_sdk import load_sdk
+else:
+    from benchmark_sdk import load_sdk
 
 
 def generate(directory):

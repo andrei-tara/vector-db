@@ -10,7 +10,10 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
-from benchmark_sdk import load_sdk
+if __package__:
+    from .benchmark_sdk import load_sdk
+else:
+    from benchmark_sdk import load_sdk
 
 
 def refresh(data, rows):
@@ -59,11 +62,12 @@ def measure(root, mode, tmp):
                 cmd = ['node', Path(__file__).with_suffix('.cjs'), root / source / 'bindings/node', dest]
             else:
                 cmd = [sys.executable, __file__, dest, root / 'data']
-            addon = root / build / 'vector-db.node'
-            if not addon.is_file():
-                addon = root / build / 'vector-db-native.node'  # v0.1.3
-            env = dict(os.environ, PYTHONPATH=str(root / build / 'python'),
-                       VDB_NODE_ADDON=str(addon))
+            env = dict(os.environ, PYTHONPATH=str(root / build / 'python'))
+            if mode in ('node', 'flat'):
+                # Each version names its compiled addon after its npm package.
+                manifest = root / source / 'bindings/node/package.json'
+                name = json.loads(manifest.read_text(encoding='utf-8'))['name']
+                env['VDB_NODE_ADDON'] = str(root / build / (name + '.node'))
             workers.append(subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE,
                                             stdout=subprocess.PIPE, text=True))
         for i in range(4 + (16 if mode == 'refresh' else 48)):
