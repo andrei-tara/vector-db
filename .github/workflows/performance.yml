@@ -1,7 +1,7 @@
 name: Paired performance
 on:
   push:
-    branches: ['perf/v0.1.4']
+    branches: ['perf/v0.1.4', 'packaging/v0.1.4-vector-db']
 
 permissions:
   contents: read
