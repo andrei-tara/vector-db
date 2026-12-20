@@ -14,6 +14,8 @@ from tempfile import TemporaryDirectory
 from threading import Event
 import time
 
+from benchmark_sdk import load_sdk
+
 
 def audit(reader, queries, truth):
     digest = hashlib.sha256()
@@ -39,7 +41,7 @@ def write(db, first, started, stop):
 
 
 def worker(data, seconds):
-    from vector_db_native import VectorDB
+    VectorDB = load_sdk().VectorDB
     queries = [array('f', q) for q in struct.iter_unpack('<96f', (data/'varied.bin').read_bytes())]
     truth = [set(t) for t in struct.iter_unpack('<10I', (data/'exact.bin').read_bytes())]
     assert len(queries) == len(truth) == 2048

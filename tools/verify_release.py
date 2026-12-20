@@ -32,8 +32,8 @@ def main():
               "linux": "linux-arm64-gnu" if platform.machine() == "aarch64" else "linux-x64-gnu"}[sys.platform]
     tag, _, _, library = PLATFORMS[target]
     node = shutil.which("node")
-    tarball, = dist.glob(f"vector-db-native-{target}-*.tgz")
-    universal, = dist.glob("vector-db-native-[0-9]*.tgz")
+    tarball, = dist.glob(f"vector-db-{target}-*.tgz")
+    universal, = dist.glob("vector-db-[0-9]*.tgz")
     portable, = dist.glob("*-py3-none-*universal2.*win_amd64.whl")
     native, = dist.glob(f"*-cp311-abi3-{tag}.whl")
     fallback, = dist.glob(f"*-py3-none-{tag}.whl")
@@ -45,23 +45,24 @@ def main():
         with TemporaryDirectory() as scratch:
             tmp = Path(scratch)
             verify(package, npm, node, None, tmp)
-            wrapper = tmp / "node/node_modules" / ("vector-db-native" if npm == universal else f"vector-db-native-{target}")
+            wrapper = tmp / "node/node_modules" / ("vector-db" if npm == universal else f"vector-db-{target}")
             check_licenses(wrapper)
             assert json.loads((wrapper / "package.json").read_text())["license"] == "Apache-2.0"
             metadata, = (tmp / "python").glob("*.dist-info")
             check_licenses(metadata / "licenses")
             info = BytesParser().parsebytes((metadata / "METADATA").read_bytes())
+            assert info["Name"] == "vector-db"
             assert info["License-Expression"] == "Apache-2.0"
             env = dict(os.environ, VDB_NODE_PACKAGE=str(wrapper))
             subprocess.run([node, "tests/node_vector_search.cjs", tmp / "node.vdb"], env=env, check=True)
             if package == native:
                 env.update(PYTHONPATH=str(tmp / "python"), VDB_EXPECT_EXTENSION="1",
-                           VDB_LIBRARY=str(tmp / "python/vector_db_native" / Path(library).name))
+                           VDB_LIBRARY=str(tmp / "python/vector_db" / Path(library).name))
                 subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests",
                                 "-p", "test_native_sdk.py"], env=env, check=True)
     if native_only:
         return
-    jar, = dist.glob("*-standalone.jar")
+    jar, = dist.glob("vector-db-[0-9]*-standalone.jar")
     with ZipFile(jar) as archive:
         assert archive.read("META-INF/LICENSE") == (ROOT / "LICENSE").read_text().encode()
         assert archive.read("META-INF/blink-8m.LICENSE") == (ROOT / "models/blink-8m.LICENSE").read_text().encode()

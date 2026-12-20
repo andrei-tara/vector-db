@@ -19,7 +19,10 @@ import sys
 import time
 
 import numpy as np
-from vector_db_native import VectorDB
+
+from benchmark_sdk import load_sdk
+
+VectorDB = load_sdk().VectorDB
 
 
 def emit(**fields):
@@ -37,8 +40,8 @@ def append_group(db, ids, vectors, tags):
 def crash_probe(path):
     # An acknowledged group must survive abrupt process exit. Inject the
     # torn start of the next frame before exit to exercise tail repair.
-    script = """
-from vector_db_native import VectorDB
+    script = f"""
+from {VectorDB.__module__} import VectorDB
 import sys, os
 db = VectorDB(sys.argv[1])
 db.create(dimensions=2)

@@ -7,7 +7,7 @@ function addonPath() {
   if (process.env.VDB_NODE_ADDON) {
     return process.env.VDB_NODE_ADDON;
   }
-  const filename = 'vector-db-native.node';
+  const filename = 'vector-db.node';
   const bundled = join(__dirname, 'native');
   if (existsSync(bundled)) {
     const platform = `${process.platform}-${process.arch}`;

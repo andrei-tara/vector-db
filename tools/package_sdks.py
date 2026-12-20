@@ -56,7 +56,7 @@ def wheel(output, libraries, *, prefer_extension=True):
         "# Vector DB for Python\n\n"
         "Search documents locally with the bundled native engine and Blink-8M. "
         "No server, API key, or separate model download is required.\n\n"
-        "Install with `python -m pip install vector-db-native`, then "
+        "Install with `python -m pip install vector-db`, then "
         "[run your first search](https://github.com/andrei-tara/vector-db/blob/main/docs/quickstart.md#python).\n"
     )
     wheel_metadata = (
@@ -114,7 +114,7 @@ def npm_package(output, libraries):
             directory = stage / "native" / target if universal else stage
             directory.mkdir(parents=True, exist_ok=True)
             # The addon locates the native library beside it by its versioned name.
-            addon = library.with_name("vector-db-native.node")
+            addon = library.with_name("vector-db.node")
             shutil.copyfile(library, directory / library.name)
             shutil.copyfile(addon, directory / addon.name)
         (stage / "package.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -139,7 +139,7 @@ def main():
     for target in PLATFORMS if multi_target else [args.target]:
         prefix = install / target if multi_target else install
         library = prefix / PLATFORMS[target][3]
-        for path in (library, library.with_name("vector-db-native.node")):
+        for path in (library, library.with_name("vector-db.node")):
             if not path.is_file():
                 parser.error(f"Missing installed binary at {path}")
         libraries[target] = library

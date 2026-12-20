@@ -13,7 +13,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from vector_db_native import DocumentCollection
+from vector_db import DocumentCollection
 
 
 NODE_QUERY = """

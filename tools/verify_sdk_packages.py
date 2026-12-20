@@ -90,13 +90,13 @@ def verify(wheel, tarball, node, npm_cli, scratch):
 
 def verify_installed(python_install, node_app, node, name, collection):
     sys.path.insert(0, str(python_install))
-    import vector_db_native
+    import vector_db
 
-    if not Path(vector_db_native.__file__).resolve().is_relative_to(python_install.resolve()):
+    if not Path(vector_db.__file__).resolve().is_relative_to(python_install.resolve()):
         raise RuntimeError("Python imported a wrapper outside the wheel installation")
     document_id = (1 << 64) - 1
     text = "Restore the database from a scheduled backup."
-    with vector_db_native.DocumentCollection.create(collection) as db:
+    with vector_db.DocumentCollection.create(collection) as db:
         db.upsert(document_id, text, tag=7)
         db.upsert(102, "Recover your password using the account recovery email.", tag=8)
         hit, = db.search(text, k=1, tag=7)
@@ -104,7 +104,7 @@ def verify_installed(python_install, node_app, node, name, collection):
     script = node_app / "smoke.cjs"
     script.write_text(NODE_TEST, encoding="utf-8")
     subprocess.run([node, str(script), name, str(collection)], cwd=node_app, check=True)
-    with vector_db_native.DocumentCollection(collection) as reopened:
+    with vector_db.DocumentCollection(collection) as reopened:
         hit, = reopened.search("Restore the snapshot to a staging database first.", k=1, tag=7)
         assert hit.id == document_id and hit.squared_distance == 0
         assert not reopened.search("password recovery", tag=8)

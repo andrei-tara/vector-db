@@ -15,8 +15,8 @@ Pass `-PsdkInstalls=/absolute/path/to/prefixes` to override `build/sdk-installs`
 ```xml
 <dependency>
   <groupId>io.github.andrei-tara</groupId>
-  <artifactId>vector-db-native</artifactId>
-  <version>0.1.3</version>
+  <artifactId>vector-db</artifactId>
+  <version>0.1.4</version>
 </dependency>
 ```
 
@@ -26,7 +26,7 @@ repositories {
     mavenCentral()
 }
 dependencies {
-    implementation 'io.github.andrei-tara:vector-db-native:0.1.3'
+    implementation 'io.github.andrei-tara:vector-db:0.1.4'
 }
 ```
 

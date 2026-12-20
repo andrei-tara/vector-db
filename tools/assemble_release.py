@@ -52,7 +52,7 @@ def main():
         sdk.extend([optimized, wheel(out, {target: library}, prefer_extension=False),
                     npm_package(out, {target: library})])
         cli.append(cli_archive(out, target, prefix, version))
-    jar = ROOT / f"bindings/java/build/libs/vector-db-native-{version}-standalone.jar"
+    jar = ROOT / f"bindings/java/build/libs/vector-db-{version}-standalone.jar"
     shutil.copy(jar, out)
     checksums(out, "JAVA-SDK-SHA256SUMS", [out / jar.name])
     checksums(out, "SDK-SHA256SUMS", sdk)

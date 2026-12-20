@@ -12,7 +12,7 @@ from threading import Event
 from time import perf_counter
 
 from measure_collection_compaction import read_jsonl, verify_sdk_results
-from vector_db_native import DocumentCollection
+from vector_db import DocumentCollection
 
 
 def percentiles(samples):

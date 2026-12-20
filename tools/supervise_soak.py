@@ -8,6 +8,8 @@ import subprocess
 import sys
 import time
 
+from benchmark_sdk import sdk_name
+
 SOAK = Path(__file__).with_name('soak_writes.py').resolve()
 SIDES = ('baseline', 'candidate')
 
@@ -146,8 +148,10 @@ def main():
     if args.baseline_cpu is not None and args.baseline_cpu == args.candidate_cpu:
         p.error('use distinct CPUs')
     for side in SIDES:
-        if not (getattr(args, side)/'vector_db_native/__init__.py').is_file():
-            p.error('missing Python SDK for ' + side)
+        try:
+            sdk_name(getattr(args, side))
+        except ValueError as exc:
+            p.error(str(exc))
     if args.baseline == args.candidate:
         p.error('provide two distinct SDK directories')
     args.out.mkdir(parents=True, exist_ok=True)

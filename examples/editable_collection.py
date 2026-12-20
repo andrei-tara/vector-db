@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from vector_db_native import DocumentCollection
+from vector_db import DocumentCollection
 
 
 def create(path: Path) -> None:

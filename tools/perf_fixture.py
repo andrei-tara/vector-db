@@ -5,10 +5,11 @@ from random import Random
 import struct
 import sys
 
-from vector_db_native import VectorDB
+from benchmark_sdk import load_sdk
 
 
 def generate(directory):
+    VectorDB = load_sdk().VectorDB
     directory.mkdir()
     rng = Random(140)
 

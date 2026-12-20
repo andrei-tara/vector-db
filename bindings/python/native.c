@@ -12,7 +12,7 @@ typedef struct {
     int busy;
 } Reader;
 
-static const char capsule_name[] = "vector_db_native.Reader";
+static const char capsule_name[] = "vector_db.Reader";
 
 static void destroy_reader(PyObject *capsule)
 {
@@ -81,7 +81,7 @@ static const float *aligned_vector(const Py_buffer *view, void **copy)
     return *copy;
 }
 
-#define WRITER_CAPSULE "vector_db_native.Writer"
+#define WRITER_CAPSULE "vector_db.Writer"
 
 static void release_writer(PyObject *capsule)
 {

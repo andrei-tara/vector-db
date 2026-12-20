@@ -130,8 +130,8 @@ jobs:
             echo "Verified release files are available in the archives artifact."
             exit 0
           fi
-          jar=(vector-db-native-*-standalone.jar)
-          version=${jar[0]#vector-db-native-}
+          jar=(vector-db-*-standalone.jar)
+          version=${jar[0]#vector-db-}
           version=${version%-standalone.jar}
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           gh release create "v$version" --draft --target "$GITHUB_SHA" --title "Vector DB v$version" --notes "Verified SDK and CLI archives" ./*

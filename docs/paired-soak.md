@@ -2,7 +2,8 @@
 
 Use a Python 3.11+ environment with NumPy and two separate CMake builds
 with VDB_BUILD_PYTHON enabled. The paths below refer to the directories
-containing the two vector_db_native packages. Use a local POSIX filesystem.
+containing each Python package. The tools recognize both `vector_db_native`
+(v0.1.3) and `vector_db` (v0.1.4). Use a local POSIX filesystem.
 
 ## Inputs
 

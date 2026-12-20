@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 if os.environ.get("VDB_LIBRARY"):
-    from vector_db_native import DocumentCollection, VectorDBError
+    from vector_db import DocumentCollection, VectorDBError
 
 
 @unittest.skipUnless(os.environ.get("VDB_LIBRARY"), "requires the shared SDK build")

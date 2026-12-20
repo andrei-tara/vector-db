@@ -29,7 +29,7 @@ Use Vector DB to search UTF-8 documents or precomputed vectors on the local file
 | Interface | Reference |
 | --- | --- |
 | CLI | Run `vector-db --help` for command syntax. See [vector commands](usage.md#command-line) and [text commands](native-text-search.md). |
-| Python SDK | [`vector_db_native` signatures](../bindings/python/vector_db_native/__init__.py) |
+| Python SDK | [`vector_db` signatures](../bindings/python/vector_db/__init__.py) |
 | Python CLI adapter | [`bindings.python.vector_db_cli` checkout examples](usage.md#python-adapter) |
 | Java | [Build and API examples](../bindings/java/README.md) |
 | Node.js and TypeScript | [Type declarations](../bindings/node/index.d.ts) |

@@ -69,7 +69,7 @@ save the document index and `search-doc-index` to query it again.
 ## Python adapter
 
 For in-process search, install the [Python SDK](quickstart.md#python) and
-import `vector_db_native`. The examples below use the standard-library
+import `vector_db`. The examples below use the standard-library
 [CLI adapter](../bindings/python/vector_db_cli.py), which runs the executable
 as a subprocess. Run them from the repository root so Python can import
 `bindings.python.vector_db_cli`. The adapter defaults to `build/vector-db`

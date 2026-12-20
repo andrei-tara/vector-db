@@ -7,16 +7,21 @@ the CLI and supports reusable read sessions.
 
 ## Registry installation
 
-The [GitHub release quickstart](quickstart.md#install-directly) is the verified install path for v0.1.3.
-The following commands are for use **after** the corresponding official registry
-lists the official Vector DB v0.1.3 package.
-Public registry installation is pending verification.
+This branch prepares v0.1.4. The shorter names below are **unpublished**.
+Use the [v0.1.3 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.3/docs/quickstart.md)
+for current downloads, or [build the SDK archives](#build-release-archives) to test locally.
 
-| Client | Registry | Install after publication |
+| Client | Existing v0.1.3 package | Planned v0.1.4 install after publication |
 | --- | --- | --- |
-| Python 3.10+ | PyPI | `python -m pip install vector-db-native==0.1.3` |
-| Node.js 18+ | npm | `npm install vector-db-native@0.1.3` |
-| Java 17+ | Maven Central | `implementation("io.github.andrei-tara:vector-db-native:0.1.3")` with `mavenCentral()` |
+| Python 3.10+ | `vector-db-native` | `python -m pip install vector-db==0.1.4` |
+| Node.js 18+ | `vector-db-native` (GitHub tarball) | `npm install vector-db@0.1.4` |
+| Java 17+ | `io.github.andrei-tara:vector-db-native:0.1.3` | `implementation("io.github.andrei-tara:vector-db:0.1.4")` with `mavenCentral()` |
+
+**Migrating from v0.1.3.** Existing installations keep their original names.
+In Python, change `from vector_db_native import VectorDB` to `from vector_db import VectorDB`.
+In Node.js, change `require("vector-db-native")` to `require("vector-db")`.
+In Java, replace the dependency instead of adding both artifacts. Java imports
+stay under `io.github.andrei_tara.vectordb`. The CLI command stays `vector-db`.
 
 On compatible CPython 3.11+ installations, pip prefers the native extension.
 The Java dependency includes the native engines and resolves JNA transitively.
@@ -37,7 +42,7 @@ Use a `.vdbcol` file when you want to add, edit, delete, and search text. The SD
 Use a new `help.vdbcol` path to create a collection and add help-center documents in Python.
 
 ```python
-from vector_db_native import DocumentCollection
+from vector_db import DocumentCollection
 
 with DocumentCollection.create("help.vdbcol", chunk_tokens=128) as help_center:
     help_center.upsert(101, "Restore the database from a scheduled backup.", tag=7)
@@ -47,7 +52,7 @@ with DocumentCollection.create("help.vdbcol", chunk_tokens=128) as help_center:
 Open the file in Node.js, search within one tag, then update and delete documents.
 
 ```javascript
-const { DocumentCollection } = require("vector-db-native");
+const { DocumentCollection } = require("vector-db");
 
 const help = new DocumentCollection("help.vdbcol");
 try {
@@ -64,7 +69,7 @@ Reopen the file in Python. The same `upsert` and `delete` operations are
 available in either client.
 
 ```python
-from vector_db_native import DocumentCollection
+from vector_db import DocumentCollection
 
 with DocumentCollection("help.vdbcol") as help_center:
     hit, = help_center.search("Restore the snapshot to a staging database first.", tag=7)
@@ -144,7 +149,7 @@ corruption detection.
 Install the [Python wheel](quickstart.md#python) or [build the SDK](#build). Create a new vector store with fixed dimensions, then add and search vectors with an optional integer tag.
 
 ```python
-from vector_db_native import VectorDB
+from vector_db import VectorDB
 
 db = VectorDB("articles.vdb")
 db.create(dimensions=3)
@@ -251,7 +256,7 @@ your application needs.
 Run this in the same application directory as the Python example, after [installing the SDK](quickstart.md#nodejs-and-typescript).
 
 ```javascript
-const { VectorDB } = require("vector-db-native");
+const { VectorDB } = require("vector-db");
 
 const db = new VectorDB("articles.vdb");
 const reader = db.readSession();
@@ -309,7 +314,7 @@ headers. Run the following from the repository root.
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVDB_BUILD_PYTHON=ON
 cmake --build build --config Release
-PYTHONPATH=build/python python -c "from vector_db_native import _native; print(_native.__file__)"
+PYTHONPATH=build/python python -c "from vector_db import _native; print(_native.__file__)"
 ```
 
 On Windows set `$env:PYTHONPATH = "build/python"` in PowerShell before
@@ -317,7 +322,7 @@ running the Python command.
 
 For the portable Python adapter, run `python -m pip install ./bindings/python` or add `bindings/python` to `PYTHONPATH`. Use `VDB_LIBRARY` to point to the absolute path to a custom build of the shared library. The source loader also checks the checkout’s default `build` directory.
 
-For Node.js, import `./bindings/node` from the checkout. To use a source build in another application, install the bindings directory with `npm install /path/to/vector-db/bindings/node` and import `vector-db-native`. Set `VDB_NODE_ADDON` to the absolute path to the built `vector-db-native.node` for a custom build or an installed source copy.
+For Node.js, import `./bindings/node` from the checkout. To use a source build in another application, install the bindings directory with `npm install /path/to/vector-db/bindings/node` and import `vector-db`. Set `VDB_NODE_ADDON` to the absolute path to the built `vector-db.node` for a custom build or an installed source copy.
 
 ### Build release archives
 
@@ -352,8 +357,8 @@ For a smaller SDK archive, pass a single target and its CMake install prefix.
 cmake --install build --config Release --prefix build/staged-sdk
 python3 tools/package_sdks.py macos-universal build/staged-sdk build/sdk-packages
 python3 tools/verify_sdk_packages.py \
-  build/sdk-packages/vector_db_native-0.1.3-*-macosx_11_0_universal2.whl \
-  build/sdk-packages/vector-db-native-macos-universal-0.1.3.tgz
+  build/sdk-packages/vector_db-0.1.4-*-macosx_11_0_universal2.whl \
+  build/sdk-packages/vector-db-macos-universal-0.1.4.tgz
 ```
 
 The archive builder uses Python 3.11 or newer and npm. The verification
@@ -367,21 +372,21 @@ Use the same four install prefixes as the universal build. Start with an empty o
 ```sh
 python3 tools/package_sdks.py registry build/sdk-installs build/registry
 python3 -m twine check --strict build/registry/*.whl
-npm publish --dry-run --access public build/registry/vector-db-native-0.1.3.tgz
+npm publish --dry-run --access public build/registry/vector-db-0.1.4.tgz
 ```
 
 The registry build produces one portable wheel per platform, an additional stable ABI wheel for each platform built with the extension, and one universal npm package. pip prefers the stable ABI wheel on supported interpreters. Run the verification script on each supported platform with its matching wheel and the universal tarball. Once authenticated with both registries, release maintainers can publish the verified files.
 
 ```sh
 python3 -m twine upload build/registry/*.whl
-npm publish --access public build/registry/vector-db-native-0.1.3.tgz
+npm publish --access public build/registry/vector-db-0.1.4.tgz
 ```
 
 After publication, verify in a clean virtual environment and a fresh Node.js project.
 
 ```sh
-python -m pip install vector-db-native==0.1.3
-npm install vector-db-native@0.1.3
+python -m pip install vector-db==0.1.4
+npm install vector-db@0.1.4
 ```
 
 ### Prepare the Maven Central bundle

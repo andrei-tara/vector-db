@@ -10,9 +10,11 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
+from benchmark_sdk import load_sdk
+
 
 def refresh(data, rows):
-    from vector_db_native import VectorDB
+    VectorDB = load_sdk().VectorDB
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / 'small.vdb'
         for suffix in ('', '.hnsw'):
@@ -30,7 +32,7 @@ def refresh(data, rows):
 
 
 def worker(path, data):
-    from vector_db_native import VectorDB
+    VectorDB = load_sdk().VectorDB
     values = memoryview(array('f', [i / 96 for i in range(96)] * 512))
     rows = [values[i:i+96] for i in range(0, len(values), 96)]
     db = VectorDB(path)
@@ -57,8 +59,11 @@ def measure(root, mode, tmp):
                 cmd = ['node', Path(__file__).with_suffix('.cjs'), root / source / 'bindings/node', dest]
             else:
                 cmd = [sys.executable, __file__, dest, root / 'data']
+            addon = root / build / 'vector-db.node'
+            if not addon.is_file():
+                addon = root / build / 'vector-db-native.node'  # v0.1.3
             env = dict(os.environ, PYTHONPATH=str(root / build / 'python'),
-                       VDB_NODE_ADDON=str(root / build / 'vector-db-native.node'))
+                       VDB_NODE_ADDON=str(addon))
             workers.append(subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE,
                                             stdout=subprocess.PIPE, text=True))
         for i in range(4 + (16 if mode == 'refresh' else 48)):
