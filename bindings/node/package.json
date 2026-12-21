@@ -1,5 +1,6 @@
 {
-  "name": "vector-db",
+  "name": "@andrei-tara/vector-db",
+  "publishConfig": { "access": "public" },
   "version": "0.1.4",
   "description": "Embedded vector database with offline document search, Blink-8M embeddings and TypeScript declarations",
   "license": "Apache-2.0",

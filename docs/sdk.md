@@ -13,11 +13,11 @@ Check [delivery status](package-delivery.md) before choosing an archive, or [bui
 | Client | Installation |
 | --- | --- |
 | Python 3.11+ | `python -m pip install vector-db-py==0.1.4` |
-| Node.js 18+ | [Install the v0.1.3 GitHub tarball with npm](quickstart.md#nodejs-and-typescript) or build v0.1.4 locally |
+| Node.js 18+ | `npm install @andrei-tara/vector-db@0.1.4` |
 | Java 17+ | `implementation("io.github.andrei-tara:vector-db:0.1.4")` with `mavenCentral()` |
 
 **Migrating from v0.1.3.** Update Python imports to `from vector_db import VectorDB`
-and Node.js imports to `require("vector-db")`. Replace the Java dependency
+and Node.js imports to `require("@andrei-tara/vector-db")`. Replace the Java dependency
 in your build file and keep the existing `io.github.andrei_tara.vectordb` imports.
 The CLI command stays `vector-db`.
 
@@ -27,7 +27,7 @@ See the [Maven XML and Gradle examples](../bindings/java/README.md#install-from-
 
 ## Install SDK archives offline
 
-Install the universal Python wheel or Node.js tarball to use the same archive across Windows x64, macOS, Linux x64, and Linux ARM64. The [Python](quickstart.md#python) and [Node.js](quickstart.md#nodejs-and-typescript) quickstarts also work with [platform-specific release archives](quickstart.md#download-vector-db). Both package formats contain the C engine and Blink-8M.
+Install the universal Python wheel or Node.js tarball to use the same archive across Windows x64, macOS, Linux x64, and Linux ARM64. See the [offline Python](quickstart.md#offline-python-installation) and [offline Node.js](quickstart.md#offline-nodejs-installation) instructions. For a platform-specific Node.js build, append its target to the import name, for example `require("@andrei-tara/vector-db-macos-universal")`. Both package formats contain the C engine and Blink-8M.
 
 For Java, use the [standalone JAR](quickstart.md#java) or [build a local Maven package](../bindings/java/README.md).
 
@@ -35,7 +35,7 @@ See the [API reference links](README.md#api-reference) for Python, TypeScript, a
 
 ## Editable offline document collections
 
-Use a `.vdbcol` file when you want to add, edit, delete, and search text. The SDK chunks and embeds documents locally with Blink-8M. This workflow uses the [Python wheel](quickstart.md#python) and [Node.js tarball](quickstart.md#nodejs-and-typescript) to edit the same collection.
+Use a `.vdbcol` file when you want to add, edit, delete, and search text. The SDK chunks and embeds documents locally with Blink-8M. This workflow uses the [Python wheel](quickstart.md#python) and [Node.js package](quickstart.md#nodejs-and-typescript) to edit the same collection.
 
 Use a new `help.vdbcol` path to create a collection and add help-center documents in Python.
 
@@ -50,7 +50,7 @@ with DocumentCollection.create("help.vdbcol", chunk_tokens=128) as help_center:
 Open the file in Node.js, search within one tag, then update and delete documents.
 
 ```javascript
-const { DocumentCollection } = require("vector-db");
+const { DocumentCollection } = require("@andrei-tara/vector-db");
 
 const help = new DocumentCollection("help.vdbcol");
 try {
@@ -254,7 +254,7 @@ your application needs.
 Run this in the same application directory as the Python example, after [installing the SDK](quickstart.md#nodejs-and-typescript).
 
 ```javascript
-const { VectorDB } = require("vector-db");
+const { VectorDB } = require("@andrei-tara/vector-db");
 
 const db = new VectorDB("articles.vdb");
 const reader = db.readSession();
@@ -320,7 +320,7 @@ running the Python command.
 
 For the portable Python adapter, run `python -m pip install ./bindings/python` or add `bindings/python` to `PYTHONPATH`. Use `VDB_LIBRARY` to point to the absolute path to a custom build of the shared library. The source loader also checks the checkout’s default `build` directory.
 
-For Node.js, import `./bindings/node` from the checkout. To use a source build in another application, install the bindings directory with `npm install /path/to/vector-db/bindings/node` and import `vector-db`. Set `VDB_NODE_ADDON` to the absolute path to the built `vector-db.node` for a custom build or an installed source copy.
+For Node.js, import `./bindings/node` from the checkout. To use a source build in another application, install the bindings directory with `npm install /path/to/vector-db/bindings/node` and import `@andrei-tara/vector-db`. Set `VDB_NODE_ADDON` to the absolute path to the built `vector-db.node` for a custom build or an installed source copy.
 
 ### Build release archives
 
@@ -355,8 +355,8 @@ For a smaller SDK archive, pass a single target and its CMake install prefix.
 cmake --install build --config Release --prefix build/staged-sdk
 python3 tools/package_sdks.py macos-universal build/staged-sdk build/sdk-packages
 python3 tools/verify_sdk_packages.py \
-  build/sdk-packages/vector_db_py-0.1.4-*-macosx_11_0_universal2.whl \
-  build/sdk-packages/vector-db-macos-universal-0.1.4.tgz
+  build/sdk-packages/vector_db_py-0.1.4-cp311-abi3-macosx_11_0_universal2.whl \
+  build/sdk-packages/andrei-tara-vector-db-macos-universal-0.1.4.tgz
 ```
 
 The archive builder uses Python 3.11 or newer and npm. The verification
@@ -370,21 +370,21 @@ Follow the [release checklist](package-delivery.md#release-checklist) before pub
 ```sh
 python3 tools/package_sdks.py registry build/sdk-installs build/registry
 python3 -m twine check --strict build/registry/*.whl
-npm publish --dry-run --access public build/registry/vector-db-0.1.4.tgz
+npm publish --dry-run --access public build/registry/andrei-tara-vector-db-0.1.4.tgz
 ```
 
 The registry build produces one portable wheel per platform, an additional stable ABI wheel for each platform built with the extension, and one universal npm package. pip prefers the stable ABI wheel on supported interpreters. Run the verification script on each supported platform with its matching wheel and the universal tarball. The commands below are for maintainers preparing a new version. Publish each registry independently. Never upload an already published version. Replace the tarball version with the new version before running npm.
 
 ```sh
 python3 -m twine upload build/registry/*.whl
-npm publish --access public build/registry/vector-db-VERSION.tgz
+npm publish --access public build/registry/andrei-tara-vector-db-VERSION.tgz
 ```
 
 Only after confirming each registry lists the intended release, verify that exact version in a clean virtual environment and a fresh Node.js project. Replace VERSION below.
 
 ```sh
 python -m pip install vector-db-py==VERSION
-npm install vector-db@VERSION
+npm install @andrei-tara/vector-db@VERSION
 ```
 
 ### Prepare the Maven Central bundle

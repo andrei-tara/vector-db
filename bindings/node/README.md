@@ -4,26 +4,28 @@ Search documents or numeric vectors in a local file. The packaged Node-API addon
 
 ## Install
 
-Use `npm install vector-db` only for a version listed on npm under the [andrei-tara/vector-db repository](https://github.com/andrei-tara/vector-db). For the GitHub build, use the tarball instructions below.
-
-### Install from a tarball
-
-Use Node.js 18+ in a project with a `package.json`. Run `npm init -y` if you need one.
-Download the universal Node.js tarball and its matching `UNIVERSAL-SDK-SHA256SUMS` from [GitHub Releases](https://github.com/andrei-tara/vector-db/releases). Verify the archive against the manifest before renaming it to `vector-db.tgz` in the project root.
+Use Node.js 18 or newer. Install the universal package from npm.
 
 ```sh
-npm pkg set dependencies.vector-db=file:./vector-db.tgz
-npm install --offline --ignore-scripts --no-audit --no-fund
+npm install @andrei-tara/vector-db
 ```
 
-Keep the tarball at this path for reinstalls. A platform-specific archive works with the same commands on a matching machine. Verify those archives against `SDK-SHA256SUMS`.
+### Offline installation
+
+On a connected machine, run `npm pack @andrei-tara/vector-db@0.1.4`. Transfer the resulting archive to the target project and run the following command.
+
+```sh
+npm install --offline --ignore-scripts --no-audit --no-fund ./andrei-tara-vector-db-0.1.4.tgz
+```
+
+Keep the tarball at this path for reinstalls.
 
 ## Search a collection
 
 Save as `search.cjs` and run `node search.cjs`. IDs are JavaScript BigInts. Tags are numbers.
 
 ```javascript
-const { DocumentCollection } = require("vector-db");
+const { DocumentCollection } = require("@andrei-tara/vector-db");
 const path = "help.vdbcol";
 const docs = require("node:fs").existsSync(path)
   ? new DocumentCollection(path)

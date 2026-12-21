@@ -1,6 +1,6 @@
 # Quickstart
 
-Use PyPI for Python and Maven Central for Java. Node.js and CLI users can download
+Use PyPI for Python, npm for Node.js and Maven Central for Java. Download the CLI from
 the [GitHub release](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3).
 Check [delivery status](package-delivery.md) for versions and supported platforms.
 
@@ -56,28 +56,19 @@ python search_docs.py
 
 ### 1. Install with npm
 
-Use Node.js 18+ in an empty project. The public Node.js SDK is distributed as a
-[GitHub tarball](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3).
-npm installs the file locally. There is no public npm release yet.
-
-1. Download the universal `.tgz` (the one without a platform suffix) and `UNIVERSAL-SDK-SHA256SUMS`.
-2. [Check its SHA-256](#download-vector-db) against the manifest, then save the verified tarball as `vector-db.tgz` in the project root.
-3. Run these commands. Skip `npm init -y` if the project already has a `package.json`.
+Use Node.js 18 or newer. Skip `npm init -y` if your project already has a `package.json`.
 
 ```sh
 npm init -y
-npm pkg set dependencies.vector-db=file:./vector-db.tgz
-npm install --offline --ignore-scripts --no-audit --no-fund
+npm install @andrei-tara/vector-db
 ```
 
-Keep the tarball for reinstalls. This local dependency name lets the example use
-`require("vector-db")` with the earlier archive. To try v0.1.4 features,
-[build the tarball locally](sdk.md#build-release-archives).
+The [npm package](https://www.npmjs.com/package/@andrei-tara/vector-db) includes the native libraries, model and TypeScript declarations. For disconnected machines, see [offline installation](#offline-nodejs-installation).
 
 ### 2. Save as `search-docs.cjs`
 
 ```javascript
-const { DocumentCollection } = require("vector-db");
+const { DocumentCollection } = require("@andrei-tara/vector-db");
 
 const path = "help-node.vdbcol";
 const docs = require("node:fs").existsSync(path)
@@ -190,8 +181,8 @@ The second query returns the planner passage. Replace the examples with your own
 ## Download Vector DB
 
 Choose the [v0.1.3 release assets](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3)
-for Node.js and the CLI. For Python 0.1.4, [download the matching PyPI wheel](https://pypi.org/project/vector-db-py/0.1.4/#files).
-For Java 0.1.4, [use Maven Central](#java). The GitHub v0.1.3 Python and Java archives use earlier package names.
+for the CLI or older SDKs. For Node.js 0.1.4, [use npm](#nodejs-and-typescript). For Python 0.1.4, [download the matching PyPI wheel](https://pypi.org/project/vector-db-py/0.1.4/#files).
+For Java 0.1.4, [use Maven Central](#java). The GitHub v0.1.3 SDK archives use earlier package names.
 
 | Platform | CLI | CPython 3.11+ wheel | Node.js tarball |
 | --- | --- | --- | --- |
@@ -219,6 +210,10 @@ python -m pip install --no-index --no-deps --find-links=. vector-db-py==0.1.4
 
 ### Offline Node.js installation
 
-Transfer the verified universal tarball or matching platform tarball, then follow
-[the local npm steps](#nodejs-and-typescript) in an empty project. If you already
-have other dependencies, npm also needs those dependencies cached for offline use.
+Run `npm pack @andrei-tara/vector-db@0.1.4` on a connected machine. Copy the archive to the offline project and run the following command.
+
+```sh
+npm install --offline --ignore-scripts --no-audit --no-fund ./andrei-tara-vector-db-0.1.4.tgz
+```
+
+Keep the archive for reinstalls. If your project has other dependencies, npm also needs those dependencies cached for offline use.

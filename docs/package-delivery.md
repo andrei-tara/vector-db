@@ -6,11 +6,11 @@ Checked on 21 December 2026. Versions differ by channel. The GitHub release tag 
 | --- | --- | --- |
 | Python 3.11+ | [PyPI 0.1.4](https://pypi.org/project/vector-db-py/0.1.4/) | `python -m pip install vector-db-py==0.1.4` then [import `vector_db`](quickstart.md#python) |
 | Java 17+ | [Maven Central 0.1.4](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.4/) | [Maven or Gradle](../bindings/java/README.md#install-from-maven-central) resolves `io.github.andrei-tara:vector-db:0.1.4` and JNA |
-| Node.js 18+ or TypeScript | [GitHub v0.1.3](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3) | [Install the verified tarball with npm](quickstart.md#nodejs-and-typescript) and use `require("vector-db")` |
+| Node.js 18+ and TypeScript | [npm 0.1.4](https://www.npmjs.com/package/@andrei-tara/vector-db) | `npm install @andrei-tara/vector-db` |
 | Command line | [GitHub v0.1.3](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3) | Extract the ZIP or tar.gz for your platform and [run a local query](quickstart.md#cli) |
 | C library and header | [Source build](sdk.md#build) | Link the [C SDK](sdk.md#sessions-and-c-integration) from your install prefix |
 
-**Node.js availability.** There is no verified public npm release of `vector-db` yet. The npm CLI can install a local file without contacting the registry. Use the [source build](sdk.md#build-release-archives) for the v0.1.4 flat batch API. Keep the archive alongside your project if the dependency uses a local path.
+**Node.js.** Import with `require("@andrei-tara/vector-db")`. Follow the [quickstart](quickstart.md#nodejs-and-typescript) for an example or [transfer the npm tarball](quickstart.md#offline-nodejs-installation) for offline installation.
 
 ## Which files should I download?
 
@@ -28,7 +28,7 @@ Verify the SHA-256 **before renaming or extracting** a file. Use [the matching m
 | --- | --- |
 | An earlier Python dependency no longer resolves | The old PyPI project was removed. Replace the dependency with `vector-db-py` and update imports to `vector_db`. Use [the tagged quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.3/docs/quickstart.md) only to reproduce the earlier GitHub build. |
 | pip reports no matching distribution | Run `python -m pip --version` and `python --version` in the same environment. Check the minimum Python version, OS, CPU and libc above. |
-| Node cannot find the module or addon | Confirm `npm ls vector-db` in the project directory. Check the local tarball path and `node -p "process.platform + ' ' + process.arch"`. Keep the addon beside its packaged shared library. |
+| Node cannot find the module or addon | Confirm `npm ls @andrei-tara/vector-db` in the project directory. Check the local tarball path and `node -p "process.platform + ' ' + process.arch"`. Keep the addon beside its packaged shared library. |
 | Java reports a missing JNA class | Resolve the Maven dependency with its runtime dependencies or use the standalone JAR. Replace the earlier artifact instead of loading both versions. Java imports remain under `io.github.andrei_tara.vectordb`. |
 | Java cannot load a native library | Check the JVM architecture and permission to extract and load libraries from the temporary directory. |
 | A checksum differs | Stop. Check the release tag and original filename, download the matching file and manifest again, and [report a persistent mismatch](https://github.com/andrei-tara/vector-db/issues). |

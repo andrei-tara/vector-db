@@ -27,7 +27,7 @@ def check_package_docs(wrapper, metadata):
     python = ROOT / "bindings/python"
     manifest = json.loads((wrapper / "package.json").read_text(encoding="utf-8"))
     source = json.loads((node / "package.json").read_text(encoding="utf-8"))
-    for field in ("homepage", "bugs", "repository", "keywords", "types", "license"):
+    for field in ("publishConfig", "homepage", "bugs", "repository", "keywords", "types", "license"):
         assert manifest[field] == source[field], field
     assert (wrapper / manifest["types"]).is_file()
     assert (wrapper / "README.md").read_text(encoding="utf-8") == (node / "README.md").read_text(encoding="utf-8")
@@ -52,8 +52,8 @@ def main():
               "linux": "linux-arm64-gnu" if platform.machine() == "aarch64" else "linux-x64-gnu"}[sys.platform]
     tag, _, _, library = PLATFORMS[target]
     node = shutil.which("node")
-    tarball, = dist.glob(f"vector-db-{target}-*.tgz")
-    universal, = dist.glob("vector-db-[0-9]*.tgz")
+    tarball, = dist.glob(f"andrei-tara-vector-db-{target}-*.tgz")
+    universal, = dist.glob("andrei-tara-vector-db-[0-9]*.tgz")
     portable, = dist.glob("*-py3-none-*universal2.*win_amd64.whl")
     native, = dist.glob(f"*-cp311-abi3-{tag}.whl")
     fallback, = dist.glob(f"*-py3-none-{tag}.whl")
@@ -65,7 +65,7 @@ def main():
         with TemporaryDirectory() as scratch:
             tmp = Path(scratch)
             verify(package, npm, node, None, tmp)
-            wrapper = tmp / "node/node_modules" / ("vector-db" if npm == universal else f"vector-db-{target}")
+            wrapper = tmp / "node/node_modules/@andrei-tara" / ("vector-db" if npm == universal else f"vector-db-{target}")
             check_licenses(wrapper)
             assert json.loads((wrapper / "package.json").read_text())["license"] == "Apache-2.0"
             metadata, = (tmp / "python").glob("*.dist-info")

@@ -10,7 +10,7 @@ Vector DB is an embedded database for vector and document search. Use the CLI to
 | --- | --- | --- |
 | Python 3.11+ | [PyPI 0.1.4](https://pypi.org/project/vector-db-py/) | `python -m pip install vector-db-py`, then `from vector_db import VectorDB` |
 | Java 17+ | [Maven Central 0.1.4](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.4/) | [Add the Maven or Gradle dependency](bindings/java/README.md#install-from-maven-central) |
-| Node.js 18+ | [GitHub archive v0.1.3](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3) | [Install the tarball with npm](docs/quickstart.md#nodejs-and-typescript) |
+| Node.js 18+ and TypeScript | [npm 0.1.4](https://www.npmjs.com/package/@andrei-tara/vector-db) | `npm install @andrei-tara/vector-db` |
 | CLI | [GitHub archives v0.1.3](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3) | [Choose a platform and verify the checksum](docs/quickstart.md#download-vector-db) |
 
 [Delivery status and supported platforms](docs/package-delivery.md) · [Migrating from v0.1.3](docs/sdk.md#registry-installation)

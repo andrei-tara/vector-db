@@ -64,9 +64,9 @@ def measure(root, mode, tmp):
                 cmd = [sys.executable, __file__, dest, root / 'data']
             env = dict(os.environ, PYTHONPATH=str(root / build / 'python'))
             if mode in ('node', 'flat'):
-                # Each version names its compiled addon after its npm package.
+                # The native addon filename omits the npm organization scope.
                 manifest = root / source / 'bindings/node/package.json'
-                name = json.loads(manifest.read_text(encoding='utf-8'))['name']
+                name = json.loads(manifest.read_text(encoding='utf-8'))['name'].rsplit('/', 1)[-1]
                 env['VDB_NODE_ADDON'] = str(root / build / (name + '.node'))
             workers.append(subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE,
                                             stdout=subprocess.PIPE, text=True))
