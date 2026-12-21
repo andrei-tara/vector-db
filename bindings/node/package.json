@@ -1,12 +1,23 @@
 {
   "name": "vector-db",
   "version": "0.1.4",
-  "description": "Node.js bindings for the embedded Vector DB C SDK",
+  "description": "Embedded vector database with offline document search, Blink-8M embeddings and TypeScript declarations",
   "license": "Apache-2.0",
   "repository": "github:andrei-tara/vector-db",
   "main": "index.cjs",
   "types": "index.d.ts",
   "engines": {
     "node": ">=18"
+  },
+  "keywords": [
+    "vector-database",
+    "semantic-search",
+    "embeddings",
+    "hnsw",
+    "offline"
+  ],
+  "homepage": "https://github.com/andrei-tara/vector-db/blob/packaging/v0.1.4-vector-db/docs/sdk.md",
+  "bugs": {
+    "url": "https://github.com/andrei-tara/vector-db/issues"
   }
 }

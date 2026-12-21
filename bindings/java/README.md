@@ -1,16 +1,14 @@
 # Vector DB for Java
 
-Use the [document search quickstart](../../docs/quickstart.md#java) with JDK 17 or later. The standalone JAR contains JNA and the Blink-8M engine for Windows x64, macOS Intel and Apple Silicon, and Linux x64 and ARM64 with glibc 2.28+. JNA extracts the matching library at startup. Use a writable temporary directory that permits native code execution.
+Search documents and numeric vectors with JDK 17 or newer. The library includes the native engine and Blink-8M. It supports Windows x64, macOS 11+ on Intel and Apple Silicon, and Linux x64 and ARM64 with glibc 2.28+.
 
-## Build and install locally
+## Install from Maven Central
 
-Stage the [four native install prefixes](../../docs/sdk.md#build-release-archives) with Blink-8M enabled. Java only needs the shared libraries. From the repository root, use Gradle 8.13 and JDK 17.
+Use [the published artifacts](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.4/) in an existing project. Maven and Gradle resolve JNA automatically. Keep the hyphen in the group ID and the underscore in Java imports.
 
-```sh
-gradle -p bindings/java build publishToMavenLocal
-```
+### Maven
 
-Pass `-PsdkInstalls=/absolute/path/to/prefixes` to override `build/sdk-installs`. The build tests document and vector search against the standalone JAR in `bindings/java/build/libs`. To use the regular JAR, resolve JNA transitively through Maven or Gradle. These coordinates require local publication.
+Add this dependency inside `<dependencies>` in `pom.xml`.
 
 ```xml
 <dependency>
@@ -20,15 +18,28 @@ Pass `-PsdkInstalls=/absolute/path/to/prefixes` to override `build/sdk-installs`
 </dependency>
 ```
 
+### Gradle
+
+In `build.gradle` use the following repository and dependency.
+
 ```groovy
-repositories {
-    mavenLocal()
-    mavenCentral()
-}
-dependencies {
-    implementation 'io.github.andrei-tara:vector-db:0.1.4'
-}
+repositories { mavenCentral() }
+dependencies { implementation 'io.github.andrei-tara:vector-db:0.1.4' }
 ```
+
+The [document search quickstart](../../docs/quickstart.md#java) includes a runnable application. JNA extracts the matching library at startup. Use a writable temporary directory that permits native code execution.
+
+## Build and install locally
+
+For source development, stage the [four native install prefixes](../../docs/sdk.md#build-release-archives) with Blink-8M enabled. From the repository root, run the following with Gradle 8.13 and JDK 17.
+
+```sh
+gradle -p bindings/java build publishToMavenLocal
+```
+
+Use `-PsdkInstalls=/absolute/path/to/prefixes` for a custom location. To test the local publication, add `mavenLocal()` before `mavenCentral()` in a separate test project. Remove it before verifying a public release.
+
+For offline use, the standalone JAR in `bindings/java/build/libs` includes JNA. The regular Maven library JAR requires JNA on the runtime classpath. A missing `com/sun/jna/Pointer` usually means the regular JAR was used on its own.
 
 ## Search vectors
 

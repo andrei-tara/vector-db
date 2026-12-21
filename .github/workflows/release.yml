@@ -134,4 +134,19 @@ jobs:
           version=${jar[0]#vector-db-}
           version=${version%-standalone.jar}
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release create "v$version" --draft --target "$GITHUB_SHA" --title "Vector DB v$version" --notes "Verified SDK and CLI archives" ./*
+          guide="https://github.com/$GH_REPO/blob/$GITHUB_SHA/docs"
+          notes=$(cat <<EOF
+          ## Install Vector DB
+          Read the [quickstart]($guide/quickstart.md) and [package delivery guide]($guide/package-delivery.md) for registry availability, upgrade instructions and offline installation.
+
+          | Download | Choose | SHA-256 manifest |
+          | --- | --- | --- |
+          | CLI with examples | ZIP on Windows or tar.gz on macOS and Linux | SHA256SUMS |
+          | Python or Node.js | Platform wheel or platform tarball | SDK-SHA256SUMS |
+          | Python or Node.js | Multi-platform wheel or universal tarball | UNIVERSAL-SDK-SHA256SUMS |
+          | Java 17+ | Standalone JAR with JNA | JAVA-SDK-SHA256SUMS |
+
+          Check the original filename and SHA-256 before extracting. Source archives require compilation.
+          EOF
+          )
+          gh release create "v$version" --draft --target "$GITHUB_SHA" --title "Vector DB v$version" --notes "$notes" ./*

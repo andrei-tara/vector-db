@@ -21,8 +21,14 @@ def cli_archive(out, target, prefix, version):
         shutil.copy(BLINK_LICENSE, folder)
         for file in (ROOT / "tests/fixtures/document-search").glob("*.txt"):
             shutil.copy(file, folder / "examples")
+        command = r".\vector-db.exe" if windows else "./vector-db"
         (folder / "README.txt").write_text(
-            f"Vector DB {version} with offline Blink-8M\n"
+            f"Vector DB {version} with offline Blink-8M ({target})\n\n"
+            "Open a terminal in this extracted directory and run the following command.\n\n"
+            f'{command} search-docs --builtin 1 128 "How does a database recover after an incomplete log write?" '
+            "examples/recovery.txt examples/planner.txt\n\n"
+            "Expect a passage from examples/recovery.txt. Use your own UTF-8 paths to search other files.\n"
+            "See LICENSE and blink-8m.LICENSE for terms.\n"
             f"https://github.com/andrei-tara/vector-db/blob/v{version}/docs/quickstart.md#cli\n",
             encoding="utf-8")
         return Path(shutil.make_archive(str(out / name), "zip" if windows else "gztar", scratch, name))

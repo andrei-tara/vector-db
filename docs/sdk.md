@@ -8,13 +8,12 @@ the CLI and supports reusable read sessions.
 ## Registry installation
 
 Install [`vector-db-py` from PyPI](https://pypi.org/project/vector-db-py/0.1.4/) and import `vector_db`.
-Use the [v0.1.3 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.3/docs/quickstart.md)
-for earlier downloads, or [build the SDK archives](#build-release-archives) to test locally.
+Check [delivery status](package-delivery.md) before choosing an archive, or [build the SDK archives](#build-release-archives) to test locally.
 
-| Client | v0.1.4 installation |
+| Client | Installation |
 | --- | --- |
-| Python 3.10+ | `python -m pip install vector-db-py==0.1.4` |
-| Node.js 18+ | [Install the local tarball](quickstart.md#nodejs-and-typescript) |
+| Python 3.11+ | `python -m pip install vector-db-py==0.1.4` |
+| Node.js 18+ | [Install the v0.1.3 GitHub tarball with npm](quickstart.md#nodejs-and-typescript) or build v0.1.4 locally |
 | Java 17+ | `implementation("io.github.andrei-tara:vector-db:0.1.4")` with `mavenCentral()` |
 
 **Migrating from v0.1.3.** Update Python imports to `from vector_db import VectorDB`
@@ -24,7 +23,7 @@ The CLI command stays `vector-db`.
 
 On compatible CPython 3.11+ installations, pip prefers the native extension.
 The Java dependency includes the native engines and resolves JNA transitively.
-See the [Maven XML and Gradle examples](../bindings/java/README.md#build-and-install-locally).
+See the [Maven XML and Gradle examples](../bindings/java/README.md#install-from-maven-central).
 
 ## Install SDK archives offline
 
@@ -366,7 +365,7 @@ compaction, and reopening across the two SDKs.
 
 ### Prepare packages for PyPI and npm
 
-Use the same four install prefixes as the universal build. Start with an empty output directory to keep other release files out of the upload.
+Follow the [release checklist](package-delivery.md#release-checklist) before publishing. Use the same four install prefixes as the universal build. Start with an empty output directory to keep other release files out of the upload.
 
 ```sh
 python3 tools/package_sdks.py registry build/sdk-installs build/registry
@@ -374,18 +373,18 @@ python3 -m twine check --strict build/registry/*.whl
 npm publish --dry-run --access public build/registry/vector-db-0.1.4.tgz
 ```
 
-The registry build produces one portable wheel per platform, an additional stable ABI wheel for each platform built with the extension, and one universal npm package. pip prefers the stable ABI wheel on supported interpreters. Run the verification script on each supported platform with its matching wheel and the universal tarball. Once authenticated with both registries, release maintainers can publish the verified files.
+The registry build produces one portable wheel per platform, an additional stable ABI wheel for each platform built with the extension, and one universal npm package. pip prefers the stable ABI wheel on supported interpreters. Run the verification script on each supported platform with its matching wheel and the universal tarball. The commands below are for maintainers preparing a new version. Publish each registry independently. Never upload an already published version. Replace the tarball version with the new version before running npm.
 
 ```sh
 python3 -m twine upload build/registry/*.whl
-npm publish --access public build/registry/vector-db-0.1.4.tgz
+npm publish --access public build/registry/vector-db-VERSION.tgz
 ```
 
-After publication, verify in a clean virtual environment and a fresh Node.js project.
+Only after confirming each registry lists the intended release, verify that exact version in a clean virtual environment and a fresh Node.js project. Replace VERSION below.
 
 ```sh
-python -m pip install vector-db-py==0.1.4
-npm install vector-db@0.1.4
+python -m pip install vector-db-py==VERSION
+npm install vector-db@VERSION
 ```
 
 ### Prepare the Maven Central bundle

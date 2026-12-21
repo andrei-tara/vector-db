@@ -53,18 +53,10 @@ def wheel(output, libraries, *, prefer_extension=True):
         f"License-Expression: {project['license']}\n"
         "License-File: LICENSE\n"
         "License-File: blink-8m.LICENSE\n"
-        "Project-URL: Source, https://github.com/andrei-tara/vector-db\n"
-        "Description-Content-Type: text/markdown\n\n"
-        "# Vector DB for Python\n\n"
-        "Search documents locally with the bundled native engine and Blink-8M. "
-        "No server, API key, or separate model download is required.\n\n"
-        f"Install with `python -m pip install {name}`.\n\n"
-        "```python\n"
-        f"from {module} import DocumentCollection\n\n"
-        'with DocumentCollection.create("example.vdbcol") as docs:\n'
-        '    docs.upsert(1, "Restore the database from a backup.")\n'
-        '    print(docs.search("restore", k=1)[0].passage)\n'
-        "```\n"
+        f"Keywords: {','.join(project['keywords'])}\n"
+        + "".join(f"Project-URL: {label}, {url}\n" for label, url in project["urls"].items())
+        + "Description-Content-Type: text/markdown\n\n"
+        + (python / project["readme"]).read_text(encoding="utf-8")
     )
     wheel_metadata = (
         "Wheel-Version: 1.0\nGenerator: Vector DB\nRoot-Is-Purelib: false\n"
@@ -115,7 +107,7 @@ def npm_package(output, libraries):
         # npm also checks libc on macOS and Windows for multi-OS packages.
         if manifest["os"] == ["linux"]:
             manifest["libc"] = ["glibc"]
-        for file in (bindings / "index.cjs", bindings / "index.d.ts", LICENSE, BLINK_LICENSE):
+        for file in (bindings / "index.cjs", bindings / "index.d.ts", bindings / "README.md", LICENSE, BLINK_LICENSE):
             shutil.copyfile(file, stage / file.name)
         for target, library in libraries.items():
             directory = stage / "native" / target if universal else stage

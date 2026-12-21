@@ -6,9 +6,14 @@ Vector DB is an embedded database for vector and document search. Use the CLI to
 
 ## Quickstart
 
-Install [Vector DB for Python](https://pypi.org/project/vector-db-py/) with `python -m pip install vector-db-py`, then use `from vector_db import VectorDB`. See the
-[package migration guide](docs/sdk.md#registry-installation) for the new names.
-For earlier installations, follow the [v0.1.3 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.3/docs/quickstart.md).
+| Client | Available package | Get started |
+| --- | --- | --- |
+| Python 3.11+ | [PyPI 0.1.4](https://pypi.org/project/vector-db-py/) | `python -m pip install vector-db-py`, then `from vector_db import VectorDB` |
+| Java 17+ | [Maven Central 0.1.4](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.4/) | [Add the Maven or Gradle dependency](bindings/java/README.md#install-from-maven-central) |
+| Node.js 18+ | [GitHub archive v0.1.3](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3) | [Install the tarball with npm](docs/quickstart.md#nodejs-and-typescript) |
+| CLI | [GitHub archives v0.1.3](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3) | [Choose a platform and verify the checksum](docs/quickstart.md#download-vector-db) |
+
+[Delivery status and supported platforms](docs/package-delivery.md) · [Migrating from v0.1.3](docs/sdk.md#registry-installation)
 
 [Build a searchable help center](docs/quickstart.md) in Python, Node.js, or Java. Add two documents, search by meaning, then reopen the collection from disk. The model runs locally without an API key or server.
 

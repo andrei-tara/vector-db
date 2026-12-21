@@ -1,8 +1,8 @@
 # Quickstart
 
-Install [v0.1.4 from PyPI](https://pypi.org/project/vector-db-py/0.1.4/) for Python.
-For Node.js and the standalone Java example, use [locally built archives](sdk.md#build-release-archives).
-See [registry installation](sdk.md#registry-installation) for Maven Central and migration instructions.
+Use PyPI for Python and Maven Central for Java. Node.js and CLI users can download
+the [GitHub release](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3).
+Check [delivery status](package-delivery.md) for versions and supported platforms.
 
 Build a searchable help center with two documents. Ask how to restore a database and get back the backup instructions. Vector DB embeds the text locally with Blink-8M and saves it in a collection file. You can disconnect after installation.
 
@@ -10,7 +10,7 @@ Build a searchable help center with two documents. Ask how to restore a database
 
 Choose one SDK and follow its three steps in an empty directory. Each example uses the same data and query.
 
-[Python 3.10+](#python) · [Node.js 18+ and TypeScript](#nodejs-and-typescript) · [Java 17+](#java)
+[Python 3.11+](#python) · [Node.js 18+ and TypeScript](#nodejs-and-typescript) · [Java 17+](#java)
 
 To search existing files, use the [CLI](#cli). For an offline machine, [download the archives](#download-vector-db) first.
 
@@ -18,12 +18,12 @@ To search existing files, use the [CLI](#cli). For an offline machine, [download
 
 ### 1. Install with pip
 
-Use Python 3.10 or newer in a virtual environment. On supported CPython 3.11+
+Use Python 3.11 or newer in a virtual environment. On supported CPython 3.11+
 systems, pip automatically selects the native extension. For offline setup,
 see [offline Python installation](#offline-python-installation).
 
 ```sh
-python -m pip install vector-db-py
+python -m pip install vector-db-py==0.1.4
 ```
 
 ### 2. Save as `search_docs.py`
@@ -56,12 +56,23 @@ python search_docs.py
 
 ### 1. Install with npm
 
-Copy the universal tarball to your project directory. Use Node.js 18 or newer. Skip `npm init` if you already have a project.
+Use Node.js 18+ in an empty project. The public Node.js SDK is distributed as a
+[GitHub tarball](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3).
+npm installs the file locally. There is no public npm release yet.
+
+1. Download the universal `.tgz` (the one without a platform suffix) and `UNIVERSAL-SDK-SHA256SUMS`.
+2. [Check its SHA-256](#download-vector-db) against the manifest, then save the verified tarball as `vector-db.tgz` in the project root.
+3. Run these commands. Skip `npm init -y` if the project already has a `package.json`.
 
 ```sh
 npm init -y
-npm install ./vector-db-0.1.4.tgz
+npm pkg set dependencies.vector-db=file:./vector-db.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund
 ```
+
+Keep the tarball for reinstalls. This local dependency name lets the example use
+`require("vector-db")` with the earlier archive. To try v0.1.4 features,
+[build the tarball locally](sdk.md#build-release-archives).
 
 ### 2. Save as `search-docs.cjs`
 
@@ -93,18 +104,25 @@ node search-docs.cjs
 
 ## Java
 
-### 1. Get the JAR
+### 1. Resolve the library from Maven Central
 
-Use JDK 17 or newer. [Build the standalone JAR](../bindings/java/README.md) and place `vector-db-0.1.4-standalone.jar` beside `SearchDocs.java`. The JAR includes JNA, Blink-8M, and the native libraries for all four targets.
+Use JDK 17+ and Gradle 8.13. In an empty directory, create an empty `settings.gradle` and save this as `build.gradle`. Existing projects can use the [Maven XML or Gradle dependency](../bindings/java/README.md#install-from-maven-central) directly.
 
-### 2. Save as `SearchDocs.java`
+```groovy
+plugins { id 'application' }
+repositories { mavenCentral() }
+dependencies { implementation 'io.github.andrei-tara:vector-db:0.1.4' }
+application { mainClass = 'SearchDocs' }
+```
+
+### 2. Save as `src/main/java/SearchDocs.java`
 
 ```java
 import io.github.andrei_tara.vectordb.DocumentCollection;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-class SearchDocs {
+public class SearchDocs {
     public static void main(String[] args) {
         Path path = Path.of("help-java.vdbcol");
         try (var docs = Files.exists(path) ? new DocumentCollection(path) : DocumentCollection.create(path)) {
@@ -123,10 +141,10 @@ class SearchDocs {
 ### 3. Run the search
 
 ```sh
-java --enable-native-access=ALL-UNNAMED -cp vector-db-0.1.4-standalone.jar SearchDocs.java
+gradle run
 ```
 
-[Check the result](#understand-the-result) · [Use Maven or Gradle locally](../bindings/java/README.md)
+[Check the result](#understand-the-result) · [Standalone JAR and local builds](../bindings/java/README.md#build-and-install-locally)
 
 ## Understand the result
 
@@ -171,9 +189,9 @@ The second query returns the planner passage. Replace the examples with your own
 
 ## Download Vector DB
 
-Use the universal Python wheel or Node.js tarball. Each covers all four targets below and selects the bundled native library automatically. Both archives are about 137 MiB. `UNIVERSAL-SDK-SHA256SUMS` · [Build the universal archives](sdk.md#build-release-archives)
-
-For the CLI or a smaller SDK download, choose the matching build target. The macOS CLI and SDKs contain both Apple Silicon and Intel code. The Linux binaries require glibc 2.28 or newer.
+Choose the [v0.1.3 release assets](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3)
+for Node.js and the CLI. For Python 0.1.4, [download the matching PyPI wheel](https://pypi.org/project/vector-db-py/0.1.4/#files).
+For Java 0.1.4, [use Maven Central](#java). The GitHub v0.1.3 Python and Java archives use earlier package names.
 
 | Platform | CLI | CPython 3.11+ wheel | Node.js tarball |
 | --- | --- | --- | --- |
@@ -182,15 +200,18 @@ For the CLI or a smaller SDK download, choose the matching build target. The mac
 | Linux x64 | tar.gz | manylinux x86_64 | linux-x64-gnu |
 | Linux ARM64 | tar.gz | manylinux aarch64 | linux-arm64-gnu |
 
-For Python 3.10 or other interpreters, use the universal wheel or the smaller `py3-none` wheel for your platform.
-
-Compare the SHA-256 of your download with its entry in SHA256SUMS for the CLI or SDK-SHA256SUMS for the platform-specific SDKs. Pass the file path to `shasum -a 256` on macOS, `sha256sum` on Linux, or `Get-FileHash -Algorithm SHA256` in PowerShell.
-
-For Java, use the [standalone JAR](#java) on all four platforms.
+Use macOS 11+ or Linux with glibc 2.28+. For GitHub releases match the **original filename**
+against `SHA256SUMS` for CLI archives, `SDK-SHA256SUMS` for platform SDKs,
+`UNIVERSAL-SDK-SHA256SUMS` for universal Python and Node.js archives, or
+`JAVA-SDK-SHA256SUMS` for the standalone JAR. For PyPI, use the wheel's file details.
+Run `shasum -a 256 FILE` on macOS, `sha256sum FILE` on Linux or
+`Get-FileHash FILE -Algorithm SHA256` in PowerShell. Stop if the SHA-256 values differ.
 
 ### Offline Python installation
 
-From the directory containing the wheel, run the following command. pip selects the compatible wheel.
+On a connected machine with the same OS, architecture and Python version, run
+`python -m pip download --only-binary=:all: --no-deps vector-db-py==0.1.4`.
+Transfer the verified wheel to the offline machine. From the wheel directory, run the following command.
 
 ```sh
 python -m pip install --no-index --no-deps --find-links=. vector-db-py==0.1.4
@@ -198,10 +219,6 @@ python -m pip install --no-index --no-deps --find-links=. vector-db-py==0.1.4
 
 ### Offline Node.js installation
 
-Copy the universal tarball to your Node.js project directory and install offline.
-
-```sh
-npm install --offline --ignore-scripts --no-audit --no-fund ./vector-db-0.1.4.tgz
-```
-
-To use a platform-specific tarball instead, save it as `vector-db.tgz`. Run `npm pkg set dependencies.vector-db=file:./vector-db.tgz`, then run `npm install --offline --ignore-scripts --no-audit --no-fund`. This gives both packages the same import name in the application.
+Transfer the verified universal tarball or matching platform tarball, then follow
+[the local npm steps](#nodejs-and-typescript) in an empty project. If you already
+have other dependencies, npm also needs those dependencies cached for offline use.

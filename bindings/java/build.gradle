@@ -56,6 +56,10 @@ publishing {
                 name = 'Vector DB'
                 description = 'Embedded vector and document search for Java with native libraries and offline Blink-8M.'
                 url = 'https://github.com/andrei-tara/vector-db'
+                issueManagement {
+                    system = 'GitHub'
+                    url = 'https://github.com/andrei-tara/vector-db/issues'
+                }
                 developers {
                     developer {
                         id = 'andrei-tara'

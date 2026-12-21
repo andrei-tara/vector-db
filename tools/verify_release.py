@@ -9,6 +9,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tomllib
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
@@ -19,6 +20,25 @@ from verify_sdk_packages import verify
 def check_licenses(directory):
     for name, source in [("LICENSE", ROOT / "LICENSE"), ("blink-8m.LICENSE", ROOT / "models/blink-8m.LICENSE")]:
         assert (directory / name).read_text(encoding="utf-8") == source.read_text(encoding="utf-8"), name
+
+
+def check_package_docs(wrapper, metadata):
+    node = ROOT / "bindings/node"
+    python = ROOT / "bindings/python"
+    manifest = json.loads((wrapper / "package.json").read_text(encoding="utf-8"))
+    source = json.loads((node / "package.json").read_text(encoding="utf-8"))
+    for field in ("homepage", "bugs", "repository", "keywords", "types", "license"):
+        assert manifest[field] == source[field], field
+    assert (wrapper / manifest["types"]).is_file()
+    assert (wrapper / "README.md").read_text(encoding="utf-8") == (node / "README.md").read_text(encoding="utf-8")
+
+    project = tomllib.loads((python / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    info = BytesParser().parsebytes((metadata / "METADATA").read_bytes())
+    assert info["Description-Content-Type"] == "text/markdown"
+    assert info["Version"] == project["version"] == manifest["version"]
+    assert set(info.get_all("Project-URL", [])) == {f"{k}, {v}" for k, v in project["urls"].items()}
+    assert info.get_payload(decode=True).decode("utf-8") == (python / project["readme"]).read_text(encoding="utf-8")
+    return info
 
 
 def main():
@@ -50,7 +70,7 @@ def main():
             assert json.loads((wrapper / "package.json").read_text())["license"] == "Apache-2.0"
             metadata, = (tmp / "python").glob("*.dist-info")
             check_licenses(metadata / "licenses")
-            info = BytesParser().parsebytes((metadata / "METADATA").read_bytes())
+            info = check_package_docs(wrapper, metadata)
             assert info["Name"] == "vector-db-py"
             assert package.name.startswith(f"vector_db_py-{info['Version']}-")
             assert (tmp / "python/vector_db/__init__.py").is_file()

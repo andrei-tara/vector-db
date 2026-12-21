@@ -8,8 +8,19 @@ import java.nio.file.Path;
 import java.util.*;
 import static io.github.andrei_tara.vectordb.Engine.*;
 
+/** File-backed store for fixed-dimensional float vectors. Use a read session to search. */
 public final class VectorDB {
+    /**
+     * Snapshot statistics.
+     * @param dimensions coordinates per vector
+     * @param records number of vectors
+     */
     public record DatabaseInfo(long dimensions, long records) {}
+    /**
+     * A nearest neighbor.
+     * @param id vector identifier
+     * @param squaredDistance squared Euclidean distance to the query
+     */
     public record SearchHit(long id, double squaredDistance) {}
 
     private static final Cleaner CLEANER = Cleaner.create();
@@ -17,16 +28,36 @@ public final class VectorDB {
     private Pointer writer;
     private Cleaner.Cleanable cleanup;
 
+    /**
+     * Select the file to create or open.
+     * @param path database path
+     */
     public VectorDB(Path path) { this.path = path.toAbsolutePath(); }
+    /** @return absolute database path */
     public Path path() { return path; }
 
+    /**
+     * Create an empty vector database.
+     * @param dimensions positive number of coordinates per vector
+     */
     public void create(int dimensions) {
         if (dimensions <= 0) throw new IllegalArgumentException("dimensions must be positive");
         check(API.vdb_sdk_create(Engine.path(path), dimensions));
     }
 
+    /**
+     * Append a vector with tag zero.
+     * @param id unique vector identifier
+     * @param vector coordinates matching the database dimension
+     */
     public void add(long id, float[] vector) { add(id, vector, 0); }
 
+    /**
+     * Append a tagged vector.
+     * @param id unique vector identifier
+     * @param vector coordinates matching the database dimension
+     * @param tag application-defined category
+     */
     public synchronized void add(long id, float[] vector, int tag) {
         if (vector.length == 0) throw new IllegalArgumentException("Empty vector");
         ensureWriter();
@@ -37,8 +68,19 @@ public final class VectorDB {
         }
     }
 
+    /**
+     * Append a group of vectors with tag zero using one sync.
+     * @param ids nonempty array of unique identifiers
+     * @param vectors one row per identifier
+     */
     public void addBatch(long[] ids, float[][] vectors) { addBatch(ids, vectors, null); }
 
+    /**
+     * Append a group with one sync. An I/O failure may leave a complete prefix.
+     * @param ids nonempty array of unique identifiers
+     * @param vectors one row per identifier
+     * @param tags one category per row, or {@code null} for zero tags
+     */
     public synchronized void addBatch(long[] ids, float[][] vectors, int[] tags) {
         if (ids.length == 0 || ids.length != vectors.length || (tags != null && tags.length != ids.length))
             throw new IllegalArgumentException("Expected a nonempty batch and one row per ID");
@@ -74,12 +116,23 @@ public final class VectorDB {
         cleanup = null;
     }
 
+    /**
+     * Open an exact-search snapshot.
+     * @return a snapshot to close after use
+     */
     public ReadSession readSession() { return readSession(0, false); }
 
+    /**
+     * Open a snapshot for repeated searches.
+     * @param ef zero for exact search or positive for HNSW search breadth
+     * @param reorderGraph whether to reorder the HNSW graph for locality
+     * @return a snapshot to close after use
+     */
     public ReadSession readSession(int ef, boolean reorderGraph) {
         return new ReadSession(path, ef, reorderGraph);
     }
 
+    /** Read a stable snapshot. Call {@link #refresh()} to see subsequent writes. */
     public static final class ReadSession implements AutoCloseable {
         private static final int HIT_BYTES = 16;
         private final LongByReference written = new LongByReference();
@@ -99,6 +152,7 @@ public final class VectorDB {
             return handle;
         }
 
+        /** @return current snapshot dimensions and row count */
         public synchronized DatabaseInfo info() {
             Pointer reader = active();
             if (snapshot == null) {
@@ -110,15 +164,37 @@ public final class VectorDB {
             return snapshot;
         }
 
+        /**
+         * Reload the snapshot after writes.
+         * @return updated snapshot statistics
+         */
         public synchronized DatabaseInfo refresh() {
             check(API.vdb_sdk_refresh(active()));
             snapshot = null;
             return info();
         }
 
+        /**
+         * Search for up to five neighbors.
+         * @param query coordinates matching the snapshot dimension
+         * @return nearest matches ordered by increasing squared distance
+         */
         public List<SearchHit> search(float[] query) { return search(query, 5); }
+        /**
+         * Search all categories.
+         * @param query coordinates matching the snapshot dimension
+         * @param k positive maximum number of hits
+         * @return nearest matches ordered by increasing squared distance
+         */
         public List<SearchHit> search(float[] query, int k) { return search(query, k, null); }
 
+        /**
+         * Search the snapshot with an optional tag filter.
+         * @param query coordinates matching the snapshot dimension
+         * @param k positive maximum number of hits
+         * @param tag required category, or {@code null} to search all categories
+         * @return nearest matches ordered by increasing squared distance
+         */
         public synchronized List<SearchHit> search(float[] query, int k, Integer tag) {
             if (k <= 0) throw new IllegalArgumentException("k must be positive");
             DatabaseInfo snapshot = info();
