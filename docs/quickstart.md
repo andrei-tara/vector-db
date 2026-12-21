@@ -1,7 +1,7 @@
 # Quickstart
 
 Use PyPI for Python, npm for Node.js and Maven Central for Java. Download the CLI from
-the [GitHub release](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3).
+the [GitHub release](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4).
 Check [delivery status](package-delivery.md) for versions and supported platforms.
 
 Build a searchable help center with two documents. Ask how to restore a database and get back the backup instructions. Vector DB embeds the text locally with Blink-8M and saves it in a collection file. You can disconnect after installation.
@@ -33,13 +33,13 @@ from pathlib import Path
 from vector_db import DocumentCollection
 
 path = Path("help.vdbcol")
-open_docs = DocumentCollection if path.exists() else DocumentCollection.create
-with open_docs(path) as docs:
+collection = DocumentCollection(path) if path.exists() else DocumentCollection.create(path)
+with collection as docs:
     docs.upsert(101, "Restore the database from a scheduled backup.", tag=7)
     docs.upsert(102, "Reset your password using your recovery email.", tag=8)
 
 with DocumentCollection(path) as docs:
-    hit, = docs.search("How do I restore a database backup?", k=1)
+    hit = docs.search("How do I restore a database backup?", k=1)[0]
     print(hit.id, hit.passage)
     # 101 Restore the database from a scheduled backup.
 ```
@@ -135,7 +135,7 @@ public class SearchDocs {
 gradle run
 ```
 
-[Check the result](#understand-the-result) · [Standalone JAR and local builds](../bindings/java/README.md#build-and-install-locally)
+[Check the result](#understand-the-result) · [Standalone JAR](../bindings/java/README.md#run-without-a-build-tool)
 
 ## Understand the result
 
@@ -180,9 +180,9 @@ The second query returns the planner passage. Replace the examples with your own
 
 ## Download Vector DB
 
-Choose the [v0.1.3 release assets](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3)
-for the CLI or older SDKs. For Node.js 0.1.4, [use npm](#nodejs-and-typescript). For Python 0.1.4, [download the matching PyPI wheel](https://pypi.org/project/vector-db-py/0.1.4/#files).
-For Java 0.1.4, [use Maven Central](#java). The GitHub v0.1.3 SDK archives use earlier package names.
+Choose the [v0.1.4 release assets](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4)
+for the CLI and offline SDKs. For Node.js 0.1.4, [use npm](#nodejs-and-typescript). For Python 0.1.4, [download the matching PyPI wheel](https://pypi.org/project/vector-db-py/0.1.4/#files).
+For Java 0.1.4, [use Maven Central](#java). The [standalone JAR](../bindings/java/README.md#run-without-a-build-tool) includes JNA.
 
 | Platform | CLI | CPython 3.11+ wheel | Node.js tarball |
 | --- | --- | --- | --- |

@@ -54,8 +54,8 @@ publishing {
             from components.java
             pom {
                 name = 'Vector DB'
-                description = 'Embedded vector and document search for Java with native libraries and offline Blink-8M.'
-                url = 'https://github.com/andrei-tara/vector-db'
+                description = 'Search local documents and vectors in Java 17+. Includes native libraries and the Blink-8M model for offline search.'
+                url = 'https://github.com/andrei-tara/vector-db/tree/main/bindings/java'
                 issueManagement {
                     system = 'GitHub'
                     url = 'https://github.com/andrei-tara/vector-db/issues'

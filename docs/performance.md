@@ -41,7 +41,7 @@ Each warm and mixed trial used 48 alternating pairs of 2,048 searches at
 each setting (ef 34 and 96). Sustained mixed trials used six pairs lasting
 at least four seconds per window, so those estimates are less precise.
 A concurrent writer synced eight rows at a time and paused for 2 ms between
-batches in mixed trials. Both readers met the recall targets after refresh.
+batches in mixed trials. [The Python benchmark](../tools/bench_mixed.py) times searches against a fixed 50,000-row snapshot. The writer adds synthetic rows far from the queries. Readers refresh only after timing ends and meet the recall targets against the original reference IDs. These trials do not measure refresh pauses, visibility of nearby inserts or long-running service latency.
 The tables show separate medians per build. Paired changes use the median
 of within-pair ratios, which can differ in direction from the ratio of the
 medians. Intervals use 10,000 percentile bootstrap resamples of pairs.
@@ -53,7 +53,7 @@ medians. Intervals use 10,000 percentile bootstrap resamples of pairs.
 
 ### Automated performance checks
 
-On each push to `perf/v0.1.4`, [Paired performance](../.github/workflows/performance.yml)
+On pushes to `perf/v0.1.4` and `packaging/v0.1.4-vector-db`, [Paired performance](../.github/workflows/performance.yml)
 builds the pinned baseline and the branch on one Ubuntu runner. It compares
 48 batches per input format, 16 refresh pairs and 16 warm and mixed pairs
 per setting. It uses a seeded 50,000-row synthetic fixture with eight

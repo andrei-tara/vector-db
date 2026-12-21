@@ -7,7 +7,7 @@ the CLI and supports reusable read sessions.
 
 ## Registry installation
 
-Install [`vector-db-py` from PyPI](https://pypi.org/project/vector-db-py/0.1.4/) and import `vector_db`.
+Follow the [quickstart](quickstart.md) to save and search your first document in Python, Node.js or Java.
 Check [delivery status](package-delivery.md) before choosing an archive, or [build the SDK archives](#build-release-archives) to test locally.
 
 | Client | Installation |
@@ -29,7 +29,7 @@ See the [Maven XML and Gradle examples](../bindings/java/README.md#install-from-
 
 Install the universal Python wheel or Node.js tarball to use the same archive across Windows x64, macOS, Linux x64, and Linux ARM64. See the [offline Python](quickstart.md#offline-python-installation) and [offline Node.js](quickstart.md#offline-nodejs-installation) instructions. For a platform-specific Node.js build, append its target to the import name, for example `require("@andrei-tara/vector-db-macos-universal")`. Both package formats contain the C engine and Blink-8M.
 
-For Java, use the [standalone JAR](quickstart.md#java) or [build a local Maven package](../bindings/java/README.md).
+For Java, use the [standalone JAR](../bindings/java/README.md#run-without-a-build-tool) or [build a local Maven package](../bindings/java/README.md).
 
 See the [API reference links](README.md#api-reference) for Python, TypeScript, and C signatures.
 
@@ -174,7 +174,7 @@ remains available. Refresh existing readers to see new rows.
 
 ### Durable batch writes
 
-Version 0.1.3 adds explicit group commit. Use the same database
+Batch writes share one sync per call. Use the same database
 handle for successive groups. For example, on a new three-dimensional store
 choose the call for your language.
 
@@ -190,7 +190,7 @@ db.addBatch([101n, 102n], [[1, 0, 0], [0, 1, 0]], { tags: [7, 8] })
 db.addBatch(new long[]{101, 102}, new float[][]{{1, 0, 0}, {0, 1, 0}}, new int[]{7, 8});
 ```
 
-In the v0.1.4 development build, Node.js also accepts a single row-major
+Since v0.1.4, Node.js also accepts a single row-major
 `Float32Array`. Each ID must have the same number of components. Pass
 `BigUint64Array` IDs and `Uint32Array` tags to avoid converting ordinary
 JavaScript values. Keep these buffers unchanged until the call returns.
@@ -275,7 +275,10 @@ for long-running queries on a request-serving path.
 Exact search is the session default. Set `ef` to a positive value to
 select HNSW. Within an HNSW session, `reorder_graph=True` in Python
 or `reorderGraph: true` in Node.js enables the persisted reordered layout.
-Call `refresh()` after writes to see the latest committed snapshot.
+Call `refresh()` after writes to see the latest committed snapshot. Refresh can read the entire log and temporarily hold two graphs. Measure refresh time separately from warm search latency.
+
+The 95% and 99% recall targets apply to approximate vector search. Editable text collections scan passages exactly. Recall@10 is the average fraction of the exact ten nearest neighbors found by approximate search. To tune HNSW, compare the top ten IDs against exact search on representative queries. Try several `ef` values and verify the chosen setting on fresh queries, including your common tag filters. The values 34 and 96 in the [50,000-vector benchmark](performance.md#v014-isolated-linux-comparison) are specific to that dataset.
+
 Separate sessions can search concurrently. Serialize operations on a
 single session.
 

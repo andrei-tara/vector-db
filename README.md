@@ -11,7 +11,7 @@ Vector DB is an embedded database for vector and document search. Use the CLI to
 | Python 3.11+ | [PyPI 0.1.4](https://pypi.org/project/vector-db-py/) | `python -m pip install vector-db-py`, then `from vector_db import VectorDB` |
 | Java 17+ | [Maven Central 0.1.4](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.4/) | [Add the Maven or Gradle dependency](bindings/java/README.md#install-from-maven-central) |
 | Node.js 18+ and TypeScript | [npm 0.1.4](https://www.npmjs.com/package/@andrei-tara/vector-db) | `npm install @andrei-tara/vector-db` |
-| CLI | [GitHub archives v0.1.3](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3) | [Choose a platform and verify the checksum](docs/quickstart.md#download-vector-db) |
+| CLI | [GitHub archives v0.1.4](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4) | [Choose a platform and verify the checksum](docs/quickstart.md#download-vector-db) |
 
 [Delivery status and supported platforms](docs/package-delivery.md) · [Migrating from v0.1.3](docs/sdk.md#registry-installation)
 
@@ -27,9 +27,9 @@ In PowerShell, start the command with `.\vector-db.exe`. The result includes the
 
 ## Performance
 
-### v0.1.4 development results
+### v0.1.4 batch writes and search
 
-On nest1, synced batches of 512 vectors took **79% less time in Python** and **28% less time with Node.js typed rows** than the v0.1.3 baseline. Search rankings matched at 95.11% and 99.02% recall. The throughput measurements leave room for small regressions.
+On a Linux server with 50,000 DEEP vectors, synced batches of 512 vectors took **79% less time in Python** and **28% less time with Node.js typed rows** than the v0.1.3 baseline. Search rankings matched at 95.11% and 99.02% recall. The throughput measurements leave room for small regressions.
 
 [Isolated Linux results and regression checks](docs/performance.md#v014-isolated-linux-comparison)
 
@@ -45,7 +45,7 @@ On 50,000 DEEP vectors, reusing a Python `VectorDB` instance increased throughpu
 
 [Write trials and paired search results](docs/performance.md#durable-vector-writes-and-refresh)
 
-### Warm SDK searches on 50,000 vectors
+### Earlier SDK comparison with Faiss on 50,000 vectors
 
 On a shared Linux server with AVX-512, Python’s default `search()` measured **30.16 µs at 95% recall@10** and **62.53 µs at 99%** in a warm read session. These are median round p95 elapsed times, 27% and 26% lower than Faiss on the same 96-dimensional DEEP sample. Node.js and Java also recorded lower median p95 times than Faiss at both targets.
 

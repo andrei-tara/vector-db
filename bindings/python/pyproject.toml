@@ -12,7 +12,7 @@ keywords = ["vector database", "semantic search", "embeddings", "HNSW", "offline
 requires-python = ">=3.10"
 
 [project.urls]
-Documentation = "https://github.com/andrei-tara/vector-db/blob/packaging/v0.1.4-vector-db/docs/sdk.md"
+Documentation = "https://github.com/andrei-tara/vector-db/blob/main/docs/sdk.md"
 Source = "https://github.com/andrei-tara/vector-db"
 Issues = "https://github.com/andrei-tara/vector-db/issues"
 

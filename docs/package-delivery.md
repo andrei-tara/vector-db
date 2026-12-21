@@ -1,13 +1,13 @@
 # Install Vector DB and verify a release
 
-Checked on 21 December 2026. Versions differ by channel. The GitHub release tag describes the files attached to that release. Each registry has its own version history.
+Checked on 21 December 2026. Version 0.1.4 is available on PyPI, Maven Central, npm and GitHub. Use a package manager for an app or download an archive for offline use.
 
 | What you need | Where to get it | How to use it |
 | --- | --- | --- |
 | Python 3.11+ | [PyPI 0.1.4](https://pypi.org/project/vector-db-py/0.1.4/) | `python -m pip install vector-db-py==0.1.4` then [import `vector_db`](quickstart.md#python) |
 | Java 17+ | [Maven Central 0.1.4](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.4/) | [Maven or Gradle](../bindings/java/README.md#install-from-maven-central) resolves `io.github.andrei-tara:vector-db:0.1.4` and JNA |
-| Node.js 18+ and TypeScript | [npm 0.1.4](https://www.npmjs.com/package/@andrei-tara/vector-db) | `npm install @andrei-tara/vector-db` |
-| Command line | [GitHub v0.1.3](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.3) | Extract the ZIP or tar.gz for your platform and [run a local query](quickstart.md#cli) |
+| Node.js 18+ and TypeScript | [npm 0.1.4](https://www.npmjs.com/package/@andrei-tara/vector-db) | `npm install @andrei-tara/vector-db@0.1.4` |
+| Command line | [GitHub v0.1.4](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4) | Extract the ZIP or tar.gz for your platform and [run a local query](quickstart.md#cli) |
 | C library and header | [Source build](sdk.md#build) | Link the [C SDK](sdk.md#sessions-and-c-integration) from your install prefix |
 
 **Node.js.** Import with `require("@andrei-tara/vector-db")`. Follow the [quickstart](quickstart.md#nodejs-and-typescript) for an example or [transfer the npm tarball](quickstart.md#offline-nodejs-installation) for offline installation.
@@ -17,7 +17,7 @@ Checked on 21 December 2026. Versions differ by channel. The GitHub release tag 
 Use Windows x64, macOS 11+ on Intel or Apple Silicon, or Linux x64/ARM64 with glibc 2.28+. The prebuilt Linux packages target glibc. For Alpine or an unsupported CPU, start with the [build instructions](sdk.md#build).
 
 - **Python.** pip chooses among eight platform wheels. Compatible CPython builds use the `cp311-abi3` extension. The `py3-none` adapter still needs a compatible native platform. PyPI indexes every 0.1.4 file as requiring Python 3.11+. Python 3.10 users can [run the adapter from a checkout](sdk.md#use-the-bindings-from-a-checkout). The [offline instructions](quickstart.md#offline-python-installation) cover disconnected hosts.
-- **Java.** Use the ordinary JAR through a dependency manager. JNA loads the library for your CPU from the JAR. To run without a dependency manager, [build the standalone JAR](../bindings/java/README.md#build-and-install-locally), which includes JNA. The GitHub v0.1.3 standalone JAR belongs to the previous release.
+- **Java.** Use the ordinary JAR through a dependency manager. JNA loads the library for your CPU from the JAR. To run without a dependency manager, [download the standalone JAR](../bindings/java/README.md#run-without-a-build-tool), which includes JNA.
 - **GitHub.** A universal SDK archive includes every listed platform. Smaller platform-specific files target one OS and CPU combination, except macOS universal binaries, which contain both architectures. Choose a release asset instead of GitHub's automatically generated source ZIP if you need a compiled program.
 
 Verify the SHA-256 **before renaming or extracting** a file. Use [the matching manifest and local hash command](quickstart.md#download-vector-db). Maven Central provides adjacent checksums and detached signatures. PyPI shows the hash under each file's details.
@@ -40,7 +40,7 @@ For support, include the package version, installation command, OS, architecture
 For maintainers preparing the **next version**. An edit to a repository README does not change a previously uploaded wheel, tarball or Maven artifact.
 
 1. **Match the source and versions.** Record the source commit. Check the Python project version, npm version and Gradle version together. Check that the POM's SCM tag or commit exists. Compare registry listings before uploading. Keep previous versions intact.
-2. **Prepare the listing content.** Update the files below. Use public, absolute links for package pages. Run examples in an empty project twice to check creation and reopening.
+2. **Prepare the listing content.** Update the files below. Use public, absolute links for package pages. Check the actual PyPI description, npm README, Maven POM and Javadoc after publication. Check each registry independently because the release files may differ from the checkout. Run examples in an empty project twice to check creation and reopening.
 3. **Build and verify.** Run the [archive workflow](../.github/workflows/release.yml) in build-only mode. Check all four native builds, assembly and all five verification runners. Use the [packaging commands](sdk.md#prepare-packages-for-pypi-and-npm) for local checks. Verify that each checksum manifest covers the intended files.
 4. **Publish each channel separately.** Use the authorized publishing environment. Restrict credentials to the intended registry. Verify upstream status after a timeout before retrying. Never put tokens or signing keys in release files or logs.
 5. **Verify public installs.** Use a clean environment outside the checkout. Resolve the exact new version from the public registry, check the hashes and run the [document examples](quickstart.md). For Maven, exclude `mavenLocal()`. For npm, check the installed version and lockfile integrity against the tarball. Verify the CLI with its bundled files. Mark only confirmed channels as available and update the table above.

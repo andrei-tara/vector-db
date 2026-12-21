@@ -11,9 +11,10 @@
  *
  * <pre>{@code
  * var path = java.nio.file.Path.of("help.vdbcol");
- * try (var docs = DocumentCollection.create(path)) {
+ * try (var docs = java.nio.file.Files.exists(path)
+ *         ? new DocumentCollection(path) : DocumentCollection.create(path)) {
  *     docs.upsert(101L, "Restore the database from a scheduled backup.", 7);
- *     System.out.println(docs.search("restore", 1).get(0).passage());
+ *     System.out.println(docs.search("restore", 1, 7).get(0).passage());
  * }
  * }</pre>
  *

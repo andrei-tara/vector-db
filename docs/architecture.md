@@ -13,14 +13,14 @@ Application text and metadata live outside this store. [Editable document collec
 
 A versioned header records the dimension. Each fixed-size frame stores an
 ID, a tag, the little-endian float32 vector, and a checksum. Writers take an
-exclusive file lock and sync after each append. Linux and macOS use POSIX
+exclusive file lock and sync once per individual append or explicit batch. Linux and macOS use POSIX
 locks and Windows uses a Win32 byte-range lock.
 
 Each SDK writer builds an in-memory hash table of IDs on its first append.
 It checks all complete frames without retaining their vectors. Each subsequent
 append locks the file and checks its identity, length, modification and change
 times. A mismatch or unavailable metadata forces validation from disk.
-Windows can give rapid same-size edits identical timestamps. The development
+Windows can give rapid same-size edits identical timestamps. The SDK
 writer checkpoints the file change journal under lock. With matching metadata
 and a positive matching update sequence number, it can reuse the table. When
 the journal check fails or is unavailable, it fingerprints the entire prefix.

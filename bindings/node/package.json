@@ -17,7 +17,7 @@
     "hnsw",
     "offline"
   ],
-  "homepage": "https://github.com/andrei-tara/vector-db/blob/packaging/v0.1.4-vector-db/docs/sdk.md",
+  "homepage": "https://github.com/andrei-tara/vector-db/blob/main/docs/sdk.md",
   "bugs": {
     "url": "https://github.com/andrei-tara/vector-db/issues"
   }
