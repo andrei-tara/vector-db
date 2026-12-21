@@ -2,6 +2,7 @@ package io.github.andrei_tara.vectordb;
 
 import com.sun.jna.*;
 import com.sun.jna.ptr.*;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import static io.github.andrei_tara.vectordb.Engine.*;
@@ -27,6 +28,23 @@ public final class DocumentCollection implements AutoCloseable {
     public record CompactionStats(long beforeBytes, long afterBytes) {}
 
     private Pointer handle;
+
+    /**
+     * Open the existing collection or create one with the default chunk size.
+     * @param path collection file
+     * @return an open collection
+     */
+    public static DocumentCollection openOrCreate(Path path) {
+        if (!Files.exists(path)) {
+            try {
+                return create(path);
+            } catch (IllegalStateException error) {
+                // Another process may have won the exclusive create.
+                if (!Files.exists(path)) throw error;
+            }
+        }
+        return new DocumentCollection(path);
+    }
 
     /**
      * Create a collection with a 128-token passage limit.

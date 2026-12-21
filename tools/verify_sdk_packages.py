@@ -31,7 +31,7 @@ try {
 } finally {
     db.close();
 }
-const reopened = new DocumentCollection(path);
+const reopened = DocumentCollection.openOrCreate(path);
 try {
     const [hit] = reopened.search(updated, { k: 1, tag: 7 });
     assert.equal(hit.id, id);
@@ -96,7 +96,7 @@ def verify_installed(python_install, node_app, node, name, collection):
         raise RuntimeError("Python imported a wrapper outside the wheel installation")
     document_id = (1 << 64) - 1
     text = "Restore the database from a scheduled backup."
-    with vector_db.DocumentCollection.create(collection) as db:
+    with vector_db.DocumentCollection.open_or_create(collection) as db:
         db.upsert(document_id, text, tag=7)
         db.upsert(102, "Recover your password using the account recovery email.", tag=8)
         hit, = db.search(text, k=1, tag=7)

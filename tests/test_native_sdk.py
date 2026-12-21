@@ -50,6 +50,54 @@ class NativeSDKTests(unittest.TestCase):
             for key, coords in enumerate(([1, 2], [3, 4], [1, 3]), 1):
                 self.assertEqual(reader.search(coords, k=1), [SearchHit(key, 0)])
 
+    def test_batch_integer_bounds_and_iterators(self):
+        for ids, tags in [([-1], [0]), ([2**64], [0]), ([0], [-1]), ([0], [2**32])]:
+            with self.assertRaises(ValueError):
+                self.db.add_batch(ids, [[1, 2]], tags=tags)
+        self.db.add_batch(iter([0, 2**64 - 1]), iter([[1, 2], [3, 4]]), tags=iter([0, 2**32 - 1]))
+        with self.db.read_session() as reader:
+            self.assertEqual(reader.search([3, 4], k=1, tag=2**32 - 1)[0].id, 2**64 - 1)
+
+    def test_contiguous_matrix_batch(self):
+        matrix = memoryview(array("f", [1, 2, 3, 4])).cast("B").cast("f", (2, 2))
+        self.db.add_batch([1, 2], matrix, tags=[7, 8])
+        self.db.add_batch([3, 4], matrix.toreadonly(), tags=[9, 10])
+        with self.assertRaises(ValueError):
+            self.db.add_batch([5], matrix)
+        with self.db.read_session() as reader:
+            self.assertEqual(reader.search([3, 4], k=1, tag=10), [SearchHit(4, 0)])
+            self.assertEqual(reader.info.records, 4)
+
+    def test_interleaved_writers_replay_tail_and_reject_changed_prefix(self):
+        peer = VectorDB(self.path)
+        self.addCleanup(peer.close_writer)
+        self.db.add(0, [1, 2])
+        peer.add(5, [3, 4])
+        with self.assertRaises(VectorDBError):
+            self.db.add(5, [0, 0])
+        self.db.add(6, [4, 5])
+        with self.assertRaises(VectorDBError):
+            peer.add(6, [1, 2])
+        peer.add(7, [0, 1])
+        log = self.path.read_bytes()
+        self.path.write_bytes(log[:17] + bytes([log[17] ^ 1]) + log[18:])
+        with self.assertRaises(VectorDBError):
+            self.db.add(8, [1, 2])
+        self.path.write_bytes(log)
+        self.db.add(8, [1, 2])
+        with self.db.read_session() as reader:
+            self.assertEqual(reader.info.records, 5)
+
+    def test_reordered_odd_and_even_layout_growth(self):
+        self.db.add_batch(range(64), [[i, i] for i in range(64)])
+        for count in range(64, 68):
+            with self.db.read_session(ef=64, reorder_graph=True) as reader:
+                self.db.add(count, [count, count])
+                self.assertEqual(reader.refresh().records, count + 1)
+                self.assertEqual(reader.search([count, count], k=1), [SearchHit(count, 0)])
+                with self.db.read_session(ef=64, reorder_graph=True) as reopened:
+                    self.assertEqual(reopened.search([30, 31]), reader.search([30, 31]))
+
     def test_batch_validation_recovery_and_refresh(self):
         vector = [1, 2]
         high = 2**64 - 1

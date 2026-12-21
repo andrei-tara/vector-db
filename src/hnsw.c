@@ -301,6 +301,25 @@ static size_t greedy_descent(
         size_t from = nearest.row;
         NeighborList links = neighbors_at(graph, from, level, wide);
         size_t degree = graph->nodes[from].degrees[level];
+#if VDB_X86_HNSW
+        if (order != NULL) {
+            /* Score one adjacency list per call. Preserve traversal order
+             * and the exact fallback for overlapping distance bounds. */
+            size_t rows[BASE_DEGREE];
+            float estimates[BASE_DEGREE];
+            for (size_t i = 0; i < degree; ++i) {
+                rows[i] = neighbor_row(links, i);
+                __builtin_prefetch(vector_at(graph, rows[i]), 0, 1);
+            }
+            order->score(query, graph->data->vectors, dimensions, rows, degree, estimates);
+            for (size_t i = 0; i < degree; ++i) {
+                Candidate next = {.row = rows[i], .bounds = distance_bounds(estimates[i])};
+                if (search_closer(next, nearest, order)) nearest = next;
+            }
+            if (nearest.row == from) return from;
+            continue;
+        }
+#endif
         for (size_t i = 0; i < degree; ++i) {
             size_t row = neighbor_row(links, i);
             if (screen_distances &&
@@ -358,11 +377,12 @@ static void shortlist_insert(Shortlist *list, ShortCandidate hit, size_t ef,
     size_t lo = 0, hi = list->count;
     while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2;
-        if (short_closer(hit, list->items[mid], order)) {
-            hi = mid;
-        } else {
-            lo = mid + 1;
-        }
+        ShortCandidate pivot = list->items[mid];
+        bool before = hit.bounds.upper < pivot.bounds.lower;
+        bool after = pivot.bounds.upper < hit.bounds.lower;
+        if (!(before | after)) before = short_closer(hit, pivot, order);
+        hi = before ? mid : hi;
+        lo = before ? lo : mid + 1;
     }
     if (list->count < ef) {
         ++list->count;
@@ -436,6 +456,17 @@ static inline __attribute__((always_inline)) bool score_query_neighbors(
     }
 #if VDB_X86_HNSW
     float estimates[BASE_DEGREE];
+    if (dimensions == SIMD_NARROW_DIMENSIONS) {
+        /* Request the remaining cache lines only for unvisited vectors. */
+        for (size_t i = 0; i < count; ++i) {
+            const float *v = graph->data->vectors + rows[i] * SIMD_NARROW_DIMENSIONS;
+            __builtin_prefetch(v + 16, 0, 3);
+            __builtin_prefetch(v + 32, 0, 3);
+            __builtin_prefetch(v + 48, 0, 3);
+            __builtin_prefetch(v + 64, 0, 3);
+            __builtin_prefetch(v + 80, 0, 3);
+        }
+    }
     order->score(query, graph->data->vectors, dimensions, rows, count, estimates);
     for (size_t i = 0; i < count; ++i) {
         if (!offer_query_neighbor(search, list, ef, rows[i], estimates[i], order)) {
@@ -809,7 +840,7 @@ void vdb_graph_free(VdbGraph *graph)
     if (graph == NULL) {
         return;
     }
-    free(graph->nodes);
+    if (!graph->mapped_nodes) free(graph->nodes);
     if (!graph->mapped_links) {
         free(graph->base_links);
         free(graph->upper_links);

@@ -24,6 +24,32 @@ class DocumentCollectionTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_open_or_create_preserves_existing_data(self):
+        with DocumentCollection.open_or_create(self.path) as docs:
+            docs.upsert(101, "Restore the database from a backup.")
+        before = self.path.read_bytes()
+        with DocumentCollection.open_or_create(self.path) as docs:
+            self.assertEqual(docs.search("restore")[0].id, 101)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.path.write_bytes(b"invalid collection")
+        with self.assertRaises(VectorDBError):
+            DocumentCollection.open_or_create(self.path)
+        self.assertEqual(self.path.read_bytes(), b"invalid collection")
+
+    @unittest.skipUnless(os.environ.get("VDB_NODE_ADDON"), "requires a Node-API build")
+    def test_node_open_or_create(self):
+        self.run_node("""
+          const assert = require('node:assert/strict');
+          const { DocumentCollection } = require('./bindings/node');
+          const file = process.argv[1];
+          const first = DocumentCollection.openOrCreate(file);
+          first.upsert(101, 'Restore a backup.');
+          first.close();
+          const second = DocumentCollection.openOrCreate(file);
+          assert.equal(second.search('restore')[0].id, 101n);
+          second.close();
+        """)
+
     def test_chunk_offsets_duplicate_create_and_empty_input(self):
         text = ("Archive reports and monthly exports. " * 10) + "Café 東京. Restore the database backup."
         with DocumentCollection.create(self.path, chunk_tokens=12) as collection:

@@ -12,7 +12,7 @@
 VdbStore *vdb_store_prepare_layout(const char *path, size_t dimensions, size_t count,
                                    uint64_t fingerprint, VdbData **data);
 bool vdb_store_allocate_layout(VdbStore *snapshot);
-VdbData *vdb_store_adopt_layout_map(VdbStore *snapshot, void *address, size_t length);
+VdbData *vdb_store_adopt_layout_map(VdbStore *snapshot, void *address, size_t length, uint64_t *ids);
 bool vdb_store_validate_layout(VdbStore *snapshot);
 
 #ifdef _WIN32

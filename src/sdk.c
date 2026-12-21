@@ -124,12 +124,15 @@ static bool valid_vector(const float *vector, size_t dimensions)
     if (vector == NULL || dimensions == 0 || dimensions > VDB_MAX_DIMENSIONS) {
         return false;
     }
+    /* Use the same IEEE binary32 exponent test as the log decoder. An
+     * OR reduction lets compilers check a full register per iteration. */
+    uint32_t invalid = 0;
     for (size_t i = 0; i < dimensions; ++i) {
-        if (!isfinite(vector[i])) {
-            return false;
-        }
+        uint32_t bits;
+        memcpy(&bits, vector + i, sizeof(bits));
+        invalid |= (bits & UINT32_C(0x7f800000)) == UINT32_C(0x7f800000);
     }
-    return true;
+    return invalid == 0;
 }
 
 VdbStatus vdb_sdk_create(const char *path, size_t dimensions)
@@ -243,8 +246,7 @@ static VdbStatus load_snapshot(const VdbReader *reader, Snapshot *snapshot)
     }
     if (snapshot->store == NULL) {
         VdbStore *old = reader->snapshot.store;
-        size_t boundary = old && reader->reorder ? vdb_store_data(old)->count : 0;
-        snapshot->store = vdb_store_snapshot_split(reader->path, true, boundary);
+        snapshot->store = vdb_store_snapshot_split(reader->path, true, reader->reorder ? old : NULL);
         if (snapshot->store == NULL) {
             return VDB_OPEN_FAILED;
         }

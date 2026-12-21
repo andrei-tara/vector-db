@@ -71,3 +71,35 @@ The workers check that rankings and distances agree before timing, recheck
 the frozen snapshots afterward and check recall again after refresh. The
 test measures interference with snapshot search, not query freshness or
 maximum ingestion throughput.
+
+## Reproduce the v0.1.5 comparison on Linux x64
+
+Start in a separate directory with the v0.1.4 source in `base`, the candidate
+in `work`, and the DEEP fixture above in `data`. Build both in Release mode
+with the same compiler and `VDB_BUILD_PYTHON`, `VDB_BUILD_NODE` and
+`VDB_BUILTIN_BLINK` enabled. Name the build directories `old` and `new`.
+Use Node.js 18+, a JDK 17+ and the Java binding's JNA 5.14.0 dependency
+saved as `jna.jar` in the comparison directory.
+
+Pin the process tree to one CPU with a private core scheduling group.
+Use the same 2 GiB memory minimum and maximum with swap disabled for both
+versions. Check the actual affinity, sibling isolation and cgroup counters.
+Run the commands sequentially with Python assertions enabled.
+
+```sh
+python work/tools/bench_batch.py . > batch.json
+python work/tools/bench_mixed.py data --baseline old/python --candidate new/python \
+  --rounds 96 > mixed.jsonl
+python work/tools/bench_mixed.py data --baseline old/python --candidate new/python \
+  --rounds 12 --seconds 5 --mixed-only > sustained.jsonl
+python work/tools/clients/compare.py > clients.jsonl
+python work/tools/check_performance.py . 96
+python work/tools/clients/report.py .
+```
+
+The Node.js and Java workers verify the complete ranked result digest from
+`mixed.jsonl` before measuring warm reads. They run six warm-up pairs and
+48 timed pairs per recall setting, alternating which build runs first.
+Compare versions within each client. The timers and runtime warm-up differ
+across languages. The CI threshold check covers writes, refresh and short
+Python trials. Review the sustained and other client results separately.

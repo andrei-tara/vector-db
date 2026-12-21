@@ -88,7 +88,7 @@ bool vdb_store_init(const char *path, size_t dimensions);
 VdbStore *vdb_store_open(const char *path, bool writable);
 /* Load a read-only snapshot and release the file lock before returning. */
 VdbStore *vdb_store_snapshot(const char *path, bool fingerprint);
-VdbStore *vdb_store_snapshot_split(const char *path, bool fingerprint, size_t prefix_rows);
+VdbStore *vdb_store_snapshot_split(const char *path, bool fingerprint, const VdbStore *previous);
 const VdbData *vdb_store_data(const VdbStore *store);
 bool vdb_store_refresh_prefix(VdbStore *store, const char *path, bool reordered);
 void vdb_store_restore(VdbStore *store, size_t rows, uint64_t fingerprint);

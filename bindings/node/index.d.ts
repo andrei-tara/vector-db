@@ -40,6 +40,8 @@ export interface CompactionStats {
 
 export class DocumentCollection {
     constructor(path: string, options?: { chunkTokens?: number });
+    /** Open an existing collection or create one with the default chunk size. */
+    static openOrCreate(path: string): DocumentCollection;
     static create(path: string, options?: { chunkTokens?: number }): DocumentCollection;
     upsert(id: number | bigint, text: string, options?: { tag?: number }): void;
     delete(id: number | bigint): void;

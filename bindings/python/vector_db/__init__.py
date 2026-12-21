@@ -125,12 +125,55 @@ def _float_buffer(values):
     if type(values) in (list, tuple):
         return array("f", values)
     try:
-        view = memoryview(values)
+        view = values if type(values) is memoryview else memoryview(values)
     except TypeError:
         return array("f", values)
     if view.ndim != 1:
         raise ValueError("Expected one vector")
     return view if view.format == "f" and view.c_contiguous else array("f", values)
+
+
+def _batch_vectors(vectors, count):
+    # Borrow aligned, contiguous row-major float32 matrices for the
+    # synchronous call. Keep a strong buffer export until sync completes.
+    try:
+        view = None if type(vectors) in (list, tuple) else memoryview(vectors)
+    except TypeError:
+        view = None
+    if view is not None and view.ndim == 2 and view.format == "f" and view.c_contiguous:
+        if view.shape[0] != count or not view.shape[1]:
+            raise ValueError("Expected one nonempty vector per ID")
+        width = view.shape[1]
+        flat = view.cast("B").cast("f")
+        if flat.readonly or C.addressof(C.c_float.from_buffer(flat)) % C.alignment(C.c_float):
+            aligned = array("f")
+            aligned.frombytes(flat.cast("B"))
+            flat = aligned
+    else:
+        flat = array("f")
+        width = None
+        for row in vectors:
+            values = _float_buffer(row)
+            if width is None:
+                width = len(values)
+            if len(values) != width or not width:
+                raise ValueError("Expected equal, nonzero vector dimensions")
+            if type(values) is memoryview:
+                # _float_buffer returns only contiguous native float32 views or arrays.
+                flat.frombytes(values.cast("B"))
+            else:
+                flat.extend(values)
+        if not width or len(flat) != count * width:
+            raise ValueError("Expected one vector per ID")
+    return flat, width
+
+
+def _batch_integers(code, values, label):
+    # array checks the unsigned range while converting each integer.
+    try:
+        return array(code, iter(values))
+    except OverflowError as exc:
+        raise ValueError(f"{label} is out of range") from exc
 
 
 def _vector(values):
@@ -265,27 +308,13 @@ class VectorDB:
 
     def add_batch(self, ids, vectors, *, tags=None) -> None:
         """Sync a nonempty group once. An I/O error may leave a complete prefix."""
-        keys = array("Q", (_uint(i, C.c_uint64, "id") for i in ids))
+        keys = _batch_integers("Q", ids, "id")
         count = len(keys)
         labels = (array("I", [0]) * count if tags is None else
-                  array("I", (_uint(t, C.c_uint32, "tag") for t in tags)))
+                  _batch_integers("I", tags, "tag"))
         if not count or len(labels) != count:
             raise ValueError("Expected one tag per ID and at least one ID")
-        flat = array("f")
-        width = None
-        for row in vectors:
-            values = _float_buffer(row)
-            if width is None:
-                width = len(values)
-            if len(values) != width or not width:
-                raise ValueError("Expected equal, nonzero vector dimensions")
-            if type(values) is memoryview:
-                # _float_buffer returns only contiguous native float32 views or arrays.
-                flat.frombytes(values.cast("B"))
-            else:
-                flat.extend(values)
-        if not width or len(flat) != count * width:
-            raise ValueError("Expected one vector per ID")
+        flat, width = _batch_vectors(vectors, count)
         writer = self._writer
         if self._native and hasattr(self._native, "add_batch"):
             if writer is None:
@@ -454,6 +483,20 @@ class DocumentCollection:
         self._free_results = bind("results_free", None, C.POINTER(_DocumentHit), C.c_size_t)
         self._sdk.check(open_collection(_utf8(str(self.path)), tokens, C.byref(self._handle)))
         self._finalize = finalize(self, close_collection, self._handle)
+
+    @classmethod
+    def open_or_create(cls, path: str | Path, *,
+                       library: str | Path | None = None) -> DocumentCollection:
+        """Open the saved collection, or create it with the default chunk size."""
+        file = Path(path).expanduser().absolute()
+        if not file.exists():
+            try:
+                return cls.create(file, library=library)
+            except VectorDBError:
+                # Another process may have won the exclusive create.
+                if not file.exists():
+                    raise
+        return cls(file, library=library)
 
     @classmethod
     def create(cls, path: str | Path, *, chunk_tokens: int = 128,

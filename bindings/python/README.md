@@ -2,12 +2,14 @@
 
 Search text and numeric vectors inside your application. Vector DB stores data in local files and bundles the native engine and Blink-8M text model. Search works offline after installation.
 
+> **0.1.5 preview** — The commands below apply once the package is published. For the current release, use the [0.1.4 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#python).
+
 ## Install
 
-Use Python 3.11 or newer in a virtual environment. Install **vector-db-py** and import **vector_db**.
+Use Python 3.11+ in a virtual environment. The package name is `vector-db-py`. Import it as `vector_db`. The wheel includes the model and native library.
 
 ```sh
-python -m pip install vector-db-py
+python -m pip install vector-db-py==0.1.5
 ```
 
 To confirm the installation, run `python -m pip show vector-db-py` with the same Python interpreter you use for your app.
@@ -17,12 +19,9 @@ To confirm the installation, run `python -m pip show vector-db-py` with the same
 Save this as `search_docs.py` in a writable directory. Run `python search_docs.py` twice. The first run creates the collection. The second opens it and updates the same ID.
 
 ```python
-from pathlib import Path
 from vector_db import DocumentCollection
 
-path = Path("help.vdbcol")
-collection = DocumentCollection(path) if path.exists() else DocumentCollection.create(path)
-with collection as docs:
+with DocumentCollection.open_or_create("help.vdbcol") as docs:
     docs.upsert(101, "Restore the database from a scheduled backup.", tag=7)
     hit = docs.search("restore", k=1, tag=7)[0]
     print(hit.id, hit.passage)
@@ -30,7 +29,28 @@ with collection as docs:
 
 The tag limits the search to documents in group 7. Expected output is `101 Restore the database from a scheduled backup.` The context manager closes the collection. Keep the file to reuse it.
 
-For your own float vectors, use `from vector_db import VectorDB`. A vector store uses a separate `.vdb` file with a fixed dimension.
+Use `DocumentCollection.create(path)` to require a new file or `DocumentCollection(path)` to require an existing one.
+
+## Search numeric vectors
+
+Use a new file for this example. Each row has two coordinates. For an existing store, skip creation and insertion and open a read session directly.
+
+```python
+from vector_db import VectorDB
+
+db = VectorDB("items.vdb")
+db.create(dimensions=2)
+try:
+    db.add_batch([1, 2], [[1, 2], [8, 9]])
+finally:
+    db.close_writer()
+
+with db.read_session() as reader:
+    hit = reader.search([1, 3], k=1)[0]
+    print(hit.id, hit.squared_distance)  # 1 1.0
+```
+
+For batch writes, `db.add_batch(ids, rows, tags=tags)` accepts ordinary rows or a two-dimensional NumPy array. Contiguous native float32 matrices avoid a row-by-row conversion. Keep buffers unchanged until the call returns. Call `reader.refresh()` to see new writes in an existing vector read session.
 
 ## Compatibility
 

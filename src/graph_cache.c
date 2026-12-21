@@ -445,8 +445,9 @@ static bool restore_mapped_payload(const LayoutRead *read)
     /* A variable row width or count can leave 64-bit arrays unaligned. */
     const unsigned char *ids = read->view + LAYOUT_HEADER_SIZE + read->sizes[2];
     const unsigned char *nodes = ids + read->sizes[0] + read->sizes[1];
-    memcpy(read->graph->data->ids, ids, read->sizes[0]);
-    memcpy(read->graph->nodes, nodes, read->sizes[3]);
+    if ((const void *)read->graph->data->ids != ids)
+        memcpy(read->graph->data->ids, ids, read->sizes[0]);
+    if (!read->graph->mapped_nodes) memcpy(read->graph->nodes, nodes, read->sizes[3]);
     return true;
 }
 
@@ -475,7 +476,17 @@ static unsigned char *map_layout(VdbFile file, int64_t length, const size_t size
         unsigned char *vectors = view + LAYOUT_HEADER_SIZE;
         unsigned char *tags = vectors + sizes[2] + sizes[0];
         unsigned char *base = tags + sizes[1] + sizes[3];
-        VdbData *data = vdb_store_adopt_layout_map(store, view, (size_t)length);
+        /* Map aligned sections directly so refresh can discard their clean
+         * pages along with the vectors. Odd counts can require owned copies. */
+        unsigned char *ids = vectors + sizes[2];
+        unsigned char *nodes = tags + sizes[1];
+        uint64_t *mapped_ids = (uintptr_t)ids % _Alignof(uint64_t) ? NULL : (void *)ids;
+        VdbData *data = vdb_store_adopt_layout_map(store, view, (size_t)length, mapped_ids);
+        if ((uintptr_t)nodes % _Alignof(Node) == 0) {
+            free(graph->nodes);
+            graph->nodes = (void *)nodes;
+            graph->mapped_nodes = true;
+        }
         free(graph->base_links);
         free(graph->upper_links);
         data->tags = (void *)tags;
@@ -520,10 +531,10 @@ static VdbGraph *read_layout(VdbFile file, const char *path, VdbStore **snapshot
         graph->data = data;
         graph->entry = entry;
         graph->top = top;
-        graph->nodes = malloc(sizes[3]);
         unsigned char *view = map_layout(file, expected, sizes, store, graph);
+        if (!graph->mapped_nodes) graph->nodes = malloc(sizes[3]);
         if (view != NULL) {
-            data->ids = malloc(sizes[0]);
+            if (!data->ids) data->ids = malloc(sizes[0]);
         } else if (vdb_store_allocate_layout(store)) {
             graph->base_links = malloc(sizes[4]);
             graph->upper_links = upper == 0 ? NULL : malloc(sizes[5]);

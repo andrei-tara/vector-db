@@ -2,9 +2,11 @@
 
 Search documents and numeric vectors with JDK 17 or newer. The library includes the native engine and Blink-8M. It supports Windows x64, macOS 11+ on Intel and Apple Silicon, and Linux x64 and ARM64 with glibc 2.28+.
 
+> **0.1.5 preview** — The commands below apply once the package is published. For the current release, use the [0.1.4 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#java).
+
 ## Install from Maven Central
 
-Use [the published artifacts](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.4/) in an existing project. Maven and Gradle resolve JNA automatically. Keep the hyphen in the group ID and the underscore in Java imports.
+Choose one build tool for your project. Maven and Gradle resolve JNA automatically. Keep the hyphen in the group ID and the underscore in Java imports.
 
 ### Maven
 
@@ -14,7 +16,7 @@ Add this dependency inside `<dependencies>` in `pom.xml`.
 <dependency>
   <groupId>io.github.andrei-tara</groupId>
   <artifactId>vector-db</artifactId>
-  <version>0.1.4</version>
+  <version>0.1.5</version>
 </dependency>
 ```
 
@@ -24,7 +26,7 @@ In `build.gradle` use the following repository and dependency.
 
 ```groovy
 repositories { mavenCentral() }
-dependencies { implementation 'io.github.andrei-tara:vector-db:0.1.4' }
+dependencies { implementation 'io.github.andrei-tara:vector-db:0.1.5' }
 ```
 
 ## Search a document
@@ -33,13 +35,12 @@ Save this as `SearchDocs.java` in your Java source directory. Run its `main` met
 
 ```java
 import io.github.andrei_tara.vectordb.DocumentCollection;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 public class SearchDocs {
     public static void main(String[] args) {
         Path path = Path.of("help.vdbcol");
-        try (var docs = Files.exists(path) ? new DocumentCollection(path) : DocumentCollection.create(path)) {
+        try (var docs = DocumentCollection.openOrCreate(path)) {
             docs.upsert(101L, "Restore the database from a scheduled backup.", 7);
             var hit = docs.search("restore", 1, 7).get(0);
             System.out.println(hit.id() + " " + hit.passage());
@@ -52,15 +53,17 @@ Expect `101 Restore the database from a scheduled backup.` The tag restricts the
 
 ## Run without a build tool
 
-Download [vector-db-0.1.4-standalone.jar](https://github.com/andrei-tara/vector-db/releases/download/v0.1.4/vector-db-0.1.4-standalone.jar) and [JAVA-SDK-SHA256SUMS](https://github.com/andrei-tara/vector-db/releases/download/v0.1.4/JAVA-SDK-SHA256SUMS). [Verify the checksum](../../docs/quickstart.md#download-vector-db), then put the JAR beside `SearchDocs.java`. Run this command with JDK 17 or newer.
+Download `vector-db-0.1.5-standalone.jar` and `JAVA-SDK-SHA256SUMS` from the same [GitHub release](https://github.com/andrei-tara/vector-db/releases). [Verify the checksum](../../docs/quickstart.md#download-vector-db), then put the JAR beside `SearchDocs.java`. Run this command with JDK 17 or newer.
 
 ```sh
-java --class-path vector-db-0.1.4-standalone.jar SearchDocs.java
+java --class-path vector-db-0.1.5-standalone.jar SearchDocs.java
 ```
 
 The standalone JAR includes JNA. If Java reports a missing `com/sun/jna/Pointer`, check that you downloaded the standalone JAR or use a dependency manager. JNA needs a writable temporary directory that allows native code execution.
 
-## Search vectors
+## Search numeric vectors
+
+Use a new file for this example. Each row has two coordinates. For an existing store, skip creation and insertion and open a read session directly.
 
 ```java
 import io.github.andrei_tara.vectordb.VectorDB;
@@ -68,18 +71,15 @@ import java.nio.file.Path;
 
 class SearchVectors {
     public static void main(String[] args) {
-        Path path = Path.of("items.vdb");
-        var db = new VectorDB(path);
-        if (!java.nio.file.Files.exists(path)) {
-            db.create(2);
-            try {
-                db.add(1, new float[]{1, 2}, 7);
-            } finally {
-                db.closeWriter();
-            }
+        var db = new VectorDB(Path.of("items.vdb"));
+        db.create(2);
+        try {
+            db.addBatch(new long[]{1, 2}, new float[][]{{1, 2}, {8, 9}});
+        } finally {
+            db.closeWriter();
         }
         try (var reader = db.readSession()) {
-            var hit = reader.search(new float[]{1, 3}, 1, 7).get(0);
+            var hit = reader.search(new float[]{1, 3}, 1).get(0);
             System.out.println(hit.id() + " " + hit.squaredDistance()); // 1 1.0
         }
     }
@@ -87,6 +87,8 @@ class SearchVectors {
 ```
 
 Use `reader.info()` for dimensions and record count. Call `reader.refresh()` to see subsequent writes. Both search APIs default to five hits. Pass a third argument to filter by tag. IDs and tags use the raw bits of Java `long` and `int` respectively.
+
+For a batch, pass rows to `db.addBatch(ids, rows)`. If your vectors already form one row-major `float[]`, use `db.addBatch(ids, flat, dimensions)` or `db.addBatch(ids, flat, dimensions, tags)`. Keep inputs unchanged until the call completes. Call `db.closeWriter()` when you finish writing to release the ID table.
 
 ## Edit collections
 

@@ -37,6 +37,7 @@ typedef struct {
     size_t count;
     size_t capacity;
     size_t frame_bytes;
+    uint64_t payload_digest;
 } Document;
 
 struct VdbCollection {
@@ -227,6 +228,7 @@ static VdbStatus read_payload(VdbFile file, int64_t offset, Document *document,
     VdbStatus status = VDB_CORRUPT_COLLECTION;
     if (vdb_file_read_at(file, payload, bytes + CHECKSUM_BYTES, offset) &&
         vdb_unpack_le(payload + bytes, CHECKSUM_BYTES) == digest(payload, bytes)) {
+        document->payload_digest = vdb_unpack_le(payload + bytes, CHECKSUM_BYTES);
         if (text == 0) {
             status = VDB_OK;
         } else if (payload[text - 1] == 0 && memchr(payload, 0, text - 1) == NULL) {
@@ -487,7 +489,7 @@ static bool frame_size(const Document *document, size_t text, int64_t offset, si
     return true;
 }
 
-static void encode_frame(unsigned char *frame, size_t size, const Document *document, size_t text)
+static uint64_t encode_frame(unsigned char *frame, size_t size, const Document *document, size_t text)
 {
     size_t payload = size - FRAME_BYTES - CHECKSUM_BYTES;
     vdb_pack_le(frame, 8, document->id);
@@ -502,10 +504,16 @@ static void encode_frame(unsigned char *frame, size_t size, const Document *docu
     for (size_t i = 0; i < document->count; ++i) {
         encode_chunk(document->chunks + i, body + text + i * CHUNK_BYTES);
     }
-    vdb_pack_le(body + payload, CHECKSUM_BYTES, digest(body, payload));
+    /* Only a newly staged mutation has no frame_bytes. Committed text and
+     * chunks are immutable until replacement. Reuse their original verified
+     * digest during compaction, including for frames larger than the block. */
+    uint64_t hash = document->frame_bytes ? document->payload_digest : digest(body, payload);
+    vdb_pack_le(body + payload, CHECKSUM_BYTES, hash);
+    return hash;
 }
 
-static VdbStatus write_frame(VdbFile file, int64_t *end, const Document *document, size_t text)
+static VdbStatus write_frame(VdbFile file, int64_t *end, const Document *document, size_t text,
+                             uint64_t *payload_digest)
 {
     size_t size;
     if (!frame_size(document, text, *end, &size)) {
@@ -515,7 +523,8 @@ static VdbStatus write_frame(VdbFile file, int64_t *end, const Document *documen
     if (frame == NULL) {
         return VDB_ALLOCATION_FAILED;
     }
-    encode_frame(frame, size, document, text);
+    uint64_t hash = encode_frame(frame, size, document, text);
+    if (payload_digest) *payload_digest = hash;
     bool ok = vdb_file_write_at(file, frame, size, *end);
     free(frame);
     if (!ok) {
@@ -558,7 +567,7 @@ static VdbStatus mutate(VdbCollection *collection, Document *document, size_t te
                 } else if (length != end && !vdb_file_truncate(file, end)) {
                     status = VDB_WRITE_FAILED;
                 } else {
-                    status = write_frame(file, &end, document, text);
+                    status = write_frame(file, &end, document, text, &document->payload_digest);
                 }
                 if (status == VDB_OK) {
                     if (vdb_file_sync(file)) {
@@ -639,7 +648,8 @@ static VdbStatus write_compacted_frames(const VdbCollection *collection, VdbFile
     VdbStatus status = VDB_OK;
     for (size_t i = 0; i < collection->count; ++i) {
         const Document *document = collection->documents + i;
-        size_t bytes = document->frame_bytes, text = strlen(document->text) + 1;
+        size_t bytes = document->frame_bytes;
+        size_t text = bytes - FRAME_BYTES - CHECKSUM_BYTES - document->count * CHUNK_BYTES;
         if (bytes > capacity - used && used != 0) {
             if (!vdb_file_write_at(file, block, used, *end)) {
                 status = VDB_WRITE_FAILED;
@@ -652,7 +662,7 @@ static VdbStatus write_compacted_frames(const VdbCollection *collection, VdbFile
             encode_frame(block + used, bytes, document, text);
             used += bytes;
         } else {
-            status = write_frame(file, end, document, text);
+            status = write_frame(file, end, document, text, NULL);
             if (status != VDB_OK) {
                 break;
             }

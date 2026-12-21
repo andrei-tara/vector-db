@@ -5,6 +5,37 @@ snapshot and its graph open across queries. A fresh HNSW process can reuse
 the persisted graph after validating the database log. The measurements below
 separate process startup from query latency.
 
+## v0.1.5 isolated Linux comparison
+
+On December 21, 2026, the development build improved median search throughput
+at both recall settings against v0.1.4 (`575da59`) on nest1. Each SDK returned
+identical ranked IDs and distances on 2,048 queries over 50,000 DEEP vectors.
+We kept ef at 34 and 96 and measured recall@10 of 95.107% and 99.019%.
+
+| Workload | QPS change at 95.11% | QPS change at 99.02% |
+|---|---:|---:|
+| Python warm | +9.32% | +7.04% |
+| Python with writes | +8.54% | +11.89% |
+| Python sustained with writes | +11.99% | +11.16% |
+| Node.js warm | +11.80% | +8.64% |
+| Java warm | +9.59% | +9.66% |
+
+Python batch time fell **27.67%** and Node.js batch time fell **14.31%**
+for the same row inputs. Both builds synced each batch of 512 vectors once
+and produced byte-identical logs. Reordered refresh after 100 additions
+took 8.77% less time. All paired throughput intervals were positive.
+Python p99 latency with concurrent writes at 95.11% recall was essentially
+unchanged in short trials (−0.20%, interval −1.97% to +1.03%).
+
+The two runs used CPU 27 with private core scheduling, a 2 GiB cgroup
+minimum and limit and no swap. The rest of the host and storage were shared.
+These results cover one x86-64 CPU and 96-dimensional vectors. The sustained
+windows lasted at least five seconds each. Longer endurance and power-loss
+tests remain separate release checks.
+
+[Full paired results, tail latencies and raw samples](../results/v0.1.5/nest1/README.md) ·
+[Reproduction guide](paired-soak.md#reproduce-the-v015-comparison-on-linux-x64)
+
 ## v0.1.4 isolated Linux comparison
 
 On December 19, 2026, we compared the v0.1.3 source (`f1c9cf1`) with
@@ -53,8 +84,8 @@ medians. Intervals use 10,000 percentile bootstrap resamples of pairs.
 
 ### Automated performance checks
 
-On pushes to `perf/v0.1.4` and `packaging/v0.1.4-vector-db`, [Paired performance](../.github/workflows/performance.yml)
-builds the pinned baseline and the branch on one Ubuntu runner. It compares
+On pushes to `perf/v0.1.5`, `perf/v0.1.4` and `packaging/v0.1.4-vector-db`, [Paired performance](../.github/workflows/performance.yml)
+builds the pinned baseline and the branch on one Ubuntu runner. The v0.1.5 branch uses v0.1.4 (`575da59`) as its baseline. It compares
 48 batches per input format, 16 refresh pairs and 16 warm and mixed pairs
 per setting. It uses a seeded 50,000-row synthetic fixture with eight
 coordinates repeated to 96 dimensions. Recall can approach 100% at both

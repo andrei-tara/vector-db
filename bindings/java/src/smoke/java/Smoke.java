@@ -7,7 +7,7 @@ public class Smoke {
         Path dir = Files.createTempDirectory("vector-java-");
         Path path = dir.resolve("café.vdbcol");
         String text = "Restore a café database from backup.";
-        try (var docs = DocumentCollection.create(path)) {
+        try (var docs = DocumentCollection.openOrCreate(path)) {
             docs.upsert(-1L, "Old text", 7);
             docs.upsert(-1L, text, 7);
             docs.upsert(2, "Reset a password.", 8);
@@ -25,7 +25,7 @@ public class Smoke {
                 throw new AssertionError("NUL accepted");
             } catch (IllegalArgumentException expected) {}
         }
-        var reopened = new DocumentCollection(path);
+        var reopened = DocumentCollection.openOrCreate(path);
         try (reopened) {
             var hits = reopened.search("restore");
             assert hits.size() == 1 && hits.get(0).passage().equals(text);
@@ -63,6 +63,15 @@ public class Smoke {
             } catch (IllegalStateException expected) {}
             db.addBatch(new long[]{3, 4}, rows, new int[]{8, 9});
             assert cached.refresh().records() == 4;
+            try {
+                db.addBatch(new long[]{5, 6}, new float[]{0, 1}, 2, null);
+                throw new AssertionError("Short flat batch accepted");
+            } catch (IllegalArgumentException expected) {}
+            db.addBatch(new long[]{5, 6}, new float[]{8, 9, 10, 11}, 2, new int[]{4, 5});
+            db.addBatch(new long[]{7}, new float[]{0, 0}, 2);
+            assert cached.refresh().records() == 7;
+            assert cached.search(new float[]{0, 0}, 1, 0).get(0).id() == 7;
+            assert cached.search(new float[]{10, 11}, 1, 5).get(0).id() == 6;
             assert cached.search(rows[1], 1, 9).get(0).id() == 4;
         }
         cached.close();

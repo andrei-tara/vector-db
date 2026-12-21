@@ -20,6 +20,9 @@ Each SDK writer builds an in-memory hash table of IDs on its first append.
 It checks all complete frames without retaining their vectors. Each subsequent
 append locks the file and checks its identity, length, modification and change
 times. A mismatch or unavailable metadata forces validation from disk.
+On POSIX, the first external change triggers a full validation and starts
+a rolling fingerprint. Subsequent appends from another writer can reuse
+the ID table after verifying the previous bytes and validating the new frames.
 Windows can give rapid same-size edits identical timestamps. The SDK
 writer checkpoints the file change journal under lock. With matching metadata
 and a positive matching update sequence number, it can reuse the table. When
@@ -90,6 +93,12 @@ graphs with up to 4,294,967,295 rows. Larger in-memory graphs use two words
 per position. The engine resolves row positions to unsigned 64-bit application
 IDs when scoring candidates. Existing sidecars supply the same 32-bit positions
 to the compact graph on reopen.
+
+When refreshing a reordered reader on a native little-endian float host,
+the engine reconstructs the old rows in insertion order while fingerprinting
+the log. It checks the result against the prior snapshot before use. A mismatch
+forces full frame validation under the same lock. New frames always undergo
+checksum and value checks.
 
 The optional `FILE.hnsw.layout` sidecar stores reordered vectors, IDs, tags,
 and graph arrays together. On reopen, the reader checks the log length

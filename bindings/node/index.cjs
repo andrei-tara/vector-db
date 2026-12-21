@@ -137,7 +137,8 @@ class VectorDB {
       let i = 0, width;
       for (const input of vectors) {
         if (i >= count) throw new RangeError('Too many vectors');
-        const row = Array.isArray(input) ? input : vector(input);
+        // set() already copies typed rows into a private batch buffer.
+        const row = Array.isArray(input) || input instanceof Float32Array ? input : vector(input);
         if (i === 0) {
           width = row.length;
           if (!width || width > 4096) throw new RangeError('Invalid dimensions');
@@ -172,6 +173,18 @@ class DocumentCollection {
       throw new RangeError('chunkTokens must be positive');
     }
     this.#handle = native.openCollection(resolve(path), chunkTokens === undefined ? 0 : chunkTokens);
+  }
+
+  static openOrCreate(path) {
+    const file = resolve(path);
+    if (existsSync(file)) return new DocumentCollection(file);
+    try {
+      return DocumentCollection.create(file);
+    } catch (error) {
+      // Exclusive creation may lose a race to another process.
+      if (!existsSync(file)) throw error;
+      return new DocumentCollection(file);
+    }
   }
 
   static create(path, { chunkTokens = 128 } = {}) {

@@ -1,7 +1,7 @@
 name: Paired performance
 on:
   push:
-    branches: ['perf/v0.1.4', 'packaging/v0.1.4-vector-db']
+    branches: ['perf/v0.1.5', 'perf/v0.1.4', 'packaging/v0.1.4-vector-db']
 
 permissions:
   contents: read
@@ -27,7 +27,11 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           mkdir base
-          git -C "$GITHUB_WORKSPACE" archive f1c9cf1fad3e40608c93f22f883e7a24fc655e4f | tar -x -C base
+          baseline=f1c9cf1fad3e40608c93f22f883e7a24fc655e4f
+          if [[ "$GITHUB_REF_NAME" == perf/v0.1.5 ]]; then
+            baseline=575da59f30c9209166e7e0e402a946e31cbee777
+          fi
+          git -C "$GITHUB_WORKSPACE" archive "$baseline" | tar -x -C base
           ln -s "$GITHUB_WORKSPACE" work
           for pair in base:old work:new; do
             out="${pair#*:}"

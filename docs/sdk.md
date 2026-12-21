@@ -33,6 +33,17 @@ For Java, use the [standalone JAR](../bindings/java/README.md#run-without-a-buil
 
 See the [API reference links](README.md#api-reference) for Python, TypeScript, and C signatures.
 
+## Changes in the 0.1.5 development build
+
+The registry installation table above covers 0.1.4. For 0.1.5, the [Python](../bindings/python/README.md), [Node.js](../bindings/node/README.md) and [Java](../bindings/java/README.md) guides show the new APIs. Use a build from this branch until 0.1.5 is published.
+
+| Task | Python | Node.js | Java |
+| --- | --- | --- | --- |
+| Open or create a text collection | `DocumentCollection.open_or_create(path)` | `DocumentCollection.openOrCreate(path)` | `DocumentCollection.openOrCreate(path)` |
+| Add many vectors | `db.add_batch(ids, rows)` | `db.addBatch(ids, rows)` | `db.addBatch(ids, rows)` |
+
+The collection helper uses the saved chunk size or creates a file with a 128-token limit. An invalid existing file raises an error. Use explicit creation to choose a custom chunk size. Each vector batch shares one sync. Keep buffers unchanged during the call.
+
 ## Editable offline document collections
 
 Use a `.vdbcol` file when you want to add, edit, delete, and search text. The SDK chunks and embeds documents locally with Blink-8M. This workflow uses the [Python wheel](quickstart.md#python) and [Node.js package](quickstart.md#nodejs-and-typescript) to edit the same collection.
@@ -358,8 +369,8 @@ For a smaller SDK archive, pass a single target and its CMake install prefix.
 cmake --install build --config Release --prefix build/staged-sdk
 python3 tools/package_sdks.py macos-universal build/staged-sdk build/sdk-packages
 python3 tools/verify_sdk_packages.py \
-  build/sdk-packages/vector_db_py-0.1.4-cp311-abi3-macosx_11_0_universal2.whl \
-  build/sdk-packages/andrei-tara-vector-db-macos-universal-0.1.4.tgz
+  build/sdk-packages/vector_db_py-0.1.5-cp311-abi3-macosx_11_0_universal2.whl \
+  build/sdk-packages/andrei-tara-vector-db-macos-universal-0.1.5.tgz
 ```
 
 The archive builder uses Python 3.11 or newer and npm. The verification
@@ -373,7 +384,7 @@ Follow the [release checklist](package-delivery.md#release-checklist) before pub
 ```sh
 python3 tools/package_sdks.py registry build/sdk-installs build/registry
 python3 -m twine check --strict build/registry/*.whl
-npm publish --dry-run --access public build/registry/andrei-tara-vector-db-0.1.4.tgz
+npm publish --dry-run --access public build/registry/andrei-tara-vector-db-0.1.5.tgz
 ```
 
 The registry build produces one portable wheel per platform, an additional stable ABI wheel for each platform built with the extension, and one universal npm package. pip prefers the stable ABI wheel on supported interpreters. Run the verification script on each supported platform with its matching wheel and the universal tarball. The commands below are for maintainers preparing a new version. Publish each registry independently. Never upload an already published version. Replace the tarball version with the new version before running npm.

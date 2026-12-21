@@ -1,0 +1,49 @@
+Physical host preflight passed 27 /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/run-p174469-i8400772.scope
+core scheduling 2251553101 siblings {9, 27}
+{'wall': 44260717451, 'some': 504, 'pressure': 112, 'usage': 51026, 'throttled': 0, 'forceidle': 0, 'runqueue': [53634460, 234199, 17], 'swap': 0, 'faults': 0, 'mem': 6750208, 'limit': 0}
+memory.min 2147483648
+memory.max 2147483648
+memory.swap.max 0
+cpu.stat usage_usec 52015
+user_usec 31405
+system_usec 20609
+nice_usec 0
+core_sched.force_idle_usec 0
+START batch.json Mon Dec 21 20:18:33 2026
+core-scheduled parent 174490 27 2251553101
+verified 174469
+verified 174490
+verified 174510
+verified 174511
+END batch.json {'wall': 44269015536, 'some': 729198, 'pressure': 31812, 'usage': 8317669, 'throttled': 0, 'forceidle': 0, 'runqueue': [55749227, 574672, 20], 'swap': 0, 'faults': 0, 'mem': 6664192, 'limit': 0} pressure 0.003820509798221643
+START mixed.jsonl Mon Dec 21 20:18:42 2026
+core-scheduled parent 175462 27 2251553101
+verified 174469
+verified 175462
+verified 175464
+verified 175465
+END mixed.jsonl {'wall': 44371020773, 'some': 16262412, 'pressure': 737534, 'usage': 109620680, 'throttled': 0, 'forceidle': 0, 'runqueue': [57400784, 5718294, 24], 'swap': 0, 'faults': 0, 'mem': 6918144, 'limit': 0} pressure 0.006918521765136047
+START sustained.jsonl Mon Dec 21 20:20:24 2026
+core-scheduled parent 189977 27 2251553101
+verified 174469
+verified 189977
+verified 189978
+verified 189979
+END sustained.jsonl {'wall': 44662402236, 'some': 81482543, 'pressure': 2981706, 'usage': 398770406, 'throttled': 0, 'forceidle': 0, 'runqueue': [59165350, 8177953, 31], 'swap': 0, 'faults': 0, 'mem': 6737920, 'limit': 0} pressure 0.00770184717151556
+memory.peak 1503772672
+memory.events low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+sock_throttled 0
+memory.swap.peak 0
+memory.pressure some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+cpu.stat usage_usec 398771278
+user_usec 391818690
+system_usec 6952587
+nice_usec 0
+core_sched.force_idle_usec 0
+PASS

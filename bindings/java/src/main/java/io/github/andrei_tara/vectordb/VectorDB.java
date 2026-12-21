@@ -91,6 +91,31 @@ public final class VectorDB {
             if (vectors[i].length != width) throw new IllegalArgumentException("Inconsistent dimensions");
             System.arraycopy(vectors[i], 0, flat, i * width, width);
         }
+        addBatch(ids, flat, width, tags);
+    }
+
+    /**
+     * Append a row-major batch with tag zero.
+     * @param ids one unique identifier per row
+     * @param flat row-major floating point components
+     * @param width components per vector
+     */
+    public void addBatch(long[] ids, float[] flat, int width) {
+        addBatch(ids, flat, width, null);
+    }
+
+    /**
+     * Sync one batch without allocating an intermediate array of rows.
+     * Keep the input arrays unchanged until this method returns.
+     * @param ids one unique identifier per row
+     * @param flat row-major floating point components
+     * @param width components per vector
+     * @param tags one tag per row, or null for zero tags
+     */
+    public synchronized void addBatch(long[] ids, float[] flat, int width, int[] tags) {
+        if (ids.length == 0 || width <= 0 || (long) width * ids.length != flat.length ||
+                (tags != null && tags.length != ids.length))
+            throw new IllegalArgumentException("Expected one vector per ID and a positive width");
         ensureWriter();
         try {
             check(API.vdb_sdk_writer_add_batch(writer, ids, tags, flat, ids.length, width));
