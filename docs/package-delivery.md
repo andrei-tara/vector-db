@@ -1,11 +1,11 @@
 # Install Vector DB and verify a release
 
-Checked on 21 December 2026. Version 0.1.4 is available on PyPI, Maven Central, npm and GitHub. Use a package manager for an app or download an archive for offline use.
+Checked on 23 December 2026. Version 0.1.4 is available on PyPI, Maven Central, npm and GitHub. The [0.1.5 SDK guides](sdk.md#changes-in-the-015-development-build) describe the next release. Use the versions below for public installs.
 
 | What you need | Where to get it | How to use it |
 | --- | --- | --- |
 | Python 3.11+ | [PyPI 0.1.4](https://pypi.org/project/vector-db-py/0.1.4/) | `python -m pip install vector-db-py==0.1.4` then [import `vector_db`](quickstart.md#python) |
-| Java 17+ | [Maven Central 0.1.4](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.4/) | [Maven or Gradle](../bindings/java/README.md#install-from-maven-central) resolves `io.github.andrei-tara:vector-db:0.1.4` and JNA |
+| Java 17+ | [Maven Central 0.1.4](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.4/) | [Maven or Gradle](https://github.com/andrei-tara/vector-db/blob/v0.1.4/bindings/java/README.md#install-from-maven-central) resolves `io.github.andrei-tara:vector-db:0.1.4` and JNA |
 | Node.js 18+ and TypeScript | [npm 0.1.4](https://www.npmjs.com/package/@andrei-tara/vector-db) | `npm install @andrei-tara/vector-db@0.1.4` |
 | Command line | [GitHub v0.1.4](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4) | Extract the ZIP or tar.gz for your platform and [run a local query](quickstart.md#cli) |
 | C library and header | [Source build](sdk.md#build) | Link the [C SDK](sdk.md#sessions-and-c-integration) from your install prefix |
@@ -17,7 +17,7 @@ Checked on 21 December 2026. Version 0.1.4 is available on PyPI, Maven Central, 
 Use Windows x64, macOS 11+ on Intel or Apple Silicon, or Linux x64/ARM64 with glibc 2.28+. The prebuilt Linux packages target glibc. For Alpine or an unsupported CPU, start with the [build instructions](sdk.md#build).
 
 - **Python.** pip chooses among eight platform wheels. Compatible CPython builds use the `cp311-abi3` extension. The `py3-none` adapter still needs a compatible native platform. PyPI indexes every 0.1.4 file as requiring Python 3.11+. Python 3.10 users can [run the adapter from a checkout](sdk.md#use-the-bindings-from-a-checkout). The [offline instructions](quickstart.md#offline-python-installation) cover disconnected hosts.
-- **Java.** Use the ordinary JAR through a dependency manager. JNA loads the library for your CPU from the JAR. To run without a dependency manager, [download the standalone JAR](../bindings/java/README.md#run-without-a-build-tool), which includes JNA.
+- **Java.** Use the ordinary JAR through a dependency manager. JNA loads the library for your CPU from the JAR. To run without a dependency manager, [download the standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4), which includes JNA.
 - **GitHub.** A universal SDK archive includes every listed platform. Smaller platform-specific files target one OS and CPU combination, except macOS universal binaries, which contain both architectures. Choose a release asset instead of GitHub's automatically generated source ZIP if you need a compiled program.
 
 Verify the SHA-256 **before renaming or extracting** a file. Use [the matching manifest and local hash command](quickstart.md#download-vector-db). Maven Central provides adjacent checksums and detached signatures. PyPI shows the hash under each file's details.
@@ -49,7 +49,7 @@ For maintainers preparing the **next version**. An edit to a repository README d
 | --- | --- | --- |
 | PyPI | [Project metadata](../bindings/python/pyproject.toml) and [Python README](../bindings/python/README.md) | The [custom wheel builder](../tools/package_sdks.py) must carry the Markdown, project URLs and license files. Run `twine check --strict` on all eight registry wheels. Inspect the Python requirement for every file on the [simple index](https://pypi.org/simple/vector-db-py/). |
 | npm | [Manifest](../bindings/node/package.json) and [Node README](../bindings/node/README.md) | Inspect `tar -tzf FILE.tgz` for README, declarations, license notices and native libraries. Dry-run the universal tarball. Publish only the intended package name after confirming publish permissions. |
-| Maven Central | [Gradle POM](../bindings/java/build.gradle) and [package Javadoc](../bindings/java/src/main/java/io/github/andrei_tara/vectordb/package-info.java) | Check coordinates, project and SCM links, developer, license, JNA dependency, sources, Javadoc, signatures and checksums. [Build the bundle](sdk.md#prepare-the-maven-central-bundle). |
+| Maven Central | [Gradle POM](../bindings/java/build.gradle) and [package Javadoc](../bindings/java/src/main/java/io/github/andrei_tara/vectordb/package-info.java) | Check coordinates, project and SCM links, developer, license, JNA dependency, sources, signatures and checksums. Open the Javadoc JAR and verify the package summary links to the bundled `doc-files/FullApi.java` example. [Build the bundle](sdk.md#prepare-the-maven-central-bundle). |
 | GitHub | [Release workflow](../.github/workflows/release.yml) and [archive builder](../tools/assemble_release.py) | Review the draft against the tag. Include changes, compatibility, upgrade notes, working install commands, the asset map and checksum instructions. List registry links only after confirming public access. |
 
 ### Official guidance

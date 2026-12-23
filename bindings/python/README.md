@@ -1,20 +1,20 @@
 # Vector DB for Python
 
-Search text and numeric vectors inside your application. Vector DB stores data in local files and bundles the native engine and Blink-8M text model. Search works offline after installation.
+Search text or numeric vectors in a local file from Python. The wheel includes the native database and Blink-8M model, so text search works offline without a server or API key.
 
-> **0.1.5 preview** — The commands below apply once the package is published. For the current release, use the [0.1.4 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#python).
+Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
 
-[Jump to the complete API example](#complete-api-example)
+[Complete API example](#complete-api-example) · [Supported platforms](#compatibility) · [Using 0.1.4?](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#python)
 
 ## Install
 
-Use Python 3.11+ in a virtual environment. The package name is `vector-db-py`. Import it as `vector_db`. The wheel includes the model and native library.
+Use a Python 3.11+ virtual environment. Install `vector-db-py` and import it as `vector_db`.
 
 ```sh
 python -m pip install vector-db-py==0.1.5
 ```
 
-To confirm the installation, run `python -m pip show vector-db-py` with the same Python interpreter you use for your app.
+To check the installed version, run `python -m pip show vector-db-py` in the same environment.
 
 ## Save and retrieve a document
 

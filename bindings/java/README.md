@@ -1,14 +1,14 @@
 # Vector DB for Java
 
-Search documents and numeric vectors with JDK 17 or newer. The library includes the native engine and Blink-8M. It supports Windows x64, macOS 11+ on Intel and Apple Silicon, and Linux x64 and ARM64 with glibc 2.28+.
+Search text or numeric vectors in a local file from Java 17 or later. The JAR includes the native database and Blink-8M for offline text search. Maven and Gradle resolve JNA automatically.
 
-> **0.1.5 preview** — The commands below apply once the package is published. For the current release, use the [0.1.4 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#java).
+Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
 
-[Jump to the complete API example](#complete-api-example)
+[Complete API example](#complete-api-example) · [Supported platforms](#compatibility) · [Using 0.1.4?](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#java)
 
 ## Install from Maven Central
 
-Choose one build tool for your project. Maven and Gradle resolve JNA automatically. Keep the hyphen in the group ID and the underscore in Java imports.
+Choose Maven or Gradle. The group ID is `io.github.andrei-tara`. Java imports use `io.github.andrei_tara.vectordb` with an underscore.
 
 ### Maven
 
@@ -33,7 +33,7 @@ dependencies { implementation 'io.github.andrei-tara:vector-db:0.1.5' }
 
 ## Search a document
 
-Save this as `SearchDocs.java` in your Java source directory. Run its `main` method twice from your IDE or use the [Gradle quickstart](../../docs/quickstart.md#java). The second run opens the same file and updates document 101.
+Save this as `SearchDocs.java` in your Java source directory. Run its `main` method twice from your IDE with the dependency above. The second run opens the same file and updates document 101.
 
 ```java
 import io.github.andrei_tara.vectordb.DocumentCollection;
@@ -171,6 +171,16 @@ public class FullApi {
     }
 }
 ```
+
+## Compatibility
+
+Use a 64-bit JDK 17+ on Windows x64, macOS 11+ on Intel or Apple Silicon, or Linux x64 or ARM64 with glibc 2.28+. The library selects the native engine for your JVM.
+
+For offline API reference, download the Javadoc JAR for the same version from [Maven Central](https://central.sonatype.com/artifact/io.github.andrei-tara/vector-db). Extract it and open `index.html`. The package summary links to the complete Java example.
+
+[SDK guide](https://github.com/andrei-tara/vector-db/blob/main/docs/sdk.md) · [Report an issue](https://github.com/andrei-tara/vector-db/issues)
+
+Vector DB is licensed under Apache-2.0. The JAR includes the MIT license for Blink-8M.
 
 ## Build and install locally
 

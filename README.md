@@ -4,15 +4,17 @@ Vector DB is an embedded database for vector and document search. Use the CLI to
 
 [Python](docs/quickstart.md#python) · [Node.js and TypeScript](docs/quickstart.md#nodejs-and-typescript) · [Java](docs/quickstart.md#java) · [CLI](docs/quickstart.md#cli) · [C](docs/sdk.md#sessions-and-c-integration) · [Benchmarks](#performance)
 
-**0.1.5 preview** · [Run a complete example](examples/full/README.md) in Python, Node.js, TypeScript, Java or C. Each covers document editing, vector batches, filtered search, snapshot refresh and HNSW.
+The **v0.1.5 development branch** includes [complete examples](examples/full/README.md) in Python, Node.js, TypeScript, Java or C. Each covers document editing, vector batches, filtered search, snapshot refresh and HNSW.
 
 ## Quickstart
 
+The registry commands below install the published **v0.1.4** packages. To try the v0.1.5 APIs before publication, [build the SDKs locally](docs/sdk.md#build-release-archives).
+
 | Client | Available package | Get started |
 | --- | --- | --- |
-| Python 3.11+ | [PyPI 0.1.4](https://pypi.org/project/vector-db-py/) | `python -m pip install vector-db-py`, then `from vector_db import VectorDB` |
-| Java 17+ | [Maven Central 0.1.4](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.4/) | [Add the Maven or Gradle dependency](bindings/java/README.md#install-from-maven-central) |
-| Node.js 18+ and TypeScript | [npm 0.1.4](https://www.npmjs.com/package/@andrei-tara/vector-db) | `npm install @andrei-tara/vector-db` |
+| Python 3.11+ | [PyPI 0.1.4](https://pypi.org/project/vector-db-py/) | `python -m pip install vector-db-py==0.1.4`, then `from vector_db import VectorDB` |
+| Java 17+ | [Maven Central 0.1.4](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.4/) | [Add the Maven or Gradle dependency](docs/quickstart.md#java) |
+| Node.js 18+ and TypeScript | [npm 0.1.4](https://www.npmjs.com/package/@andrei-tara/vector-db) | `npm install @andrei-tara/vector-db@0.1.4` |
 | CLI | [GitHub archives v0.1.4](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4) | [Choose a platform and verify the checksum](docs/quickstart.md#download-vector-db) |
 
 [Delivery status and supported platforms](docs/package-delivery.md) · [Migrating from v0.1.3](docs/sdk.md#registry-installation)
@@ -29,23 +31,29 @@ In PowerShell, start the command with `.\vector-db.exe`. The result includes the
 
 ## Performance
 
-### v0.1.4 batch writes and search
+### v0.1.5 compared with v0.1.4
 
-On a Linux server with 50,000 DEEP vectors, synced batches of 512 vectors took **79% less time in Python** and **28% less time with Node.js typed rows** than the v0.1.3 baseline. Search rankings matched at 95.11% and 99.02% recall. The throughput measurements leave room for small regressions.
+All three SDKs handled more queries per second at both recall targets in the December 21 Linux benchmark. Both versions returned the same top ten IDs and distances for all 2,048 queries over 50,000 DEEP vectors of 96 dimensions.
 
-[Isolated Linux results and regression checks](docs/performance.md#v014-isolated-linux-comparison)
+| Warm HNSW session | 95.11% recall@10 | 99.02% recall@10 |
+| --- | ---: | ---: |
+| Python | +9.32% | +7.04% |
+| Node.js | +11.80% | +8.64% |
+| Java | +9.59% | +9.66% |
 
-### P1 batch writes (v0.1.3)
+With concurrent writes, Python search throughput rose **8.54%** and **11.89%** at the same two recall levels. At 95.11% recall, p99 latency during these short mixed trials was essentially unchanged.
 
-On Linux with 50,000 DEEP vectors, one batch of 100 rows reached **3,654 writes/s** versus **150 writes/s** for 100 individually synced calls in v0.1.2. The batch shares one sync before returning success. Individual writes stayed near 151/s. Peak process memory in the reordered reader trial fell from **81.7 to 50.3 MiB**.
+| Operation | v0.1.4 median | v0.1.5 median | Paired time change |
+| --- | ---: | ---: | ---: |
+| Python batch of 512 vectors | 0.491 ms | 0.353 ms | −27.67% |
+| Node.js batch of 512 vectors | 0.297 ms | 0.262 ms | −14.31% |
+| Reordered reader refresh after 100 additions | 110.748 ms | 101.296 ms | −8.77% |
 
-[Benchmark data and search recall](docs/performance.md#p1-batch-writes-and-refresh-memory) · [Batch APIs and recovery](docs/sdk.md#durable-batch-writes)
+Each batch used the same row inputs and one sync. The two builds produced byte-identical write logs. Percentages are median changes within pairs, so they can differ from the change between the two medians.
 
-### Durable vector writes in v0.1.2
+These measurements used a pinned CPU, a 2 GiB memory limit and no swap on one Linux x64 host. They cover warm read sessions and short write trials. Direct `db.search()` calls load a fresh snapshot. Long-running endurance tests are separate.
 
-On 50,000 DEEP vectors, reusing a Python `VectorDB` instance increased throughput from **38.7 to 151.5 individually synced writes per second**. Refreshing a reordered HNSW reader after 100 additions took **150 ms**, down from 12.64 s. We detected no significant change in warm search throughput at 95% or 99% recall@10.
-
-[Write trials and paired search results](docs/performance.md#durable-vector-writes-and-refresh)
+[Full results and confidence intervals](results/v0.1.5/nest1/README.md) · [Reproduce the comparison](docs/paired-soak.md#reproduce-the-v015-comparison-on-linux-x64) · [Earlier benchmarks](docs/performance.md#v014-isolated-linux-comparison) · [Batch recovery](docs/sdk.md#durable-batch-writes)
 
 ### Earlier SDK comparison with Faiss on 50,000 vectors
 

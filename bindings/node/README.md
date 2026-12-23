@@ -1,14 +1,14 @@
 # Vector DB for Node.js
 
-Search documents or numeric vectors in a local file. The packaged Node-API addon includes the native engine and Blink-8M model. After installation you can search without a network connection.
+Search text or numeric vectors in a local file from JavaScript or TypeScript. The npm package includes TypeScript declarations, the native Node-API addon and Blink-8M for offline text search.
 
-> **0.1.5 preview** — The commands below apply once the package is published. For the current release, use the [0.1.4 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#nodejs-and-typescript).
+Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
 
-[Jump to the complete API example](#complete-api-example)
+[Complete API example](#complete-api-example) · [Supported platforms](#compatibility) · [Using 0.1.4?](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#nodejs-and-typescript)
 
 ## Install
 
-Use Node.js 18 or newer. In a new project, run `npm init -y` first.
+Use Node.js 18 or later. In an empty project directory, run `npm init -y` first.
 
 ```sh
 npm install @andrei-tara/vector-db@0.1.5
@@ -251,7 +251,7 @@ On a connected machine, run `npm pack @andrei-tara/vector-db@0.1.5`. Transfer th
 npm install --offline --ignore-scripts --no-audit --no-fund ./andrei-tara-vector-db-0.1.5.tgz
 ```
 
-Keep the tarball at this path for reinstalls.
+Keep the tarball at this path for reinstalls. The package needs no post-install download.
 
 ## Compatibility
 

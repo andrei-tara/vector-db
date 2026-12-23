@@ -25,6 +25,13 @@ tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
+// Ship the tested program with the offline API reference.
+tasks.named('javadocJar', Jar) {
+    from('../../examples/full/FullApi.java') {
+        into 'io/github/andrei_tara/vectordb/doc-files'
+    }
+}
+
 def prefixes = file(findProperty('sdkInstalls') ?: '../../build/sdk-installs')
 def libraries = [
     'windows-x64': 'bin/vector_db.dll',
@@ -54,7 +61,7 @@ publishing {
             from components.java
             pom {
                 name = 'Vector DB'
-                description = 'Search local documents and vectors in Java 17+. Includes native libraries and the Blink-8M model for offline search.'
+                description = 'Embedded vector database for Java 17+ with offline text search, HNSW and bundled Blink-8M embeddings.'
                 url = 'https://github.com/andrei-tara/vector-db/tree/main/bindings/java'
                 issueManagement {
                     system = 'GitHub'

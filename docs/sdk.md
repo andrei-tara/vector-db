@@ -23,13 +23,13 @@ The CLI command stays `vector-db`.
 
 On compatible CPython 3.11+ installations, pip prefers the native extension.
 The Java dependency includes the native engines and resolves JNA transitively.
-See the [Maven XML and Gradle examples](../bindings/java/README.md#install-from-maven-central).
+See the [Maven XML and Gradle examples](https://github.com/andrei-tara/vector-db/blob/v0.1.4/bindings/java/README.md#install-from-maven-central).
 
 ## Install SDK archives offline
 
 Install the universal Python wheel or Node.js tarball to use the same archive across Windows x64, macOS, Linux x64, and Linux ARM64. See the [offline Python](quickstart.md#offline-python-installation) and [offline Node.js](quickstart.md#offline-nodejs-installation) instructions. For a platform-specific Node.js build, append its target to the import name, for example `require("@andrei-tara/vector-db-macos-universal")`. Both package formats contain the C engine and Blink-8M.
 
-For Java, use the [standalone JAR](../bindings/java/README.md#run-without-a-build-tool) or [build a local Maven package](../bindings/java/README.md).
+For Java, use the [standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4) or [build a local Maven package](../bindings/java/README.md).
 
 See the [API reference links](README.md#api-reference) for Python, TypeScript, and C signatures.
 

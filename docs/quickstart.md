@@ -62,7 +62,7 @@ Use Node.js 18 or newer. Skip `npm init -y` if your project already has a `packa
 
 ```sh
 npm init -y
-npm install @andrei-tara/vector-db
+npm install @andrei-tara/vector-db@0.1.4
 ```
 
 The [npm package](https://www.npmjs.com/package/@andrei-tara/vector-db) includes the native libraries, model and TypeScript declarations. For disconnected machines, see [offline installation](#offline-nodejs-installation).
@@ -99,7 +99,7 @@ node search-docs.cjs
 
 ### 1. Resolve the library from Maven Central
 
-Use JDK 17+ and Gradle 8.13. In an empty directory, create an empty `settings.gradle` and save this as `build.gradle`. Existing projects can use the [Maven XML or Gradle dependency](../bindings/java/README.md#install-from-maven-central) directly.
+Use JDK 17+ and Gradle 8.13. In an empty directory, create an empty `settings.gradle` and save this as `build.gradle`. Existing projects can use the [Maven XML or Gradle dependency](https://github.com/andrei-tara/vector-db/blob/v0.1.4/bindings/java/README.md#install-from-maven-central) directly.
 
 ```groovy
 plugins { id 'application' }
@@ -137,7 +137,7 @@ public class SearchDocs {
 gradle run
 ```
 
-[Check the result](#understand-the-result) · [Standalone JAR](../bindings/java/README.md#run-without-a-build-tool)
+[Check the result](#understand-the-result) · [Standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4)
 
 ## Understand the result
 
@@ -184,7 +184,7 @@ The second query returns the planner passage. Replace the examples with your own
 
 Choose the [v0.1.4 release assets](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4)
 for the CLI and offline SDKs. For Node.js 0.1.4, [use npm](#nodejs-and-typescript). For Python 0.1.4, [download the matching PyPI wheel](https://pypi.org/project/vector-db-py/0.1.4/#files).
-For Java 0.1.4, [use Maven Central](#java). The [standalone JAR](../bindings/java/README.md#run-without-a-build-tool) includes JNA.
+For Java 0.1.4, [use Maven Central](#java). The [standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4) includes JNA.
 
 | Platform | CLI | CPython 3.11+ wheel | Node.js tarball |
 | --- | --- | --- | --- |
