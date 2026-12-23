@@ -63,7 +63,7 @@ The standalone JAR includes JNA. If Java reports a missing `com/sun/jna/Pointer`
 
 ## Search numeric vectors
 
-Use a new file for this example. Each row has two coordinates. For an existing store, skip creation and insertion and open a read session directly.
+Start with a new file. Each row has two coordinates. To run the example again, skip the batch insertion because vector IDs must be unique.
 
 ```java
 import io.github.andrei_tara.vectordb.VectorDB;
@@ -71,24 +71,20 @@ import java.nio.file.Path;
 
 class SearchVectors {
     public static void main(String[] args) {
-        var db = new VectorDB(Path.of("items.vdb"));
-        db.create(2);
-        try {
+        try (var db = VectorDB.openOrCreate(Path.of("items.vdb"), 2)) {
             db.addBatch(new long[]{1, 2}, new float[][]{{1, 2}, {8, 9}});
-        } finally {
-            db.closeWriter();
-        }
-        try (var reader = db.readSession()) {
-            var hit = reader.search(new float[]{1, 3}, 1).get(0);
+            var hit = db.search(new float[]{1, 3}, 1).get(0);
             System.out.println(hit.id() + " " + hit.squaredDistance()); // 1 1.0
         }
     }
 }
 ```
 
+Opening an existing file validates its contents and dimensions. Each `db.search()` loads a fresh snapshot and searches it exactly. For repeated queries, reuse a reader from `db.readSession()` and close it when finished.
+
 Use `reader.info()` for dimensions and record count. Call `reader.refresh()` to see subsequent writes. Both search APIs default to five hits. Pass a third argument to filter by tag. IDs and tags use the raw bits of Java `long` and `int` respectively.
 
-For a batch, pass rows to `db.addBatch(ids, rows)`. If your vectors already form one row-major `float[]`, use `db.addBatch(ids, flat, dimensions)` or `db.addBatch(ids, flat, dimensions, tags)`. Keep inputs unchanged until the call completes. Call `db.closeWriter()` when you finish writing to release the ID table.
+For a batch, pass rows to `db.addBatch(ids, rows)`. If your vectors already form one row-major `float[]`, use `db.addBatch(ids, flat, dimensions)` or `db.addBatch(ids, flat, dimensions, tags)`. Keep inputs unchanged until the call completes.
 
 ## Edit collections
 

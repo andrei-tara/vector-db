@@ -40,7 +40,14 @@ The registry installation table above covers 0.1.4. For 0.1.5, the [Python](../b
 | Task | Python | Node.js | Java |
 | --- | --- | --- | --- |
 | Open or create a text collection | `DocumentCollection.open_or_create(path)` | `DocumentCollection.openOrCreate(path)` | `DocumentCollection.openOrCreate(path)` |
+| Open or create a vector store | `VectorDB.open_or_create(path, dimensions=2)` | `VectorDB.openOrCreate(path, { dimensions: 2 })` | `VectorDB.openOrCreate(path, 2)` |
+| Find one nearest vector | `db.search(query, k=1)` | `db.search(query, { k: 1 })` | `db.search(query, 1)` |
+| Reuse a snapshot | `db.read_session()` | `db.readSession()` | `db.readSession()` |
 | Add many vectors | `db.add_batch(ids, rows)` | `db.addBatch(ids, rows)` | `db.addBatch(ids, rows)` |
+
+**Choosing a search method.** A direct vector search opens a fresh snapshot, returns up to five exact matches by default and closes the snapshot before returning. Use a read session for repeated searches or HNSW. A session keeps its snapshot until you call `refresh()`.
+
+**Opening and closing.** Opening an existing vector store through the helper reads the file to verify its dimensions. A mismatch raises an error and leaves the file intact. If you already know the file exists, the constructor skips this extra read. Use Python's `with`, Java's try-with-resources or a Node.js `finally` block. Closing the database releases its cached writer. Later writes reopen it. Close independent read sessions separately.
 
 The collection helper uses the saved chunk size or creates a file with a 128-token limit. An invalid existing file raises an error. Use explicit creation to choose a custom chunk size. Each vector batch shares one sync. Keep buffers unchanged during the call.
 

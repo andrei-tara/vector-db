@@ -4,12 +4,13 @@ import com.sun.jna.*;
 import com.sun.jna.ptr.*;
 import java.lang.ref.Cleaner;
 import java.lang.ref.Reference;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import static io.github.andrei_tara.vectordb.Engine.*;
 
-/** File-backed store for fixed-dimensional float vectors. Use a read session to search. */
-public final class VectorDB {
+/** File-backed store for fixed-dimensional float vectors. Search directly or reuse a read session. */
+public final class VectorDB implements AutoCloseable {
     /**
      * Snapshot statistics.
      * @param dimensions coordinates per vector
@@ -33,6 +34,33 @@ public final class VectorDB {
      * @param path database path
      */
     public VectorDB(Path path) { this.path = path.toAbsolutePath(); }
+
+    /**
+     * Create a vector store or validate an existing store and its dimensions.
+     * @param path database file
+     * @param dimensions coordinates per vector
+     * @return a store ready for reads and writes
+     */
+    public static VectorDB openOrCreate(Path path, int dimensions) {
+        if (dimensions <= 0) throw new IllegalArgumentException("dimensions must be positive");
+        var db = new VectorDB(path);
+        if (!Files.exists(db.path)) {
+            try {
+                db.create(dimensions);
+                return db;
+            } catch (IllegalStateException error) {
+                if (!Files.exists(db.path)) throw error;
+            }
+        }
+        try (var reader = db.readSession()) {
+            long actual = reader.info().dimensions();
+            if (actual != dimensions) {
+                throw new IllegalArgumentException("Store has " + actual + " dimensions, requested " + dimensions);
+            }
+        }
+        return db;
+    }
+
     /** @return absolute database path */
     public Path path() { return path; }
 
@@ -131,6 +159,37 @@ public final class VectorDB {
             Pointer handle = out.getValue();
             cleanup = CLEANER.register(this, () -> API.vdb_sdk_writer_close(handle));
             writer = handle;
+        }
+    }
+
+    /** Release the writer. Independent read sessions remain open. */
+    @Override public void close() { closeWriter(); }
+
+    /**
+     * Search a fresh exact snapshot for up to five neighbors.
+     * @param query coordinates matching the database dimension
+     * @return nearest matches
+     */
+    public List<SearchHit> search(float[] query) { return search(query, 5); }
+
+    /**
+     * Search a fresh exact snapshot.
+     * @param query coordinates matching the database dimension
+     * @param k maximum number of matches
+     * @return nearest matches
+     */
+    public List<SearchHit> search(float[] query, int k) { return search(query, k, null); }
+
+    /**
+     * Search a fresh exact snapshot. Reuse {@link #readSession()} for repeated queries.
+     * @param query coordinates matching the database dimension
+     * @param k maximum number of matches
+     * @param tag required tag or null for all tags
+     * @return nearest matches ordered by increasing squared distance
+     */
+    public List<SearchHit> search(float[] query, int k, Integer tag) {
+        try (var reader = readSession()) {
+            return reader.search(query, k, tag);
         }
     }
 

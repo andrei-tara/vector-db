@@ -33,22 +33,18 @@ Use `DocumentCollection.create(path)` to require a new file or `DocumentCollecti
 
 ## Search numeric vectors
 
-Use a new file for this example. Each row has two coordinates. For an existing store, skip creation and insertion and open a read session directly.
+Start with a new file. Each row has two coordinates. To run the example again, skip the batch insertion because vector IDs must be unique.
 
 ```python
 from vector_db import VectorDB
 
-db = VectorDB("items.vdb")
-db.create(dimensions=2)
-try:
+with VectorDB.open_or_create("items.vdb", dimensions=2) as db:
     db.add_batch([1, 2], [[1, 2], [8, 9]])
-finally:
-    db.close_writer()
-
-with db.read_session() as reader:
-    hit = reader.search([1, 3], k=1)[0]
+    hit = db.search([1, 3], k=1)[0]
     print(hit.id, hit.squared_distance)  # 1 1.0
 ```
+
+Opening an existing file validates its contents and dimensions. Each `db.search()` loads a fresh snapshot and searches it exactly. For repeated queries, reuse a reader from `db.read_session()` and close it when finished.
 
 For batch writes, `db.add_batch(ids, rows, tags=tags)` accepts ordinary rows or a two-dimensional NumPy array. Contiguous native float32 matrices avoid a row-by-row conversion. Keep buffers unchanged until the call returns. Call `reader.refresh()` to see new writes in an existing vector read session.
 

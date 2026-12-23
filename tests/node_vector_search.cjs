@@ -2,8 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { VectorDB } = require(process.env.VDB_NODE_PACKAGE || '../bindings/node');
-const db = new VectorDB(process.argv[2]);
-db.create({ dimensions: 2 });
+const db = VectorDB.openOrCreate(process.argv[2], { dimensions: 2 });
 const last = (1n << 64n) - 1n;
 const reader = db.readSession();
 try {
@@ -12,6 +11,10 @@ try {
   db.add(last, query, { tag: 7 });
   db.add(1n, [1, 0], { tag: 8 });
   assert.deepEqual(reader.search(query), []);
+  assert.deepEqual(db.search(query, { k: 1, tag: 7 }), [{ id: last, squaredDistance: 0 }]);
+  assert.throws(() => db.search([NaN, 0]), { code: 'VDB_1' });
+  db.close();
+  db.close();
   reader.refresh();
   const expected = [{ id: last, squaredDistance: 0 }, { id: 1n, squaredDistance: 2 }];
   const saved = reader.search(query, { k: 2 });
@@ -30,6 +33,11 @@ try {
   reader.close();
 }
 assert.throws(() => reader.search([1, 0]), /closed/);
+
+assert.throws(() => VectorDB.openOrCreate(db.path, { dimensions: 3 }), RangeError);
+const reopened = VectorDB.openOrCreate(db.path, { dimensions: 2 });
+assert.equal(reopened.search([1, 0])[0].id, 1n);
+reopened.close();
 
 if (process.env.VDB_NODE_ADDON) {
   const addon = require(process.env.VDB_NODE_ADDON);

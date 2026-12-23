@@ -8,15 +8,28 @@ export interface SearchHit {
     readonly squaredDistance: number;
 }
 
+export interface SearchOptions {
+    /** Maximum hits to return. Defaults to five. */
+    k?: number;
+    /** Omit or pass null to search across all tags. */
+    tag?: number | null;
+}
+
 export interface ReadSession {
     readonly info: DatabaseInfo;
-    search(vector: Iterable<number>, options?: { k?: number; tag?: number | null }): SearchHit[];
+    search(vector: Iterable<number>, options?: SearchOptions): SearchHit[];
     refresh(): DatabaseInfo;
     close(): void;
 }
 
 export class VectorDB {
     constructor(path: string);
+    /** Create a store or validate an existing store and its dimensions. */
+    static openOrCreate(path: string, options: { dimensions: number }): VectorDB;
+    /** Search a fresh exact snapshot. Reuse readSession() for repeated queries. */
+    search(vector: Iterable<number>, options?: SearchOptions): SearchHit[];
+    /** Release the writer. Independent read sessions remain open. */
+    close(): void;
     readonly path: string;
     create(options: { dimensions: number }): void;
     closeWriter(): void;
@@ -47,6 +60,6 @@ export class DocumentCollection {
     delete(id: number | bigint): void;
     compact(): CompactionStats;
     setAutoCompaction(minObsoleteBytes: number | bigint): void;
-    search(query: string, options?: { k?: number; tag?: number | null }): DocumentHit[];
+    search(query: string, options?: SearchOptions): DocumentHit[];
     close(): void;
 }

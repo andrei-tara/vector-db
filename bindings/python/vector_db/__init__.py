@@ -270,7 +270,7 @@ class _Writer:
 
 
 class VectorDB:
-    """A local Vector DB file. Open a read session to query a snapshot."""
+    """Search a local vector file directly or reuse a read session."""
 
     def __init__(self, path: str | Path, *, library: str | Path | None = None) -> None:
         self.path = Path(path).expanduser().absolute()
@@ -278,6 +278,42 @@ class VectorDB:
         self._native = _extension(library)
         self._sdk = None if self._native else _Library(library)
         self._writer = None
+
+    @classmethod
+    def open_or_create(cls, path: str | Path, *, dimensions: int,
+                       library: str | Path | None = None) -> VectorDB:
+        """Create a vector store or validate an existing store and its dimensions."""
+        dimensions = _uint(dimensions, C.c_size_t, "dimensions")
+        if dimensions == 0:
+            raise ValueError("dimensions must be positive")
+        db = cls(path, library=library)
+        if not db.path.exists():
+            try:
+                db.create(dimensions=dimensions)
+                return db
+            except VectorDBError:
+                if not db.path.exists():
+                    raise
+        with db.read_session() as reader:
+            actual = reader.info.dimensions
+        if actual != dimensions:
+            raise ValueError(f"Store has {actual} dimensions, requested {dimensions}")
+        return db
+
+    def search(self, vector, *, k: int = 5, tag: int | None = None) -> list[SearchHit]:
+        """Search a fresh exact snapshot. Reuse read_session() for repeated queries."""
+        with self.read_session() as reader:
+            return reader.search(vector, k=k, tag=tag)
+
+    def __enter__(self) -> VectorDB:
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Release the writer. Independent read sessions remain open."""
+        self.close_writer()
 
     def close_writer(self) -> None:
         """Release the cached ID table. The next add opens a new writer."""

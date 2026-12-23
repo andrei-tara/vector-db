@@ -96,6 +96,31 @@ class VectorDB {
     this.#path = resolve(path);
   }
 
+  static openOrCreate(path, { dimensions }) {
+    if (!Number.isSafeInteger(dimensions) || dimensions <= 0) {
+      throw new RangeError('dimensions must be a positive integer');
+    }
+    const db = new VectorDB(path);
+    if (!existsSync(db.path)) {
+      try {
+        db.create({ dimensions });
+        return db;
+      } catch (error) {
+        if (!existsSync(db.path)) throw error;
+      }
+    }
+    const reader = db.readSession();
+    try {
+      const actual = reader.info.dimensions;
+      if (actual !== dimensions) {
+        throw new RangeError(`Store has ${actual} dimensions, requested ${dimensions}`);
+      }
+    } finally {
+      reader.close();
+    }
+    return db;
+  }
+
   get path() {
     return this.#path;
   }
@@ -153,6 +178,19 @@ class VectorDB {
     if (keys.length !== count || labels.length !== count) throw new RangeError('Batch size changed');
     this.#writer ??= native.writer(this.#path);
     native.addBatch(this.#writer, keys, labels, flat);
+  }
+
+  search(vector, options) {
+    const reader = this.readSession();
+    try {
+      return reader.search(vector, options);
+    } finally {
+      reader.close();
+    }
+  }
+
+  close() {
+    this.closeWriter();
   }
 
   closeWriter() {

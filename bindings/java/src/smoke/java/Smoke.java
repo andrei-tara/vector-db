@@ -36,6 +36,20 @@ public class Smoke {
             throw new AssertionError("Closed handle accepted");
         } catch (IllegalStateException expected) {}
 
+        Path direct = dir.resolve("direct.vdb");
+        try (var store = VectorDB.openOrCreate(direct, 2); var snapshot = store.readSession()) {
+            store.add(1, new float[]{1, 2}, 7);
+            assert snapshot.search(new float[]{1, 2}).isEmpty();
+            assert store.search(new float[]{1, 3}, 1, 7).get(0).squaredDistance() == 1;
+            assert store.search(new float[]{1, 3}, 1, 8).isEmpty();
+        }
+        try {
+            VectorDB.openOrCreate(direct, 3);
+            throw new AssertionError("Dimension mismatch accepted");
+        } catch (IllegalArgumentException expected) {}
+        try (var store = VectorDB.openOrCreate(direct, 2)) {
+            assert store.search(new float[]{1, 2}).get(0).id() == 1;
+        }
         var db = new VectorDB(dir.resolve("vectors.vdb"));
         db.create(2);
         float[] query = {1, 2};

@@ -34,26 +34,21 @@ For ES modules and TypeScript, use `import { DocumentCollection } from "@andrei-
 
 ## Search numeric vectors
 
-Use a new file for this example. Each row has two coordinates. For an existing store, skip creation and insertion and open a read session directly.
+Start with a new file. Each row has two coordinates. To run the example again, skip the batch insertion because vector IDs must be unique.
 
 ```javascript
 const { VectorDB } = require("@andrei-tara/vector-db");
-const db = new VectorDB("items.vdb");
-db.create({ dimensions: 2 });
+const db = VectorDB.openOrCreate("items.vdb", { dimensions: 2 });
 try {
   db.addBatch([1n, 2n], [[1, 2], [8, 9]]);
-} finally {
-  db.closeWriter();
-}
-
-const reader = db.readSession();
-try {
-  const [hit] = reader.search([1, 3], { k: 1 });
+  const [hit] = db.search([1, 3], { k: 1 });
   console.log(hit.id, hit.squaredDistance); // 1n 1
 } finally {
-  reader.close();
+  db.close();
 }
 ```
+
+Opening an existing file validates its contents and dimensions. Each `db.search()` loads a fresh snapshot and searches it exactly. For repeated queries, reuse a reader from `db.readSession()` and close it when finished.
 
 For batch writes, `db.addBatch(ids, rows, { tags })` accepts ordinary rows or one row-major `Float32Array`. Keep inputs unchanged until the call returns. Use `reader.refresh()` to see new writes in an existing vector read session.
 
