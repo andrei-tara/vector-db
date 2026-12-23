@@ -34,10 +34,25 @@ public final class DocumentCollection implements AutoCloseable {
      * @param path collection file
      * @return an open collection
      */
-    public static DocumentCollection openOrCreate(Path path) {
+    public static DocumentCollection open(Path path) { return open(path, 128); }
+
+    /** Compatibility alias for {@link #open(Path)}.
+     * @param path collection file
+     * @return an open collection
+     */
+    public static DocumentCollection openOrCreate(Path path) { return open(path); }
+
+    /**
+     * Open a collection, using the specified passage limit only for a new file.
+     * @param path collection file
+     * @param chunkTokens positive maximum tokens per new passage
+     * @return an open collection
+     */
+    public static DocumentCollection open(Path path, int chunkTokens) {
+        if (chunkTokens <= 0) throw new IllegalArgumentException("chunkTokens must be positive");
         if (!Files.exists(path)) {
             try {
-                return create(path);
+                return create(path, chunkTokens);
             } catch (IllegalStateException error) {
                 // Another process may have won the exclusive create.
                 if (!Files.exists(path)) throw error;

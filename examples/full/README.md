@@ -34,7 +34,7 @@ The standalone JAR command assumes the JAR is beside the source file.
    on your own data before relying on a particular recall target.
 
 The bindings create and clean up temporary files. To keep data in an application,
-choose permanent paths, use the open-or-create helpers and insert each vector ID
+choose permanent paths, use `open` and insert each vector ID
 only once. Document upserts can replace existing IDs. For repeated vector queries,
 reuse a read session to avoid loading a fresh snapshot per search.
 

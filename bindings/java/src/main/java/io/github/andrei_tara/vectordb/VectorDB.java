@@ -35,13 +35,35 @@ public final class VectorDB implements AutoCloseable {
      */
     public VectorDB(Path path) { this.path = path.toAbsolutePath(); }
 
+    /** Open an existing store using its saved dimensions.
+     * @param path database file
+     * @return a validated store
+     */
+    public static VectorDB open(Path path) {
+        if (!Files.exists(path)) {
+            throw new IllegalArgumentException("dimensions are required to create a vector store");
+        }
+        var db = new VectorDB(path);
+        db.info();
+        return db;
+    }
+
+    /** Compatibility alias for {@link #open(Path, int)}.
+     * @param path database file
+     * @param dimensions coordinates per vector
+     * @return a validated store
+     */
+    public static VectorDB openOrCreate(Path path, int dimensions) {
+        return open(path, dimensions);
+    }
+
     /**
      * Create a vector store or validate an existing store and its dimensions.
      * @param path database file
      * @param dimensions coordinates per vector
      * @return a store ready for reads and writes
      */
-    public static VectorDB openOrCreate(Path path, int dimensions) {
+    public static VectorDB open(Path path, int dimensions) {
         if (dimensions <= 0) throw new IllegalArgumentException("dimensions must be positive");
         var db = new VectorDB(path);
         if (!Files.exists(db.path)) {
@@ -52,13 +74,18 @@ public final class VectorDB implements AutoCloseable {
                 if (!Files.exists(db.path)) throw error;
             }
         }
-        try (var reader = db.readSession()) {
-            long actual = reader.info().dimensions();
-            if (actual != dimensions) {
-                throw new IllegalArgumentException("Store has " + actual + " dimensions, requested " + dimensions);
-            }
+        long actual = db.info().dimensions();
+        if (actual != dimensions) {
+            throw new IllegalArgumentException("Store has " + actual + " dimensions, requested " + dimensions);
         }
         return db;
+    }
+
+    /** @return dimensions and record count from a fresh snapshot */
+    public DatabaseInfo info() {
+        try (var reader = readSession()) {
+            return reader.info();
+        }
     }
 
     /** @return absolute database path */

@@ -4,7 +4,7 @@ Vector DB is an embedded database for vector and document search. Use the CLI to
 
 [Python](docs/quickstart.md#python) · [Node.js and TypeScript](docs/quickstart.md#nodejs-and-typescript) · [Java](docs/quickstart.md#java) · [CLI](docs/quickstart.md#cli) · [C](docs/sdk.md#sessions-and-c-integration) · [Benchmarks](#performance)
 
-The **v0.1.5 development branch** includes [complete examples](examples/full/README.md) in Python, Node.js, TypeScript, Java or C. Each covers document editing, vector batches, filtered search, snapshot refresh and HNSW.
+On the **v0.1.5 development branch**, use `DocumentCollection.open(path)` for text or `VectorDB.open(path)` for an existing vector file. Supply dimensions to create a vector file. See the [binding reference](docs/sdk.md#changes-in-the-015-development-build) and [complete examples](examples/full/README.md) in Python, Node.js, TypeScript, Java or C. Each covers document editing, vector batches, filtered search, snapshot refresh and HNSW.
 
 ## Quickstart
 

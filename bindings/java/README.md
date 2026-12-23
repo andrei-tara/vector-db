@@ -2,9 +2,9 @@
 
 Search text or numeric vectors in a local file from Java 17 or later. The JAR includes the native database and Blink-8M for offline text search. Maven and Gradle resolve JNA automatically.
 
-Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
+In 0.1.5, `open` creates a missing file or reuses the data already on disk. Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
 
-[Complete API example](#complete-api-example) · [Supported platforms](#compatibility) · [Using 0.1.4?](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#java)
+[API reference](#api-reference) · [Complete API example](#complete-api-example) · [Supported platforms](#compatibility) · [Using 0.1.4?](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#java)
 
 ## Install from Maven Central
 
@@ -42,7 +42,7 @@ import java.nio.file.Path;
 public class SearchDocs {
     public static void main(String[] args) {
         Path path = Path.of("help.vdbcol");
-        try (var docs = DocumentCollection.openOrCreate(path)) {
+        try (var docs = DocumentCollection.open(path)) {
             docs.upsert(101L, "Restore the database from a scheduled backup.", 7);
             var hit = docs.search("restore", 1, 7).get(0);
             System.out.println(hit.id() + " " + hit.passage());
@@ -65,7 +65,7 @@ The standalone JAR includes JNA. If Java reports a missing `com/sun/jna/Pointer`
 
 ## Search numeric vectors
 
-Start with a new file. Each row has two coordinates. To run the example again, skip the batch insertion because vector IDs must be unique.
+Use a separate file for these two-dimensional vectors. The example seeds an empty store once. Vector IDs must be unique.
 
 ```java
 import io.github.andrei_tara.vectordb.VectorDB;
@@ -73,8 +73,10 @@ import java.nio.file.Path;
 
 class SearchVectors {
     public static void main(String[] args) {
-        try (var db = VectorDB.openOrCreate(Path.of("items.vdb"), 2)) {
-            db.addBatch(new long[]{1, 2}, new float[][]{{1, 2}, {8, 9}});
+        try (var db = VectorDB.open(Path.of("items.vdb"), 2)) {
+            if (db.info().records() == 0) {
+                db.addBatch(new long[]{1, 2}, new float[][]{{1, 2}, {8, 9}});
+            }
             var hit = db.search(new float[]{1, 3}, 1).get(0);
             System.out.println(hit.id() + " " + hit.squaredDistance()); // 1 1.0
         }
@@ -90,7 +92,57 @@ For a batch, pass rows to `db.addBatch(ids, rows)`. If your vectors already form
 
 ## Edit collections
 
-Use `DocumentCollection.create(path, chunkTokens)` to set the chunk size (default 128). Reopen an existing collection with `new DocumentCollection(path)`. Call `upsert(id, text, tag)` to insert or replace a document, `delete(id)` to remove it, and `compact()` to reclaim space. Use `setAutoCompaction(minObsoleteBytes)` to configure automatic compaction. Passage offsets refer to UTF-8 bytes. Close handles with try-with-resources. Keep the sibling lock file in place while any process uses the collection.
+Use `DocumentCollection.open(path, chunkTokens)` to choose the chunk size for new files (default 128). Call `upsert(id, text, tag)` to insert or replace a document, `delete(id)` to remove it, and `compact()` to reclaim space. Use `setAutoCompaction(minObsoleteBytes)` to configure automatic compaction. Passage offsets refer to UTF-8 bytes. Close handles with try-with-resources. Keep the sibling lock file in place while any process uses the collection.
+
+## API reference
+
+Pass a `java.nio.file.Path`. Use try-with-resources for stores, collections and readers. Use `db.path()` for the absolute store path. A search returns up to five hits by default. Check for an empty result before taking the first hit. Omit the tag to search all groups. Writes default to tag zero.
+
+### Text collections
+
+| Call | Behavior |
+| --- | --- |
+| `DocumentCollection.open(path)` | Open the saved collection or create one with 128 tokens per passage. |
+| `DocumentCollection.open(path, 128)` | Set the passage limit for new files. Existing files keep their saved limit. |
+| `docs.upsert(id, text, 7)` | Insert a document or replace its text and tag. |
+| `docs.search(query, 5, null)` | Return matching passages with document IDs, tags, distances and UTF-8 byte offsets. |
+| `docs.delete(id)` | Remove the document from search results. |
+| `docs.setAutoCompaction(bytes)` | Compact automatically at the obsolete-byte threshold. Zero disables it. |
+| `docs.compact()` | Reclaim space and return `beforeBytes()` and `afterBytes()`. |
+| `docs.close()` | Release the collection handle. |
+
+A document hit includes `byteStart()` and `byteEnd()`. The start is inclusive and the end is exclusive.
+
+### Vector stores
+
+| Call | Behavior |
+| --- | --- |
+| `VectorDB.open(path, 2)` | Create a two-dimensional store or check that the saved width matches. A mismatch leaves existing data intact. |
+| `VectorDB.open(path)` | Read the dimensions from an existing store. A missing file requires dimensions. |
+| `db.info()` | Read dimensions and record count from a fresh snapshot. For repeated checks, use the reader below. |
+| `db.add(id, vector, 7)` | Append one vector with a unique ID. |
+| `db.addBatch(ids, rows, tags)` | Append one row per ID in a single batch. Tags are optional. |
+| `db.search(vector, 5, null)` | Search a fresh snapshot exactly. Each hit includes an ID and `squaredDistance()`. |
+| `db.closeWriter()`, `db.close()` | Release the cached writer. Later writes reopen it. Readers remain independent. |
+
+For a flat `float[]`, call `db.addBatch(ids, flat, width)` or `db.addBatch(ids, flat, width, tags)`. Keep inputs unchanged until the write completes.
+
+### Repeated vector searches
+
+| Call | Behavior |
+| --- | --- |
+| `db.readSession()` | Open a reusable exact snapshot. |
+| `db.readSession(32, true)` | Open an approximate HNSW reader. A positive `ef` controls search breadth. |
+| `reader.info()` | Get the dimensions and record count visible to this reader. |
+| `reader.search(vector, 5, null)` | Search the current snapshot. |
+| `reader.refresh()` | Include later writes and return updated metadata. |
+| `reader.close()` | Release the snapshot. |
+
+### Explicit creation and compatibility
+
+Use `DocumentCollection.create(path)` to require a new file or `new DocumentCollection(path)` to require an existing one. The same passage limit option is available on `create`. For vectors, `new VectorDB(path)` selects a path and `db.create(2)` explicitly creates the store. The earlier `DocumentCollection.openOrCreate(path)` and `VectorDB.openOrCreate(path, 2)` still work.
+
+The one- and two-argument search overloads omit the tag filter. The single-argument overload uses five hits.
 
 ## Complete API example
 
@@ -107,7 +159,7 @@ import java.nio.file.Path;
 
 public class FullApi {
     static void documents(Path path) {
-        try (var docs = DocumentCollection.create(path, 128)) {
+        try (var docs = DocumentCollection.open(path, 128)) {
             docs.setAutoCompaction(1024 * 1024);
             docs.upsert(101, "Old backup instructions.", 7);
             docs.upsert(102, "Reset your password.", 8);
@@ -117,7 +169,7 @@ public class FullApi {
             System.out.println("Bytes reclaimed: " + (stats.beforeBytes() - stats.afterBytes()));
         }
 
-        try (var saved = DocumentCollection.openOrCreate(path)) {
+        try (var saved = DocumentCollection.open(path)) {
             var hit = saved.search("restore", 1, 7).get(0);
             System.out.println("Document: " + hit.id() + " " + hit.passage());
             if (hit.id() != 101 || !saved.search("password", 1, 8).isEmpty()) {
@@ -128,16 +180,13 @@ public class FullApi {
 
     static void vectors(Path path) {
         float[] query = {1, 3};
-        var db = new VectorDB(path);
-        db.create(2);
-        try {
+        try (var db = VectorDB.open(path, 2)) {
             db.add(1, new float[]{1, 2}, 7);
             db.addBatch(new long[]{2, 3}, new float[][]{{8, 9}, {1, 3}}, new int[]{7, 8});
-        } finally {
             db.closeWriter();
         }
 
-        try (var store = VectorDB.openOrCreate(path, 2)) {
+        try (var store = VectorDB.open(path)) {
             System.out.println("Closest: " + store.search(query, 1).get(0).id());
             try (var reader = store.readSession()) {
                 System.out.println("Snapshot: " + reader.info());

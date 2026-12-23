@@ -24,13 +24,16 @@ export interface ReadSession {
 
 export class VectorDB {
     constructor(path: string);
-    /** Create a store or validate an existing store and its dimensions. */
-    static openOrCreate(path: string, options: { dimensions: number }): VectorDB;
+    /** Supply dimensions to create a missing store or verify an existing one. */
+    static open(path: string, options?: { dimensions?: number }): VectorDB;
+    static openOrCreate: typeof VectorDB.open;
     /** Search a fresh exact snapshot. Reuse readSession() for repeated queries. */
     search(vector: Iterable<number>, options?: SearchOptions): SearchHit[];
     /** Release the writer. Independent read sessions remain open. */
     close(): void;
     readonly path: string;
+    /** Dimensions and record count from a fresh snapshot. */
+    readonly info: DatabaseInfo;
     create(options: { dimensions: number }): void;
     closeWriter(): void;
     addBatch(ids: Iterable<number | bigint>, vectors: Float32Array | Iterable<Iterable<number>>,
@@ -53,8 +56,9 @@ export interface CompactionStats {
 
 export class DocumentCollection {
     constructor(path: string, options?: { chunkTokens?: number });
-    /** Open an existing collection or create one with the default chunk size. */
-    static openOrCreate(path: string): DocumentCollection;
+    /** Only a new collection uses chunkTokens (default 128). */
+    static open(path: string, options?: { chunkTokens?: number }): DocumentCollection;
+    static openOrCreate: typeof DocumentCollection.open;
     static create(path: string, options?: { chunkTokens?: number }): DocumentCollection;
     upsert(id: number | bigint, text: string, options?: { tag?: number }): void;
     delete(id: number | bigint): void;

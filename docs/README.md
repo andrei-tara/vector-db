@@ -30,10 +30,10 @@ Use Vector DB to search UTF-8 documents or precomputed vectors on the local file
 | Interface | Reference |
 | --- | --- |
 | CLI | Run `vector-db --help` for command syntax. See [vector commands](usage.md#command-line) and [text commands](native-text-search.md). |
-| Python SDK | [`vector_db` signatures](../bindings/python/vector_db/__init__.py) |
+| Python SDK | [Methods and examples](../bindings/python/README.md#api-reference) · [`vector_db` signatures](../bindings/python/vector_db/__init__.py) |
 | Python CLI adapter | [`bindings.python.vector_db_cli` checkout examples](usage.md#python-adapter) |
-| Java | [Build and API examples](../bindings/java/README.md) |
-| Node.js and TypeScript | [Type declarations](../bindings/node/index.d.ts) |
+| Java | [Methods and examples](../bindings/java/README.md#api-reference) |
+| Node.js and TypeScript | [Methods and examples](../bindings/node/README.md#api-reference) · [Type declarations](../bindings/node/index.d.ts) |
 | C | [Public header](../include/vector_db.h) |
 
 ## Development and benchmarks

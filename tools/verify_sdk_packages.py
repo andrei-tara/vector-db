@@ -14,12 +14,20 @@ from tempfile import TemporaryDirectory
 
 NODE_TEST = """
 const assert = require('node:assert/strict');
-const { DocumentCollection } = require(process.argv[2]);
+const { DocumentCollection, VectorDB } = require(process.argv[2]);
 const path = process.argv[3];
+const vectors = VectorDB.open(path + '.vdb');
+try {
+    assert.equal(vectors.info.records, 1);
+    assert.equal(vectors.search([1, 2])[0].id, 1n);
+    vectors.add(2n, [3, 4]);
+} finally {
+    vectors.close();
+}
 const id = (1n << 64n) - 1n;
 const updated = 'Restore the snapshot to a staging database first.';
 const query = 'Restore the database from a scheduled backup.';
-const db = new DocumentCollection(path);
+const db = DocumentCollection.open(path);
 try {
     const [hit] = db.search(query, { k: 1, tag: 7 });
     assert.equal(hit.id, id);
@@ -31,7 +39,7 @@ try {
 } finally {
     db.close();
 }
-const reopened = DocumentCollection.openOrCreate(path);
+const reopened = DocumentCollection.open(path);
 try {
     const [hit] = reopened.search(updated, { k: 1, tag: 7 });
     assert.equal(hit.id, id);
@@ -94,9 +102,12 @@ def verify_installed(python_install, node_app, node, name, collection):
 
     if not Path(vector_db.__file__).resolve().is_relative_to(python_install.resolve()):
         raise RuntimeError("Python imported a wrapper outside the wheel installation")
+    store = str(collection) + ".vdb"
+    with vector_db.VectorDB.open(store, dimensions=2) as vectors:
+        vectors.add(1, [1, 2])
     document_id = (1 << 64) - 1
     text = "Restore the database from a scheduled backup."
-    with vector_db.DocumentCollection.open_or_create(collection) as db:
+    with vector_db.DocumentCollection.open(collection) as db:
         db.upsert(document_id, text, tag=7)
         db.upsert(102, "Recover your password using the account recovery email.", tag=8)
         hit, = db.search(text, k=1, tag=7)
@@ -104,7 +115,10 @@ def verify_installed(python_install, node_app, node, name, collection):
     script = node_app / "smoke.cjs"
     script.write_text(NODE_TEST, encoding="utf-8")
     subprocess.run([node, str(script), name, str(collection)], cwd=node_app, check=True)
-    with vector_db.DocumentCollection(collection) as reopened:
+    with vector_db.VectorDB.open(store) as vectors:
+        assert vectors.info.records == 2
+        assert vectors.search([3, 4])[0].id == 2
+    with vector_db.DocumentCollection.open(collection) as reopened:
         hit, = reopened.search("Restore the snapshot to a staging database first.", k=1, tag=7)
         assert hit.id == document_id and hit.squared_distance == 0
         assert not reopened.search("password recovery", tag=8)

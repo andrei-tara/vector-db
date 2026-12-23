@@ -96,12 +96,15 @@ class VectorDB {
     this.#path = resolve(path);
   }
 
-  static openOrCreate(path, { dimensions }) {
-    if (!Number.isSafeInteger(dimensions) || dimensions <= 0) {
+  static open(path, { dimensions } = {}) {
+    if (dimensions !== undefined && (!Number.isSafeInteger(dimensions) || dimensions <= 0)) {
       throw new RangeError('dimensions must be a positive integer');
     }
     const db = new VectorDB(path);
     if (!existsSync(db.path)) {
+      if (dimensions === undefined) {
+        throw new RangeError('dimensions are required to create a vector store');
+      }
       try {
         db.create({ dimensions });
         return db;
@@ -109,16 +112,22 @@ class VectorDB {
         if (!existsSync(db.path)) throw error;
       }
     }
-    const reader = db.readSession();
+    const actual = db.info.dimensions;
+    if (dimensions !== undefined && actual !== dimensions) {
+      throw new RangeError(`Store has ${actual} dimensions, requested ${dimensions}`);
+    }
+    return db;
+  }
+
+  static openOrCreate = VectorDB.open;
+
+  get info() {
+    const reader = this.readSession();
     try {
-      const actual = reader.info.dimensions;
-      if (actual !== dimensions) {
-        throw new RangeError(`Store has ${actual} dimensions, requested ${dimensions}`);
-      }
+      return reader.info;
     } finally {
       reader.close();
     }
-    return db;
   }
 
   get path() {
@@ -213,17 +222,22 @@ class DocumentCollection {
     this.#handle = native.openCollection(resolve(path), chunkTokens === undefined ? 0 : chunkTokens);
   }
 
-  static openOrCreate(path) {
+  static open(path, { chunkTokens = 128 } = {}) {
+    if (!Number.isSafeInteger(chunkTokens) || chunkTokens <= 0) {
+      throw new RangeError('chunkTokens must be a positive integer');
+    }
     const file = resolve(path);
     if (existsSync(file)) return new DocumentCollection(file);
     try {
-      return DocumentCollection.create(file);
+      return DocumentCollection.create(file, { chunkTokens });
     } catch (error) {
       // Exclusive creation may lose a race to another process.
       if (!existsSync(file)) throw error;
       return new DocumentCollection(file);
     }
   }
+
+  static openOrCreate = DocumentCollection.open;
 
   static create(path, { chunkTokens = 128 } = {}) {
     return new DocumentCollection(path, { chunkTokens });

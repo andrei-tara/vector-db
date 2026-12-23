@@ -280,25 +280,35 @@ class VectorDB:
         self._writer = None
 
     @classmethod
-    def open_or_create(cls, path: str | Path, *, dimensions: int,
-                       library: str | Path | None = None) -> VectorDB:
-        """Create a vector store or validate an existing store and its dimensions."""
-        dimensions = _uint(dimensions, C.c_size_t, "dimensions")
-        if dimensions == 0:
-            raise ValueError("dimensions must be positive")
+    def open(cls, path: str | Path, *, dimensions: int | None = None,
+             library: str | Path | None = None) -> VectorDB:
+        """Open a store. Supply dimensions to create a missing file or check its width."""
+        if dimensions is not None:
+            dimensions = _uint(dimensions, C.c_size_t, "dimensions")
+            if dimensions == 0:
+                raise ValueError("dimensions must be positive")
         db = cls(path, library=library)
         if not db.path.exists():
+            if dimensions is None:
+                raise ValueError("dimensions are required to create a vector store")
             try:
                 db.create(dimensions=dimensions)
                 return db
             except VectorDBError:
                 if not db.path.exists():
                     raise
-        with db.read_session() as reader:
-            actual = reader.info.dimensions
-        if actual != dimensions:
+        actual = db.info.dimensions
+        if dimensions is not None and actual != dimensions:
             raise ValueError(f"Store has {actual} dimensions, requested {dimensions}")
         return db
+
+    open_or_create = open
+
+    @property
+    def info(self) -> DatabaseInfo:
+        """Return dimensions and record count from a fresh snapshot."""
+        with self.read_session() as reader:
+            return reader.info
 
     def search(self, vector, *, k: int = 5, tag: int | None = None) -> list[SearchHit]:
         """Search a fresh exact snapshot. Reuse read_session() for repeated queries."""
@@ -521,18 +531,23 @@ class DocumentCollection:
         self._finalize = finalize(self, close_collection, self._handle)
 
     @classmethod
-    def open_or_create(cls, path: str | Path, *,
-                       library: str | Path | None = None) -> DocumentCollection:
-        """Open the saved collection, or create it with the default chunk size."""
+    def open(cls, path: str | Path, *, chunk_tokens: int = 128,
+             library: str | Path | None = None) -> DocumentCollection:
+        """Open a collection. Only new files use the supplied passage limit."""
+        chunk_tokens = _uint(chunk_tokens, C.c_size_t, "chunk_tokens")
+        if not chunk_tokens:
+            raise ValueError("chunk_tokens must be positive")
         file = Path(path).expanduser().absolute()
         if not file.exists():
             try:
-                return cls.create(file, library=library)
+                return cls.create(file, chunk_tokens=chunk_tokens, library=library)
             except VectorDBError:
                 # Another process may have won the exclusive create.
                 if not file.exists():
                     raise
         return cls(file, library=library)
+
+    open_or_create = open
 
     @classmethod
     def create(cls, path: str | Path, *, chunk_tokens: int = 128,

@@ -6,7 +6,7 @@ from vector_db import DocumentCollection, VectorDB
 
 
 def documents(path: Path) -> None:
-    with DocumentCollection.create(path, chunk_tokens=128) as docs:
+    with DocumentCollection.open(path, chunk_tokens=128) as docs:
         docs.set_auto_compaction(1024 * 1024)
         docs.upsert(101, "Old backup instructions.", tag=7)
         docs.upsert(102, "Reset your password.", tag=8)
@@ -15,7 +15,7 @@ def documents(path: Path) -> None:
         stats = docs.compact()
         print("Bytes reclaimed:", stats.before_bytes - stats.after_bytes)
 
-    with DocumentCollection.open_or_create(path) as docs:
+    with DocumentCollection.open(path) as docs:
         hit = docs.search("restore", k=1, tag=7)[0]
         print("Document:", hit.id, hit.passage)
         assert hit.id == 101 and hit.tag == 7
@@ -24,13 +24,12 @@ def documents(path: Path) -> None:
 
 def vectors(path: Path) -> None:
     query = [1, 3]
-    with VectorDB(path) as db:
-        db.create(dimensions=2)
+    with VectorDB.open(path, dimensions=2) as db:
         db.add(1, [1, 2], tag=7)
         db.add_batch([2, 3], [[8, 9], [1, 3]], tags=[7, 8])
         db.close_writer()  # Optional. A later write opens a new writer.
 
-    with VectorDB.open_or_create(path, dimensions=2) as db:
+    with VectorDB.open(path) as db:
         print("Closest:", db.search(query, k=1)[0].id)  # 3, across all tags
         with db.read_session() as reader:
             print("Snapshot:", reader.info.dimensions, reader.info.records)

@@ -25,7 +25,9 @@ class DocumentCollectionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_open_or_create_preserves_existing_data(self):
-        with DocumentCollection.open_or_create(self.path) as docs:
+        with self.assertRaises(ValueError):
+            DocumentCollection.open(self.path, chunk_tokens=0)
+        with DocumentCollection.open(self.path, chunk_tokens=32) as docs:
             docs.upsert(101, "Restore the database from a backup.")
         before = self.path.read_bytes()
         with DocumentCollection.open_or_create(self.path) as docs:
@@ -33,7 +35,7 @@ class DocumentCollectionTests(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), before)
         self.path.write_bytes(b"invalid collection")
         with self.assertRaises(VectorDBError):
-            DocumentCollection.open_or_create(self.path)
+            DocumentCollection.open(self.path)
         self.assertEqual(self.path.read_bytes(), b"invalid collection")
 
     @unittest.skipUnless(os.environ.get("VDB_NODE_ADDON"), "requires a Node-API build")
@@ -42,7 +44,8 @@ class DocumentCollectionTests(unittest.TestCase):
           const assert = require('node:assert/strict');
           const { DocumentCollection } = require('./bindings/node');
           const file = process.argv[1];
-          const first = DocumentCollection.openOrCreate(file);
+          assert.throws(() => DocumentCollection.open(file, { chunkTokens: 0 }), RangeError);
+          const first = DocumentCollection.open(file, { chunkTokens: 32 });
           first.upsert(101, 'Restore a backup.');
           first.close();
           const second = DocumentCollection.openOrCreate(file);

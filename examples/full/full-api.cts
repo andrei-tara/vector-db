@@ -7,7 +7,7 @@ import type { CompactionStats, DatabaseInfo, DocumentHit, ReadSession,
               SearchHit, SearchOptions } from "@andrei-tara/vector-db";
 
 function documents(path: string): void {
-  const docs = DocumentCollection.create(path, { chunkTokens: 128 });
+  const docs = DocumentCollection.open(path, { chunkTokens: 128 });
   try {
     docs.setAutoCompaction(1024 * 1024);
     docs.upsert(101n, "Old backup instructions.", { tag: 7 });
@@ -20,7 +20,7 @@ function documents(path: string): void {
     docs.close();
   }
 
-  const saved = DocumentCollection.openOrCreate(path);
+  const saved = DocumentCollection.open(path);
   try {
     const hits: DocumentHit[] = saved.search("restore", { k: 1, tag: 7 });
     const hit = hits[0];
@@ -34,8 +34,7 @@ function documents(path: string): void {
 
 function vectors(path: string): void {
   const query = new Float32Array([1, 3]);
-  const db = new VectorDB(path);
-  db.create({ dimensions: 2 });
+  const db = VectorDB.open(path, { dimensions: 2 });
   try {
     db.add(1n, [1, 2], { tag: 7 });
     // Two contiguous rows, two coordinates per row.
@@ -44,7 +43,7 @@ function vectors(path: string): void {
     db.closeWriter();
   }
 
-  const store = VectorDB.openOrCreate(path, { dimensions: 2 });
+  const store = VectorDB.open(path);
   const options: SearchOptions = { k: 1, tag: 7 };
   try {
     console.log("Closest:", store.search(query, { k: 1 })[0]?.id);

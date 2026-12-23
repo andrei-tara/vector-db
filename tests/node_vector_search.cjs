@@ -2,7 +2,8 @@
 
 const assert = require('node:assert/strict');
 const { VectorDB } = require(process.env.VDB_NODE_PACKAGE || '../bindings/node');
-const db = VectorDB.openOrCreate(process.argv[2], { dimensions: 2 });
+assert.throws(() => VectorDB.open(process.argv[2]), /dimensions/);
+const db = VectorDB.open(process.argv[2], { dimensions: 2 });
 const last = (1n << 64n) - 1n;
 const reader = db.readSession();
 try {
@@ -34,8 +35,10 @@ try {
 }
 assert.throws(() => reader.search([1, 0]), /closed/);
 
-assert.throws(() => VectorDB.openOrCreate(db.path, { dimensions: 3 }), RangeError);
-const reopened = VectorDB.openOrCreate(db.path, { dimensions: 2 });
+assert.throws(() => VectorDB.open(db.path, { dimensions: 3 }), RangeError);
+assert.equal(VectorDB.openOrCreate, VectorDB.open);
+const reopened = VectorDB.open(db.path);
+assert.equal(reopened.info.dimensions, 2);
 assert.equal(reopened.search([1, 0])[0].id, 1n);
 reopened.close();
 

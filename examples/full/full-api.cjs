@@ -5,7 +5,7 @@ const { join } = require("node:path");
 const { DocumentCollection, VectorDB } = require("@andrei-tara/vector-db");
 
 function documents(path) {
-  const docs = DocumentCollection.create(path, { chunkTokens: 128 });
+  const docs = DocumentCollection.open(path, { chunkTokens: 128 });
   try {
     docs.setAutoCompaction(1024 * 1024);
     docs.upsert(101n, "Old backup instructions.", { tag: 7 });
@@ -18,7 +18,7 @@ function documents(path) {
     docs.close();
   }
 
-  const saved = DocumentCollection.openOrCreate(path);
+  const saved = DocumentCollection.open(path);
   try {
     const [hit] = saved.search("restore", { k: 1, tag: 7 });
     console.log("Document:", hit.id, hit.passage);
@@ -31,8 +31,7 @@ function documents(path) {
 
 function vectors(path) {
   const query = [1, 3];
-  const db = new VectorDB(path);
-  db.create({ dimensions: 2 });
+  const db = VectorDB.open(path, { dimensions: 2 });
   try {
     db.add(1n, [1, 2], { tag: 7 });
     db.addBatch([2n, 3n], [[8, 9], [1, 3]], { tags: [7, 8] });
@@ -40,7 +39,7 @@ function vectors(path) {
     db.closeWriter();
   }
 
-  const store = VectorDB.openOrCreate(path, { dimensions: 2 });
+  const store = VectorDB.open(path);
   try {
     console.log("Closest:", store.search(query, { k: 1 })[0].id); // 3n
     const reader = store.readSession();

@@ -457,7 +457,10 @@ with open(sys.argv[1], 'rb+') as f:
 
     def test_direct_vector_search(self):
         path = self.path.with_name("direct.vdb")
-        with VectorDB.open_or_create(path, dimensions=2) as db:
+        with self.assertRaisesRegex(ValueError, "dimensions"):
+            VectorDB.open(path)
+        self.assertFalse(path.exists())
+        with VectorDB.open(path, dimensions=2) as db:
             self.assertEqual(db.search([0, 0]), [])
             with db.read_session() as snapshot:
                 db.add_batch([1, 2], [[1, 2], [8, 9]], tags=[0, 7])
@@ -468,12 +471,15 @@ with open(sys.argv[1], 'rb+') as f:
                 snapshot.refresh()
                 self.assertEqual(snapshot.search([1, 3]), db.search([1, 3]))
         with self.assertRaisesRegex(ValueError, "dimensions"):
-            VectorDB.open_or_create(path, dimensions=3)
+            VectorDB.open(path, dimensions=3)
         with VectorDB.open_or_create(path, dimensions=2) as reopened:
             self.assertEqual(reopened.search([1, 3], tag=0), [SearchHit(1, 1)])
+        with VectorDB.open(path) as existing:
+            self.assertEqual(existing.info, DatabaseInfo(2, 2))
+            self.assertEqual(existing.search([1, 3], k=1), [SearchHit(1, 1)])
         path.write_bytes(b"invalid")
         with self.assertRaises(VectorDBError):
-            VectorDB.open_or_create(path, dimensions=2)
+            VectorDB.open(path, dimensions=2)
         self.assertEqual(path.read_bytes(), b"invalid")
 
     def test_writes_from_threads_keep_each_record(self):

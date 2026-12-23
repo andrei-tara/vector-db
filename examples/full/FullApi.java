@@ -6,7 +6,7 @@ import java.nio.file.Path;
 
 public class FullApi {
     static void documents(Path path) {
-        try (var docs = DocumentCollection.create(path, 128)) {
+        try (var docs = DocumentCollection.open(path, 128)) {
             docs.setAutoCompaction(1024 * 1024);
             docs.upsert(101, "Old backup instructions.", 7);
             docs.upsert(102, "Reset your password.", 8);
@@ -16,7 +16,7 @@ public class FullApi {
             System.out.println("Bytes reclaimed: " + (stats.beforeBytes() - stats.afterBytes()));
         }
 
-        try (var saved = DocumentCollection.openOrCreate(path)) {
+        try (var saved = DocumentCollection.open(path)) {
             var hit = saved.search("restore", 1, 7).get(0);
             System.out.println("Document: " + hit.id() + " " + hit.passage());
             if (hit.id() != 101 || !saved.search("password", 1, 8).isEmpty()) {
@@ -27,16 +27,13 @@ public class FullApi {
 
     static void vectors(Path path) {
         float[] query = {1, 3};
-        var db = new VectorDB(path);
-        db.create(2);
-        try {
+        try (var db = VectorDB.open(path, 2)) {
             db.add(1, new float[]{1, 2}, 7);
             db.addBatch(new long[]{2, 3}, new float[][]{{8, 9}, {1, 3}}, new int[]{7, 8});
-        } finally {
             db.closeWriter();
         }
 
-        try (var store = VectorDB.openOrCreate(path, 2)) {
+        try (var store = VectorDB.open(path)) {
             System.out.println("Closest: " + store.search(query, 1).get(0).id());
             try (var reader = store.readSession()) {
                 System.out.println("Snapshot: " + reader.info());

@@ -7,7 +7,7 @@ public class Smoke {
         Path dir = Files.createTempDirectory("vector-java-");
         Path path = dir.resolve("café.vdbcol");
         String text = "Restore a café database from backup.";
-        try (var docs = DocumentCollection.openOrCreate(path)) {
+        try (var docs = DocumentCollection.open(path, 32)) {
             docs.upsert(-1L, "Old text", 7);
             docs.upsert(-1L, text, 7);
             docs.upsert(2, "Reset a password.", 8);
@@ -37,17 +37,26 @@ public class Smoke {
         } catch (IllegalStateException expected) {}
 
         Path direct = dir.resolve("direct.vdb");
-        try (var store = VectorDB.openOrCreate(direct, 2); var snapshot = store.readSession()) {
+        try {
+            VectorDB.open(direct);
+            throw new AssertionError("Missing dimensions accepted");
+        } catch (IllegalArgumentException expected) {}
+        assert !Files.exists(direct);
+        try (var store = VectorDB.open(direct, 2); var snapshot = store.readSession()) {
             store.add(1, new float[]{1, 2}, 7);
             assert snapshot.search(new float[]{1, 2}).isEmpty();
             assert store.search(new float[]{1, 3}, 1, 7).get(0).squaredDistance() == 1;
             assert store.search(new float[]{1, 3}, 1, 8).isEmpty();
         }
         try {
-            VectorDB.openOrCreate(direct, 3);
+            VectorDB.open(direct, 3);
             throw new AssertionError("Dimension mismatch accepted");
         } catch (IllegalArgumentException expected) {}
         try (var store = VectorDB.openOrCreate(direct, 2)) {
+            assert store.search(new float[]{1, 2}).get(0).id() == 1;
+        }
+        try (var store = VectorDB.open(direct)) {
+            assert store.info().records() == 1;
             assert store.search(new float[]{1, 2}).get(0).id() == 1;
         }
         var db = new VectorDB(dir.resolve("vectors.vdb"));
