@@ -51,6 +51,12 @@ The registry installation table above covers 0.1.4. For 0.1.5, the [Python](../b
 
 The collection helper uses the saved chunk size or creates a file with a 128-token limit. An invalid existing file raises an error. Use explicit creation to choose a custom chunk size. Each vector batch shares one sync. Keep buffers unchanged during the call.
 
+### Complete API examples
+
+[Run instructions and expected results](../examples/full/README.md) · [Python](../examples/full/full_api.py) · [Node.js](../examples/full/full-api.cjs) · [TypeScript](../examples/full/full-api.cts) · [Java](../examples/full/FullApi.java) · [C](../examples/full/full_api.c)
+
+Each program creates a collection, replaces and deletes documents, compacts the file, and searches it after reopening. It then writes numeric vectors individually and in a batch, compares a filtered snapshot before and after refresh, and runs an HNSW query.
+
 ## Editable offline document collections
 
 Use a `.vdbcol` file when you want to add, edit, delete, and search text. The SDK chunks and embeds documents locally with Blink-8M. This workflow uses the [Python wheel](quickstart.md#python) and [Node.js package](quickstart.md#nodejs-and-typescript) to edit the same collection.

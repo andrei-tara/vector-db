@@ -4,6 +4,8 @@ Search documents and numeric vectors with JDK 17 or newer. The library includes 
 
 > **0.1.5 preview** — The commands below apply once the package is published. For the current release, use the [0.1.4 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#java).
 
+[Jump to the complete API example](#complete-api-example)
+
 ## Install from Maven Central
 
 Choose one build tool for your project. Maven and Gradle resolve JNA automatically. Keep the hyphen in the group ID and the underscore in Java imports.
@@ -89,6 +91,86 @@ For a batch, pass rows to `db.addBatch(ids, rows)`. If your vectors already form
 ## Edit collections
 
 Use `DocumentCollection.create(path, chunkTokens)` to set the chunk size (default 128). Reopen an existing collection with `new DocumentCollection(path)`. Call `upsert(id, text, tag)` to insert or replace a document, `delete(id)` to remove it, and `compact()` to reclaim space. Use `setAutoCompaction(minObsoleteBytes)` to configure automatic compaction. Passage offsets refer to UTF-8 bytes. Close handles with try-with-resources. Keep the sibling lock file in place while any process uses the collection.
+
+## Complete API example
+
+Run this example as often as you like. It uses temporary files and cleans them up on exit. First it edits and compacts a collection, then reopens it and retrieves document 101. Next it inserts three vectors, opens a snapshot and adds a fourth vector. With tag 7, the reader returns ID 1 before refresh and ID 4 afterward. HNSW also returns ID 4 at squared distance zero.
+
+Save as `src/main/java/FullApi.java` and run `FullApi.main` from your IDE. With the standalone JAR beside the source file, run `java --class-path vector-db-0.1.5-standalone.jar FullApi.java`.
+
+```java
+import io.github.andrei_tara.vectordb.DocumentCollection;
+import io.github.andrei_tara.vectordb.VectorDB;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+public class FullApi {
+    static void documents(Path path) {
+        try (var docs = DocumentCollection.create(path, 128)) {
+            docs.setAutoCompaction(1024 * 1024);
+            docs.upsert(101, "Old backup instructions.", 7);
+            docs.upsert(102, "Reset your password.", 8);
+            docs.upsert(101, "Restore the database from a backup.", 7);
+            docs.delete(102);
+            var stats = docs.compact();
+            System.out.println("Bytes reclaimed: " + (stats.beforeBytes() - stats.afterBytes()));
+        }
+
+        try (var saved = DocumentCollection.openOrCreate(path)) {
+            var hit = saved.search("restore", 1, 7).get(0);
+            System.out.println("Document: " + hit.id() + " " + hit.passage());
+            if (hit.id() != 101 || !saved.search("password", 1, 8).isEmpty()) {
+                throw new IllegalStateException("Unexpected document after compaction");
+            }
+        }
+    }
+
+    static void vectors(Path path) {
+        float[] query = {1, 3};
+        var db = new VectorDB(path);
+        db.create(2);
+        try {
+            db.add(1, new float[]{1, 2}, 7);
+            db.addBatch(new long[]{2, 3}, new float[][]{{8, 9}, {1, 3}}, new int[]{7, 8});
+        } finally {
+            db.closeWriter();
+        }
+
+        try (var store = VectorDB.openOrCreate(path, 2)) {
+            System.out.println("Closest: " + store.search(query, 1).get(0).id());
+            try (var reader = store.readSession()) {
+                System.out.println("Snapshot: " + reader.info());
+                store.add(4, query, 7);
+                if (reader.search(query, 1, 7).get(0).id() != 1 ||
+                        store.search(query, 1, 7).get(0).id() != 4) {
+                    throw new IllegalStateException("Unexpected snapshot visibility");
+                }
+                System.out.println("After refresh: " + reader.refresh().records());
+                var hit = reader.search(query, 1, 7).get(0);
+                System.out.println("Exact: " + hit.id() + " " + hit.squaredDistance());
+            }
+            try (var index = store.readSession(32, true)) {
+                var hit = index.search(query, 1, 7).get(0);
+                System.out.println("HNSW: " + hit.id() + " " + hit.squaredDistance());
+            }
+        }
+    }
+
+    public static void main(String[] args) throws IOException {
+        Path folder = Files.createTempDirectory("vector-db-");
+        try {
+            documents(folder.resolve("help.vdbcol"));
+            vectors(folder.resolve("items.vdb"));
+        } finally {
+            try (var files = Files.list(folder)) {
+                for (var file : files.toList()) Files.delete(file);
+            }
+            Files.delete(folder);
+        }
+    }
+}
+```
 
 ## Build and install locally
 

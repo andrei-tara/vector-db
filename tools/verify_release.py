@@ -77,9 +77,16 @@ def main():
             assert info["License-Expression"] == "Apache-2.0"
             env = dict(os.environ, VDB_NODE_PACKAGE=str(wrapper))
             subprocess.run([node, "tests/node_vector_search.cjs", tmp / "node.vdb"], env=env, check=True)
+            if npm == universal:
+                # Resolve the public package name from the clean install.
+                script = tmp / "node" / "full-api.cjs"
+                shutil.copyfile(ROOT / "examples/full/full-api.cjs", script)
+                subprocess.run([node, script], cwd=script.parent, check=True)
             if package == native:
                 env.update(PYTHONPATH=str(tmp / "python"), VDB_EXPECT_EXTENSION="1",
                            VDB_LIBRARY=str(tmp / "python/vector_db" / Path(library).name))
+                subprocess.run([sys.executable, ROOT / "examples/full/full_api.py"],
+                               cwd=tmp, env=dict(os.environ, PYTHONPATH=str(tmp / "python")), check=True)
                 subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests",
                                 "-p", "test_native_sdk.py"], env=env, check=True)
     if native_only:
@@ -93,6 +100,8 @@ def main():
         subprocess.run(["javac", "-encoding", "UTF-8", "-cp", jar, "-d", scratch,
                         "bindings/java/src/smoke/java/Smoke.java"], check=True)
         subprocess.run(["java", "-ea", "-cp", scratch + os.pathsep + str(jar), "Smoke"], check=True)
+        subprocess.run(["java", "-cp", jar, ROOT / "examples/full/FullApi.java"],
+                       cwd=scratch, check=True)
         archive, = dist.glob(f"vector-db-v*-{target.removesuffix('-gnu')}-blink-8m.*")
         shutil.unpack_archive(archive, scratch)
         folder, = Path(scratch).glob("vector-db-v*")

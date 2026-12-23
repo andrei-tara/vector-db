@@ -6,6 +6,8 @@ Check [delivery status](package-delivery.md) for versions and supported platform
 
 Build a searchable help center with two documents. Ask how to restore a database and get back the backup instructions. Vector DB embeds the text locally with Blink-8M and saves it in a collection file. You can disconnect after installation.
 
+For the 0.1.5 development build, see the [complete API examples](../examples/full/README.md). The installation steps below use the published 0.1.4 packages.
+
 ## Install directly
 
 Choose one SDK and follow its three steps in an empty directory. Each example uses the same data and query.
