@@ -712,11 +712,12 @@ bool vdb_embedding_pack(const char *source, const char *destination)
         error = errno;
         ok = false;
     }
-    if (ok && !vdb_file_publish(temporary, destination)) {
-        error = errno;
-        ok = false;
+    if (ok) {
+        ok = vdb_file_finish_create(temporary, destination, NULL);
+        if (!ok) error = errno;
+    } else {
+        vdb_file_remove_temp(temporary);
     }
-    vdb_file_remove_temp(temporary);
     free(temporary);
     vdb_embedding_close(model);
     if (!ok) {

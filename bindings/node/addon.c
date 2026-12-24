@@ -205,12 +205,15 @@ static napi_value add_batch(napi_env env, napi_callback_info info)
 
 static napi_value open_reader(napi_env env, napi_callback_info info)
 {
-    napi_value args[3], value;
+    napi_value args[4], value;
     size_t ef;
-    bool reorder;
-    if (!arguments(env, info, 3, args) || !size_value(env, args[1], &ef) ||
-        napi_get_value_bool(env, args[2], &reorder) != napi_ok) {
-        return error(env, "Expected a path, ef, and reorder flag");
+    size_t argc = 4;
+    bool reorder, fallback = false;
+    if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok ||
+        argc < 3 || !size_value(env, args[1], &ef) ||
+        napi_get_value_bool(env, args[2], &reorder) != napi_ok ||
+        (argc == 4 && napi_get_value_bool(env, args[3], &fallback) != napi_ok)) {
+        return error(env, "Expected a path, ef and boolean reader flags");
     }
     if (napi_create_object(env, &value) != napi_ok ||
         napi_type_tag_object(env, value, &reader_tag) != napi_ok) {
@@ -225,7 +228,8 @@ static napi_value open_reader(napi_env env, napi_callback_info info)
         free(path);
         return status_error(env, VDB_ALLOCATION_FAILED);
     }
-    VdbStatus status = vdb_sdk_open(path, ef, reorder, &handle->reader);
+    VdbStatus status = vdb_sdk_open(path, ef, (reorder ? VDB_REORDER_GRAPH : 0) |
+                                    (fallback ? VDB_FILTER_FALLBACK : 0), &handle->reader);
     free(path);
     if (status != VDB_OK) {
         free(handle);

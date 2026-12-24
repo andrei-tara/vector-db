@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 if os.environ.get("VDB_LIBRARY"):
-    from vector_db import DatabaseInfo, SearchHit, VectorDB, VectorDBError
+    from vector_db import DatabaseInfo, DocumentCollection, SearchHit, VectorDB, VectorDBError
 
 
 @unittest.skipUnless(os.environ.get("VDB_LIBRARY"), "requires the shared SDK build")
@@ -185,9 +185,31 @@ with open(sys.argv[1], 'rb+') as f:
                     with self.assertRaises(TimeoutError):
                         blocked.result(timeout=0.2)
                     pool.submit(other.add, 1, [3, 4]).result(timeout=5)
+                    def independent_documents():
+                        with DocumentCollection.open(self.path.with_suffix(".vdbcol")) as docs:
+                            docs.upsert(7, "Independent document")
+                            return docs.search("Independent")[0].id
+                    self.assertEqual(pool.submit(independent_documents).result(timeout=5), 7)
+                    self.assertFalse(blocked.done())
                 finally:
                     proc.stdin.close()
                 blocked.result(timeout=5)
+
+    def test_rare_tag_fallback_uses_pinned_snapshot(self):
+        self.db.add_batch(range(128), [[i, 0] for i in range(128)],
+                          tags=[int(i >= 124) for i in range(128)])
+        for reorder in (False, True):
+            with self.db.read_session(ef=34, reorder_graph=reorder, filter_fallback=True) as r:
+                hits = r.search([0, 0], tag=1, k=3)
+                self.assertEqual([h.id for h in hits], [124, 125, 126])
+                self.assertEqual(r.search_batch([[0, 0]] * 2, tag=1, k=3), [hits, hits])
+                self.assertEqual(r.search([0, 0], tag=4), [])
+                self.assertEqual(len(r.search([0, 0], tag=1, k=9)), 4)
+        with self.db.read_session(ef=96, filter_fallback=True) as r:
+            self.db.add(128, [0, 0], tag=1)
+            self.assertEqual(r.search([0, 0], tag=1)[0].id, 124)
+            r.refresh()
+            self.assertEqual(r.search([0, 0], tag=1)[0].id, 128)
 
     def test_writer_revalidates_changes_and_recovers_short_tail(self):
         maximum = 2**64 - 1

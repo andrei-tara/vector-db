@@ -32,6 +32,7 @@ enum {
     VDB_MODEL_FAILED = 6,
     VDB_TEXT_FAILED = 7,
     VDB_CORRUPT_COLLECTION = 8,
+    VDB_ALREADY_EXISTS = 9, /* Exclusive create lost a race. No other error is retryable as open. */
 };
 
 typedef struct {
@@ -71,7 +72,10 @@ VDB_SDK_API void vdb_sdk_writer_close(VdbWriter *writer);
  * search. A positive ef selects HNSW and enables optional reordering.
  * Serialize calls on a reader, including close. Separate readers may
  * search concurrently. */
-VDB_SDK_API VdbStatus vdb_sdk_open(const char *path, size_t ef, int32_t reorder,
+/* HNSW flags may be combined. Fallback scans the pinned snapshot only
+ * when a tagged approximate search retained fewer than k matches. */
+enum { VDB_REORDER_GRAPH = 1, VDB_FILTER_FALLBACK = 2 };
+VDB_SDK_API VdbStatus vdb_sdk_open(const char *path, size_t ef, int32_t flags,
                                    VdbReader **out);
 VDB_SDK_API VdbStatus vdb_sdk_refresh(VdbReader *reader);
 VDB_SDK_API void vdb_sdk_close(VdbReader *reader);

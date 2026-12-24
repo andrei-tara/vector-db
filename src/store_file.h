@@ -1,6 +1,7 @@
 #ifndef VDB_STORE_FILE_H
 #define VDB_STORE_FILE_H
 
+#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -63,5 +64,24 @@ bool vdb_file_replace(const char *temporary, const char *path);
 bool vdb_file_prepare_replacement(VdbFile source, VdbFile temporary, const char *path);
 bool vdb_file_sync_directory(const char *path);
 bool vdb_file_remove_temp(const char *path);
+
+/* Consume a closed, synced sibling file. Only an exclusive publish collision
+ * is safe to treat as a competing creator. A late error leaves the name
+ * visible with uncertain durability. Never unlink the published file. */
+static inline bool vdb_file_finish_create(const char *temporary, const char *path, bool *exists)
+{
+    if (!vdb_file_publish(temporary, path)) {
+        int error = errno;
+        if (exists) *exists = error == EEXIST;
+        vdb_file_remove_temp(temporary);
+        errno = error;
+        return false;
+    }
+    bool removed = vdb_file_remove_temp(temporary);
+    int error = errno;
+    if (!vdb_file_sync_directory(path)) return false;
+    if (!removed) errno = error;
+    return removed;
+}
 
 #endif

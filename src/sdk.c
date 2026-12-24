@@ -10,15 +10,22 @@
 #ifdef _WIN32
 #include <windows.h>
 static SRWLOCK file_mutex = SRWLOCK_INIT;
-void vdb_sdk_lock_files(void) { AcquireSRWLockExclusive(&file_mutex); }
-void vdb_sdk_unlock_files(void) { ReleaseSRWLockExclusive(&file_mutex); }
+void vdb_collection_acquire(CollectionGuard *guard, const char *path, const char *sidecar)
+{
+    (void)guard; (void)path; (void)sidecar;
+    AcquireSRWLockExclusive(&file_mutex);
+}
+void vdb_collection_release(CollectionGuard *guard)
+{
+    (void)guard;
+    ReleaseSRWLockExclusive(&file_mutex);
+}
 /* Windows range locks already serialize distinct handles in one process. */
 typedef SRWLOCK WriterLock;
 static bool writer_init(WriterLock *l) { InitializeSRWLock(l); return true; }
 static void writer_destroy(WriterLock *l) { (void)l; }
 static void writer_lock(WriterLock *l) { AcquireSRWLockExclusive(l); }
 static void writer_unlock(WriterLock *l) { ReleaseSRWLockExclusive(l); }
-typedef struct { int unused; } DatabaseGuard;
 static void acquire_database(DatabaseGuard *g, const char *path) { (void)g; (void)path; }
 static void release_database(DatabaseGuard *g) { (void)g; }
 #else
@@ -30,37 +37,49 @@ static void writer_destroy(WriterLock *l) { pthread_mutex_destroy(l); }
 static void writer_lock(WriterLock *l) { pthread_mutex_lock(l); }
 static void writer_unlock(WriterLock *l) { pthread_mutex_unlock(l); }
 
-/* POSIX record locks are process-wide. Key by device and inode so aliases
- * share the guard. Never open/close a second descriptor to identify a file:
- * that would release the current owner's record lock. */
-typedef struct DatabaseGuard {
-    struct stat identity;
-    struct DatabaseGuard *next;
-    bool exclusive;
-} DatabaseGuard;
 static pthread_rwlock_t file_gate = PTHREAD_RWLOCK_INITIALIZER;
 static pthread_mutex_t registry = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t released = PTHREAD_COND_INITIALIZER;
 static DatabaseGuard *active;
 
-void vdb_sdk_lock_files(void) { pthread_rwlock_wrlock(&file_gate); }
-void vdb_sdk_unlock_files(void) { pthread_rwlock_unlock(&file_gate); }
+static bool same_file(const struct stat *a, const struct stat *b)
+{
+    return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
 
-static void acquire_database(DatabaseGuard *g, const char *path)
+static bool overlaps(const DatabaseGuard *a, const DatabaseGuard *b)
+{
+    if (same_file(&a->identity, &b->identity)) return true;
+    if (!a->sidecar && !b->sidecar) return false;
+    const CollectionGuard *x = a->sidecar ? (const CollectionGuard *)a : NULL;
+    const CollectionGuard *y = b->sidecar ? (const CollectionGuard *)b : NULL;
+    if (x && y && strcmp(a->sidecar, b->sidecar) == 0) return true;
+    if (x && x->has_lock && same_file(&x->lock, &b->identity)) return true;
+    if (y && y->has_lock && same_file(&y->lock, &a->identity)) return true;
+    return x && y && x->has_lock && y->has_lock && same_file(&x->lock, &y->lock);
+}
+
+static void reserve_files(DatabaseGuard *g, const char *path, const char *sidecar)
 {
     pthread_rwlock_rdlock(&file_gate);
     pthread_mutex_lock(&registry);
+    g->sidecar = sidecar;
     for (;;) {
+        /* Recheck both names after every wait. Compaction may have
+         * replaced the inode or a writer may have created the sidecar. */
         if (stat(path, &g->identity) != 0) {
             pthread_mutex_unlock(&registry);
             pthread_rwlock_unlock(&file_gate);
-            vdb_sdk_lock_files();
+            pthread_rwlock_wrlock(&file_gate);
             g->exclusive = true;
             return;
         }
+        if (sidecar) {
+            CollectionGuard *c = (CollectionGuard *)g;
+            c->has_lock = stat(sidecar, &c->lock) == 0;
+        }
         DatabaseGuard *owner = active;
-        while (owner && (owner->identity.st_dev != g->identity.st_dev ||
-                         owner->identity.st_ino != g->identity.st_ino)) owner = owner->next;
+        while (owner && !overlaps(g, owner)) owner = owner->next;
         if (!owner) break;
         pthread_cond_wait(&released, &registry);
     }
@@ -68,6 +87,11 @@ static void acquire_database(DatabaseGuard *g, const char *path)
     g->next = active;
     active = g;
     pthread_mutex_unlock(&registry);
+}
+
+static void acquire_database(DatabaseGuard *g, const char *path)
+{
+    reserve_files(g, path, NULL);
 }
 
 static void release_database(DatabaseGuard *g)
@@ -81,6 +105,16 @@ static void release_database(DatabaseGuard *g)
         pthread_mutex_unlock(&registry);
     }
     pthread_rwlock_unlock(&file_gate);
+}
+
+void vdb_collection_acquire(CollectionGuard *g, const char *path, const char *sidecar)
+{
+    reserve_files(&g->db, path, sidecar);
+}
+
+void vdb_collection_release(CollectionGuard *g)
+{
+    release_database(&g->db);
 }
 #endif
 
@@ -105,7 +139,7 @@ static Snapshot *pool;
 struct VdbReader {
     char *path;
     size_t ef;
-    bool reorder;
+    bool reorder, filter_fallback;
     Snapshot *snapshot;
     VdbSearchWorkspace *workspace;
     VdbHit *scratch;
@@ -121,6 +155,7 @@ const char *vdb_sdk_status_message(VdbStatus status)
 {
     switch (status) {
     case VDB_OK: return "OK";
+    case VDB_ALREADY_EXISTS: return "Database already exists";
     case VDB_INVALID_ARGUMENT: return "Invalid path, dimensions, vector, or search options";
     case VDB_OPEN_FAILED: return "Could not open the database snapshot";
     case VDB_WRITE_FAILED: return "Could not create or append to the database";
@@ -154,10 +189,9 @@ VdbStatus vdb_sdk_create(const char *path, size_t dimensions)
     if (path == NULL || *path == '\0' || dimensions == 0 || dimensions > VDB_MAX_DIMENSIONS) {
         return VDB_INVALID_ARGUMENT;
     }
-    vdb_sdk_lock_files();
-    bool created = vdb_store_init(path, dimensions);
-    vdb_sdk_unlock_files();
-    return created ? VDB_OK : VDB_WRITE_FAILED;
+    bool exists;
+    if (vdb_store_create(path, dimensions, &exists)) return VDB_OK;
+    return exists ? VDB_ALREADY_EXISTS : VDB_WRITE_FAILED;
 }
 
 struct VdbWriter {
@@ -347,13 +381,14 @@ static VdbStatus load_snapshot(const VdbReader *reader, Snapshot *snapshot)
     return VDB_OK;
 }
 
-VdbStatus vdb_sdk_open(const char *path, size_t ef, int32_t reorder, VdbReader **out)
+VdbStatus vdb_sdk_open(const char *path, size_t ef, int32_t flags, VdbReader **out)
 {
     if (out == NULL) {
         return VDB_INVALID_ARGUMENT;
     }
     *out = NULL;
-    if (path == NULL || *path == '\0' || (reorder != 0 && (reorder != 1 || ef == 0))) {
+    if (path == NULL || *path == '\0' || (flags & ~(VDB_REORDER_GRAPH | VDB_FILTER_FALLBACK)) ||
+        (flags != 0 && ef == 0)) {
         return VDB_INVALID_ARGUMENT;
     }
     VdbReader *reader = calloc(1, sizeof(*reader));
@@ -368,7 +403,8 @@ VdbStatus vdb_sdk_open(const char *path, size_t ef, int32_t reorder, VdbReader *
     }
     memcpy(reader->path, path, length);
     reader->ef = ef;
-    reader->reorder = reorder != 0;
+    reader->reorder = (flags & VDB_REORDER_GRAPH) != 0;
+    reader->filter_fallback = (flags & VDB_FILTER_FALLBACK) != 0;
     VdbStatus status = vdb_sdk_refresh(reader);
     if (status == VDB_OK) {
         *out = reader;
@@ -480,6 +516,9 @@ VdbStatus vdb_sdk_search(VdbReader *reader, const float *query, size_t dimension
         ? vdb_exact(data, query, k, tag, reader->scratch)
         : vdb_graph_search_with_workspace(reader->snapshot->graph, reader->workspace,
                                           query, k, reader->ef, tag, reader->scratch);
+    if (tag && count < k && reader->filter_fallback) {
+        count = vdb_exact(data, query, k, tag, reader->scratch);
+    }
     if (count == SIZE_MAX) {
         return VDB_ALLOCATION_FAILED;
     }

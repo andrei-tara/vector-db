@@ -10,14 +10,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 static unsigned calls;
-static bool fail;
+static bool fail, fail_directory;
+static unsigned directories;
 
 int test_fsync(int fd)
 {
+    struct stat info;
+    if (fstat(fd, &info)) abort();
     ++calls;
-    if (fail) {
+    if (S_ISDIR(info.st_mode)) ++directories;
+    if (fail || (fail_directory && S_ISDIR(info.st_mode))) {
         errno = EIO;
         return -1;
     }
@@ -26,7 +31,15 @@ int test_fsync(int fd)
 
 static bool run(const char *path)
 {
-    if (!vdb_store_init(path, 2)) return false;
+    bool exists;
+    fail = true;
+    if (vdb_store_create(path, 2, &exists) || exists || access(path, F_OK) == 0) return false;
+    fail = false;
+    fail_directory = true;
+    if (vdb_store_create(path, 2, &exists) || exists || access(path, F_OK)) return false;
+    fail_directory = false;
+    if (vdb_store_create(path, 2, &exists) || !exists || directories != 1) return false;
+    if (unlink(path) || !vdb_store_init(path, 2) || directories != 2) return false;
     unsigned first = calls;
     const float vector[] = {1, 2};
     VdbStore *store = NULL;
@@ -61,7 +74,7 @@ static bool run(const char *path)
     store = vdb_store_snapshot(path, false);
     ok = ok && store && vdb_store_data(store)->count == 8;
     vdb_store_close(store);
-    return ok;
+    return ok && directories == 2;
 }
 
 int main(void)

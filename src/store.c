@@ -138,6 +138,12 @@ static bool sys_error(const char *action)
 
 bool vdb_store_init(const char *path, size_t dimensions)
 {
+    return vdb_store_create(path, dimensions, NULL);
+}
+
+bool vdb_store_create(const char *path, size_t dimensions, bool *exists)
+{
+    if (exists) *exists = false;
     if (dimensions == 0 || dimensions > VDB_MAX_DIMENSIONS) {
         fputs("Invalid vector dimension.\n", stderr);
         return false;
@@ -174,11 +180,10 @@ bool vdb_store_init(const char *path, size_t dimensions)
     if (!vdb_file_close(fd)) {
         ok = sys_error("Close database header");
     }
-    if (ok && !vdb_file_publish(temporary, path)) {
-        ok = sys_error("Create database");
-    }
-    if (!vdb_file_remove_temp(temporary)) {
-        sys_error("Remove temporary header");
+    if (ok) {
+        if (!vdb_file_finish_create(temporary, path, exists)) ok = sys_error("Create database");
+    } else {
+        vdb_file_remove_temp(temporary);
     }
     free(temporary);
     return ok;

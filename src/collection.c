@@ -169,7 +169,7 @@ static bool write_header(VdbFile file, const VdbCollection *collection, uint64_t
     return vdb_file_write_at(file, header, sizeof(header), 0);
 }
 
-static bool create_file(const VdbCollection *collection)
+static bool create_file(const VdbCollection *collection, bool *collision)
 {
     char *temporary = suffixed_path(collection->path, ".tmp.XXXXXX");
     if (temporary == NULL) {
@@ -182,8 +182,12 @@ static bool create_file(const VdbCollection *collection)
     }
     bool ok = write_header(file, collection, 0) && vdb_file_sync(file);
     bool closed = vdb_file_close(file);
-    ok = ok && closed && vdb_file_publish(temporary, collection->path);
-    (void)vdb_file_remove_temp(temporary);
+    if (ok && closed) {
+        ok = vdb_file_finish_create(temporary, collection->path, collision);
+    } else {
+        vdb_file_remove_temp(temporary);
+        ok = false;
+    }
     free(temporary);
     return ok;
 }
@@ -364,7 +368,8 @@ static VdbFile open_locked(const VdbCollection *collection, bool writable)
 
 static VdbStatus refresh(VdbCollection *collection)
 {
-    vdb_sdk_lock_files();
+    CollectionGuard local;
+    vdb_collection_acquire(&local, collection->path, collection->lock_path);
     VdbFile guard;
     VdbFile file = lock_collection(collection, false, &guard) ? open_locked(collection, false) : VDB_FILE_INVALID;
     VdbStatus status = VDB_OPEN_FAILED;
@@ -376,7 +381,7 @@ static VdbStatus refresh(VdbCollection *collection)
     if (guard != VDB_FILE_INVALID) {
         vdb_file_close(guard);
     }
-    vdb_sdk_unlock_files();
+    vdb_collection_release(&local);
     return status;
 }
 
@@ -406,15 +411,13 @@ VdbStatus vdb_collection_open(const char *path, size_t chunk_tokens, VdbCollecti
     collection->end = HEADER_BYTES;
     collection->chunk_tokens = chunk_tokens;
     collection->auto_compact_min_bytes = AUTO_COMPACT_MIN_BYTES;
-    if (chunk_tokens != 0 && !create_file(collection)) {
+    bool collision = false;
+    if (chunk_tokens != 0 && !create_file(collection, &collision)) {
         vdb_collection_close(collection);
-        return VDB_WRITE_FAILED;
+        return collision ? VDB_ALREADY_EXISTS : VDB_WRITE_FAILED;
     }
-    /* Close the handle used to resolve the path under the same process
-     * mutex as record locks, which are process-owned on POSIX. */
-    vdb_sdk_lock_files();
+    /* POSIX realpath does not open the log. Windows uses handle locks. */
     char *resolved = vdb_file_real_path(collection->path);
-    vdb_sdk_unlock_files();
     if (resolved == NULL) {
         vdb_collection_close(collection);
         return VDB_OPEN_FAILED;
@@ -551,7 +554,8 @@ static void maybe_compact(VdbCollection *collection, VdbFile *file)
 
 static VdbStatus mutate(VdbCollection *collection, Document *document, size_t text)
 {
-    vdb_sdk_lock_files();
+    CollectionGuard local;
+    vdb_collection_acquire(&local, collection->path, collection->lock_path);
     VdbFile guard;
     VdbFile file = lock_collection(collection, true, &guard) ? open_locked(collection, true) : VDB_FILE_INVALID;
     VdbStatus status = VDB_OPEN_FAILED;
@@ -588,7 +592,7 @@ static VdbStatus mutate(VdbCollection *collection, Document *document, size_t te
     if (guard != VDB_FILE_INVALID) {
         vdb_file_close(guard);
     }
-    vdb_sdk_unlock_files();
+    vdb_collection_release(&local);
     return status;
 }
 
@@ -753,7 +757,8 @@ VdbStatus vdb_collection_compact(VdbCollection *collection, VdbCompactionStats *
         return VDB_INVALID_ARGUMENT;
     }
     *stats = (VdbCompactionStats){0};
-    vdb_sdk_lock_files();
+    CollectionGuard local;
+    vdb_collection_acquire(&local, collection->path, collection->lock_path);
     VdbFile guard;
     VdbFile file = lock_collection(collection, true, &guard) ? open_locked(collection, true) : VDB_FILE_INVALID;
     VdbStatus status = VDB_OPEN_FAILED;
@@ -766,7 +771,7 @@ VdbStatus vdb_collection_compact(VdbCollection *collection, VdbCompactionStats *
     if (guard != VDB_FILE_INVALID) {
         vdb_file_close(guard);
     }
-    vdb_sdk_unlock_files();
+    vdb_collection_release(&local);
     return status;
 }
 

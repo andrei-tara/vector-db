@@ -53,9 +53,8 @@ public final class DocumentCollection implements AutoCloseable {
         if (!Files.exists(path)) {
             try {
                 return create(path, chunkTokens);
-            } catch (IllegalStateException error) {
-                // Another process may have won the exclusive create.
-                if (!Files.exists(path)) throw error;
+            } catch (Engine.AlreadyExists collision) {
+                // Another creator published first. Validate its file below.
             }
         }
         return new DocumentCollection(path);

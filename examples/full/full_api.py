@@ -1,4 +1,4 @@
-"""Run with Python 3.11+ and vector-db-py 0.1.6."""
+"""Run with Python 3.11+ and vector-db-py 0.1.7."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 

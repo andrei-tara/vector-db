@@ -74,8 +74,8 @@ public final class VectorDB implements AutoCloseable {
             try {
                 db.create(dimensions);
                 return db;
-            } catch (IllegalStateException error) {
-                if (!Files.exists(db.path)) throw error;
+            } catch (Engine.AlreadyExists collision) {
+                // Another creator published first. Validate its file below.
             }
         }
         long actual = db.info().dimensions();
@@ -283,7 +283,18 @@ public final class VectorDB implements AutoCloseable {
      * @return a snapshot to close after use
      */
     public ReadSession readSession(int ef, boolean reorderGraph) {
-        return new ReadSession(path, ef, reorderGraph);
+        return readSession(ef, reorderGraph, false);
+    }
+
+    /**
+     * Open an approximate reader with optional exact fallback for rare tags.
+     * @param ef positive HNSW search breadth
+     * @param reorderGraph whether to reorder for locality
+     * @param filterFallback scan the snapshot if fewer than k eligible hits were retained
+     * @return a snapshot to close after use
+     */
+    public ReadSession readSession(int ef, boolean reorderGraph, boolean filterFallback) {
+        return new ReadSession(path, ef, reorderGraph, filterFallback);
     }
 
     /** Read a stable snapshot. Call {@link #refresh()} to see subsequent writes. */
@@ -295,10 +306,10 @@ public final class VectorDB implements AutoCloseable {
         private DatabaseInfo snapshot;
         private Memory results;
 
-        private ReadSession(Path path, int ef, boolean reorderGraph) {
+        private ReadSession(Path path, int ef, boolean reorderGraph, boolean filterFallback) {
             if (ef < 0) throw new IllegalArgumentException("Negative ef");
             var out = new PointerByReference();
-            check(API.vdb_sdk_open(Engine.path(path), ef, reorderGraph ? 1 : 0, out));
+            check(API.vdb_sdk_open(Engine.path(path), ef, (reorderGraph ? 1 : 0) | (filterFallback ? 2 : 0), out));
             handle = out.getValue();
         }
 

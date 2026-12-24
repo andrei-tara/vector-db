@@ -41,7 +41,7 @@ export class VectorDB {
     addBatch(ids: Iterable<number | bigint>, vectors: Float32Array | Iterable<Iterable<number>>,
              options?: { tags?: Iterable<number> }): void;
     add(id: number | bigint, vector: Iterable<number>, options?: { tag?: number }): void;
-    readSession(options?: { ef?: number; reorderGraph?: boolean }): ReadSession;
+    readSession(options?: { ef?: number; reorderGraph?: boolean; filterFallback?: boolean }): ReadSession;
 }
 
 export interface DocumentHit extends SearchHit {

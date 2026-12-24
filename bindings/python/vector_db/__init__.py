@@ -316,8 +316,8 @@ class VectorDB:
             try:
                 db.create(dimensions=dimensions)
                 return db
-            except VectorDBError:
-                if not db.path.exists():
+            except VectorDBError as error:
+                if error.status != 9:
                     raise
         actual = db.info.dimensions
         if dimensions is not None and actual != dimensions:
@@ -418,24 +418,30 @@ class VectorDB:
             (C.c_uint64 * count).from_buffer(keys), (C.c_uint32 * count).from_buffer(labels),
             (C.c_float * len(flat)).from_buffer(flat), count, width))
 
-    def read_session(self, *, ef: int = 0, reorder_graph: bool = False) -> ReadSession:
+    def read_session(self, *, ef: int = 0, reorder_graph: bool = False,
+                     filter_fallback: bool = False) -> ReadSession:
+        """With positive ef, filter_fallback scans this snapshot if a tagged search underfills k."""
         ef = _uint(ef, C.c_size_t, "ef")
-        return ReadSession(self, ef, reorder_graph)
+        return ReadSession(self, ef, reorder_graph, filter_fallback)
 
 
 class ReadSession:
     """Keep one native read snapshot and search workspace open."""
 
-    def __init__(self, database: VectorDB, ef: int, reorder_graph: bool) -> None:
+    def __init__(self, database: VectorDB, ef: int, reorder_graph: bool,
+                 filter_fallback: bool = False) -> None:
+        if not isinstance(reorder_graph, bool) or not isinstance(filter_fallback, bool):
+            raise TypeError("Expected boolean reader flags")
+        flags = int(reorder_graph) | (int(filter_fallback) << 1)
         self._sdk = database._sdk
         self._lock = Lock()
         self._native = database._native
         self._decode_hits = getattr(self._native, "decode_hits", None)
         if self._native:
-            self._reader = self._native.open(database._path, ef, int(reorder_graph))
+            self._reader = self._native.open(database._path, ef, flags)
             return
         self._reader = C.c_void_p()
-        self._sdk.check(self._sdk.open(database._path, ef, int(reorder_graph), C.byref(self._reader)))
+        self._sdk.check(self._sdk.open(database._path, ef, flags, C.byref(self._reader)))
         self._finalize = finalize(self, self._sdk.close, self._reader)
 
         self._capacity = 0
@@ -619,9 +625,9 @@ class DocumentCollection:
         if not file.exists():
             try:
                 return cls.create(file, chunk_tokens=chunk_tokens, library=library)
-            except VectorDBError:
+            except VectorDBError as error:
                 # Another process may have won the exclusive create.
-                if not file.exists():
+                if error.status != 9:
                     raise
         return cls(file, library=library)
 

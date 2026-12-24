@@ -53,8 +53,8 @@ class ReadSession {
   #ids;
   #distances;
 
-  constructor(path, ef, reorderGraph) {
-    this.#handle = native.open(path, ef, reorderGraph);
+  constructor(path, ef, reorderGraph, filterFallback) {
+    this.#handle = native.open(path, ef, reorderGraph, filterFallback);
   }
 
   get info() {
@@ -129,7 +129,7 @@ class VectorDB {
         db.create({ dimensions });
         return db;
       } catch (error) {
-        if (!existsSync(db.path)) throw error;
+        if (error.code !== 'VDB_9') throw error;
       }
     }
     const actual = db.info.dimensions;
@@ -229,8 +229,8 @@ class VectorDB {
     this.#writer = undefined;
   }
 
-  readSession({ ef = 0, reorderGraph = false } = {}) {
-    return new ReadSession(this.#path, ef, reorderGraph);
+  readSession({ ef = 0, reorderGraph = false, filterFallback = false } = {}) {
+    return new ReadSession(this.#path, ef, reorderGraph, filterFallback);
   }
 }
 
@@ -254,7 +254,7 @@ class DocumentCollection {
       return DocumentCollection.create(file, { chunkTokens });
     } catch (error) {
       // Exclusive creation may lose a race to another process.
-      if (!existsSync(file)) throw error;
+      if (error.code !== 'VDB_9') throw error;
       return new DocumentCollection(file);
     }
   }

@@ -42,7 +42,13 @@ interface Engine extends Library {
 
     static String path(Path path) { return string(path.toAbsolutePath().toString()); }
 
+    static final class AlreadyExists extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+        AlreadyExists() { super("Database already exists (9)"); }
+    }
+
     static void check(int status) {
+        if (status == 9) throw new AlreadyExists();
         if (status != 0) throw new IllegalStateException(API.vdb_sdk_status_message(status) + " (" + status + ")");
     }
 

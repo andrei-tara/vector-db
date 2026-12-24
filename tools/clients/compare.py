@@ -1,4 +1,5 @@
 """Linux x64 warm search. Use the paired-soak build tree, mixed.jsonl and jna.jar."""
+import argparse
 from contextlib import ExitStack
 import json
 import os
@@ -34,7 +35,7 @@ def launch(stack, language, tmp, source, build):
     return proc
 
 
-def compare(language, audit):
+def compare(language, audit, rounds):
     with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
         workers = []
         for source, build in [('base', 'old'), ('work', 'new')]:
@@ -43,7 +44,7 @@ def compare(language, audit):
             for ef in ('34', '96'):
                 if proc.stdout.readline().strip() != audit[ef]['digest']:
                     raise RuntimeError(f'{language} {build} ef={ef} ranking or distance mismatch')
-        for i in range(-6, 48):
+        for i in range(-6, rounds):
             for ef in ((34, 96) if i % 4 < 2 else (96, 34)):
                 row = dict(language=language, ef=ef, round=i)
                 for j in (i % 2, 1 - i % 2):
@@ -58,7 +59,13 @@ def compare(language, audit):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--language', choices=('node', 'java'))
+    parser.add_argument('--rounds', type=int, default=48)
+    args = parser.parse_args()
+    if args.rounds < 1:
+        parser.error('rounds must be positive')
     with open('mixed.jsonl') as stream:
         audit = json.loads(next(stream))['audit']
-    for language in ('node', 'java'):
-        compare(language, audit)
+    for language in ([args.language] if args.language else ['node', 'java']):
+        compare(language, audit, args.rounds)

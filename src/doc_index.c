@@ -252,11 +252,12 @@ bool vdb_document_index_save(const char *path, const VdbDocumentIndex *index,
         error = errno;
         ok = false;
     }
-    if (ok && !vdb_file_publish(temporary, path)) {
-        error = errno;
-        ok = false;
+    if (ok) {
+        ok = vdb_file_finish_create(temporary, path, NULL);
+        if (!ok) error = errno;
+    } else {
+        vdb_file_remove_temp(temporary);
     }
-    vdb_file_remove_temp(temporary);
     free(temporary);
     if (!ok) {
         errno = error;
