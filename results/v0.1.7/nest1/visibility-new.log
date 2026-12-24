@@ -1,0 +1,13 @@
+Physical host preflight passed 31 /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/run-p2270315-i6486340.scope
+core scheduling 3742423362 siblings {13, 31}
+{'wall': 25959664248, 'some': 286, 'pressure': 61, 'usage': 41337, 'throttled': 0, 'forceidle': 0, 'runqueue': [44070686, 102816, 18], 'swap': 0, 'faults': 0, 'mem': 6475776, 'limit': 0}
+memory.min 2147483648
+memory.max 2147483648
+memory.swap.max 0
+cpu.stat usage_usec 41337
+user_usec 29526
+system_usec 11810
+nice_usec 0
+core_sched.force_idle_usec 0
+{"ef": 34, "recall": 0.951904296875, "rows": 50064, "background": 6554, "visibility_ms": [74.538086, 81.945742, 71.257384, 72.676997, 70.825562, 74.371765, 77.323805, 76.04049], "p95_us": 58.057, "p99_us": 70.701, "peak_rss_kib": 104368, "open_fds": 5}
+{"ef": 96, "recall": 0.990185546875, "rows": 50064, "background": 2706, "visibility_ms": [67.627969, 78.495634, 64.927744, 59.452002, 60.053049, 62.09627, 75.157354, 67.962652], "p95_us": 140.518, "p99_us": 165.98, "peak_rss_kib": 117212, "open_fds": 5}

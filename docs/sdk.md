@@ -21,7 +21,7 @@ and Node.js imports to `require("@andrei-tara/vector-db")`. Replace the Java dep
 in your build file and keep the existing `io.github.andrei_tara.vectordb` imports.
 The CLI command stays `vector-db`.
 
-On compatible CPython 3.11+ installations, pip prefers the native extension.
+On compatible CPython 3.11+ installations, pip prefers the native extension. The platform-specific `py3-none` wheels also support Python 3.10 through ctypes. They still require a supported native OS and architecture.
 The Java dependency includes the native engines and resolves JNA transitively.
 See the [Maven XML and Gradle examples](https://github.com/andrei-tara/vector-db/blob/v0.1.6/bindings/java/README.md#install-from-maven-central).
 
@@ -32,6 +32,31 @@ Install the universal Python wheel or Node.js tarball to use the same archive ac
 For Java, use the [standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.6) or [build a local Maven package](../bindings/java/README.md).
 
 See the [API reference links](README.md#api-reference) for Python, TypeScript, and C signatures.
+
+## Changes in 0.1.7
+
+Build this checkout to try the following additions. The registry examples above install v0.1.6. The file format and ABI version are unchanged.
+
+### Search with selective tags
+
+An HNSW reader traverses all tags and filters its retained candidates. It can return fewer than `k` hits, even zero, for a rare tag. Unfiltered recall targets do not predict filtered recall. With a positive search breadth, enable the following option to scan the same pinned snapshot exactly if the approximate search returns too few tagged results. Single queries and batches use the same setting.
+
+| Client | Reader configuration |
+|---|---|
+| Python | `db.read_session(ef=96, filter_fallback=True)` |
+| Node.js and TypeScript | `db.readSession({ ef: 96, filterFallback: true })` |
+| Java | `db.readSession(96, false, true)` |
+| C | `vdb_sdk_open(path, 96, VDB_FILTER_FALLBACK, &reader)` |
+
+The fallback can cost a full scan. If the tag is very rare, starting with exact search can be faster. See [selective tag timings](../results/v0.1.7/nest1/README.md#selective-tag-latency). It guarantees up to `k` eligible hits when available. When HNSW fills `k` slots the ranking remains approximate. For exact ranking every time, use `ef=0` with both flags off. In C, combine `VDB_REORDER_GRAPH` and `VDB_FILTER_FALLBACK` with bitwise OR to enable both.
+
+### Durable publication and recovery
+
+On POSIX the engine syncs a new file, links it without overwriting an existing name, removes the temporary name and syncs the parent directory. Windows uses write-through publication. A successful ordinary append or explicit batch still needs one file sync. Automatic compaction can perform additional work. On a filesystem that cannot sync directories, creation can report an error after the file becomes visible.
+
+Only status `VDB_ALREADY_EXISTS` (9) permits an open-or-create helper to retry as an open. If a write or sync fails, treat the outcome as uncertain. Reopen, check the records and reconcile IDs before retrying. A visible name after a failed directory sync does not establish persistence across power loss.
+
+Existing readers retain their snapshot during refresh. POSIX document operations coordinate by database inode and stable lock path, so a vector writer stalled on another file does not block a collection search. Keep the collection and its lock together during use.
 
 ## Changes in 0.1.6
 

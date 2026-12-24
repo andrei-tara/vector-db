@@ -1,0 +1,49 @@
+Physical host preflight passed 32 /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/run-p2222963-i6377362.scope
+core scheduling 3998382526 siblings {32, 14}
+{'wall': 25819613252, 'some': 225, 'pressure': 27, 'usage': 47979, 'throttled': 0, 'forceidle': 0, 'runqueue': [50659579, 98875, 18], 'swap': 0, 'faults': 0, 'mem': 6803456, 'limit': 0}
+memory.min 2147483648
+memory.max 2147483648
+memory.swap.max 0
+cpu.stat usage_usec 47979
+user_usec 37983
+system_usec 9995
+nice_usec 0
+core_sched.force_idle_usec 0
+START batch.json Thu Dec 24 15:56:33 2026
+core-scheduled parent 2222977 32 3998382526
+verified 2222963
+verified 2222977
+verified 2223049
+verified 2223050
+END batch.json {'wall': 25826598037, 'some': 839282, 'pressure': 104852, 'usage': 6928231, 'throttled': 0, 'forceidle': 0, 'runqueue': [52386402, 154704, 21], 'swap': 0, 'faults': 0, 'mem': 7036928, 'limit': 0} pressure 0.015008765434007823
+START mixed.jsonl Thu Dec 24 15:56:40 2026
+core-scheduled parent 2227822 32 3998382526
+verified 2222963
+verified 2227822
+verified 2227823
+verified 2227824
+END mixed.jsonl {'wall': 25941242461, 'some': 19428472, 'pressure': 1135326, 'usage': 120544790, 'throttled': 0, 'forceidle': 0, 'runqueue': [53752442, 2094025, 25], 'swap': 0, 'faults': 0, 'mem': 7188480, 'limit': 0} pressure 0.008988473041367104
+START sustained.jsonl Thu Dec 24 15:58:35 2026
+core-scheduled parent 2266962 32 3998382526
+verified 2222963
+verified 2266962
+verified 2266967
+verified 2266968
+END sustained.jsonl {'wall': 26232340545, 'some': 84855544, 'pressure': 3152351, 'usage': 409633648, 'throttled': 0, 'forceidle': 0, 'runqueue': [55440832, 4300592, 28], 'swap': 0, 'faults': 0, 'mem': 7245824, 'limit': 0} pressure 0.006929033542856993
+memory.peak 1441832960
+memory.events low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+sock_throttled 0
+memory.swap.peak 0
+memory.pressure some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+cpu.stat usage_usec 409634554
+user_usec 403515710
+system_usec 6118843
+nice_usec 0
+core_sched.force_idle_usec 0
+PASS

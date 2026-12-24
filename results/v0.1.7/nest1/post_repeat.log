@@ -1,0 +1,34 @@
+Physical host preflight passed 31 /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/run-p2632148-i6847021.scope
+core scheduling 1631367677 siblings {13, 31}
+{'wall': 27493460811, 'some': 266, 'pressure': 8, 'usage': 46759, 'throttled': 0, 'forceidle': 0, 'runqueue': [49130828, 107492, 15], 'swap': 0, 'faults': 0, 'mem': 6742016, 'limit': 0}
+memory.min 2147483648
+memory.max 2147483648
+memory.swap.max 0
+cpu.stat usage_usec 47246
+user_usec 36810
+system_usec 10435
+nice_usec 0
+core_sched.force_idle_usec 0
+core-scheduled parent 2632182 31 1631367677
+END extended/post-refresh-2 {'wall': 27558034842, 'some': 16862073, 'pressure': 463183, 'usage': 63870841, 'throttled': 0, 'forceidle': 0, 'runqueue': [81109669, 35970062, 162], 'swap': 0, 'faults': 0, 'mem': 6443008, 'limit': 0} pressure 0.0071728393891656896
+core-scheduled parent 2651467 31 1631367677
+END extended/post-refresh-3 {'wall': 27623611528, 'some': 33409179, 'pressure': 1199391, 'usage': 128265587, 'throttled': 0, 'forceidle': 0, 'runqueue': [114687117, 72485520, 313], 'swap': 0, 'faults': 0, 'mem': 6389760, 'limit': 0} pressure 0.011226876062353716
+core-scheduled parent 2670243 31 1631367677
+END extended/post-refresh-4 {'wall': 27687686819, 'some': 49486776, 'pressure': 1495666, 'usage': 191991451, 'throttled': 0, 'forceidle': 0, 'runqueue': [147924838, 107683003, 473], 'swap': 0, 'faults': 0, 'mem': 6516736, 'limit': 0} pressure 0.0046220373156889835
+memory.peak 264617984
+memory.events low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+sock_throttled 0
+memory.swap.peak 0
+memory.pressure some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+cpu.stat usage_usec 191993109
+user_usec 190904877
+system_usec 1088231
+nice_usec 0
+core_sched.force_idle_usec 0
+PASS

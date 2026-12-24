@@ -1,0 +1,30 @@
+Physical host preflight passed 32 /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/run-p2373356-i6612689.scope
+core scheduling 1204826175 siblings {32, 14}
+{'wall': 26461723251, 'some': 4059, 'pressure': 3864, 'usage': 26083, 'throttled': 0, 'forceidle': 0, 'runqueue': [27167071, 4089658, 22], 'swap': 0, 'faults': 0, 'mem': 6520832, 'limit': 0}
+memory.min 2147483648
+memory.max 2147483648
+memory.swap.max 0
+cpu.stat usage_usec 26083
+user_usec 20063
+system_usec 6019
+nice_usec 0
+core_sched.force_idle_usec 0
+core-scheduled parent 2373358 32 1204826175
+END extended/batch {'wall': 26463730869, 'some': 1346470, 'pressure': 17773, 'usage': 1655100, 'throttled': 0, 'forceidle': 0, 'runqueue': [29040249, 9418527, 27], 'swap': 0, 'faults': 0, 'mem': 6234112, 'limit': 0} pressure 0.006929850521694333
+memory.peak 262742016
+memory.events low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+sock_throttled 0
+memory.swap.peak 0
+memory.pressure some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+cpu.stat usage_usec 1655515
+user_usec 1261014
+system_usec 394500
+nice_usec 0
+core_sched.force_idle_usec 0
+PASS

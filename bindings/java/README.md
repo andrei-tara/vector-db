@@ -2,11 +2,15 @@
 
 Search text or numeric vectors in a local file from Java 17 or later. The JAR includes the native database and Blink-8M for offline text search. Maven and Gradle resolve JNA automatically.
 
-This guide covers **Vector DB 0.1.6**. Check [package availability](https://github.com/andrei-tara/vector-db/blob/main/docs/package-delivery.md) for your platform.
+This guide covers **Vector DB 0.1.7**. Check [package availability](https://github.com/andrei-tara/vector-db/blob/main/docs/package-delivery.md) for your platform.
 
 `open` creates a missing file or reuses the data already on disk. Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
 
 [API reference](#api-reference) · [Complete API example](#complete-api-example) · [Supported platforms](#compatibility) · [Using 0.1.4?](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#java)
+
+## Rare tag filters
+
+A tagged approximate search can return fewer than `k` eligible hits. Use `db.readSession(96, false, true)` to retry an underfilled query with an exact scan on the same snapshot. This can increase latency. A full approximate result still has approximate ranking. Use the default exact reader for guaranteed ranking.
 
 ## Install from Maven Central
 
@@ -20,7 +24,7 @@ Add this dependency inside `<dependencies>` in `pom.xml`.
 <dependency>
   <groupId>io.github.andrei-tara</groupId>
   <artifactId>vector-db</artifactId>
-  <version>0.1.6</version>
+  <version>0.1.7</version>
 </dependency>
 ```
 
@@ -30,7 +34,7 @@ In `build.gradle` use the following repository and dependency.
 
 ```groovy
 repositories { mavenCentral() }
-dependencies { implementation 'io.github.andrei-tara:vector-db:0.1.6' }
+dependencies { implementation 'io.github.andrei-tara:vector-db:0.1.7' }
 ```
 
 ## Search a document
@@ -57,10 +61,10 @@ Expect `101 Restore the database from a scheduled backup.` The tag restricts the
 
 ## Run without a build tool
 
-Download `vector-db-0.1.6-standalone.jar` and `JAVA-SDK-SHA256SUMS` from the same [GitHub release](https://github.com/andrei-tara/vector-db/releases). [Verify the checksum](../../docs/quickstart.md#download-vector-db), then put the JAR beside `SearchDocs.java`. Run this command with JDK 17 or newer.
+Download `vector-db-0.1.7-standalone.jar` and `JAVA-SDK-SHA256SUMS` from the same [GitHub release](https://github.com/andrei-tara/vector-db/releases). [Verify the checksum](../../docs/quickstart.md#download-vector-db), then put the JAR beside `SearchDocs.java`. Run this command with JDK 17 or newer.
 
 ```sh
-java --class-path vector-db-0.1.6-standalone.jar SearchDocs.java
+java --class-path vector-db-0.1.7-standalone.jar SearchDocs.java
 ```
 
 The standalone JAR includes JNA. If Java reports a missing `com/sun/jna/Pointer`, check that you downloaded the standalone JAR or use a dependency manager. JNA needs a writable temporary directory that allows native code execution.
@@ -154,7 +158,7 @@ The one- and two-argument search overloads omit the tag filter. The single-argum
 
 Run this example as often as you like. It uses temporary files and cleans them up on exit. First it edits and compacts a collection, then reopens it and retrieves document 101. Next it inserts three vectors, opens a snapshot and adds a fourth vector. With tag 7, the reader returns ID 1 before refresh and ID 4 afterward. HNSW also returns ID 4 at squared distance zero.
 
-Save as `src/main/java/FullApi.java` and run `FullApi.main` from your IDE. With the standalone JAR beside the source file, run `java --class-path vector-db-0.1.6-standalone.jar FullApi.java`.
+Save as `src/main/java/FullApi.java` and run `FullApi.main` from your IDE. With the standalone JAR beside the source file, run `java --class-path vector-db-0.1.7-standalone.jar FullApi.java`.
 
 ```java
 import io.github.andrei_tara.vectordb.DocumentCollection;
@@ -209,7 +213,7 @@ public class FullApi {
                 var hit = reader.search(query, 1, 7).get(0);
                 System.out.println("Exact: " + hit.id() + " " + hit.squaredDistance());
             }
-            try (var index = store.readSession(32, true)) {
+            try (var index = store.readSession(32, true, true)) {
                 var hit = index.search(query, 1, 7).get(0);
                 System.out.println("HNSW: " + hit.id() + " " + hit.squaredDistance());
             }

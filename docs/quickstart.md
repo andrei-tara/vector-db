@@ -8,6 +8,8 @@ Build a searchable help center with two documents. Ask how to restore a database
 
 These instructions and the [complete API examples](../examples/full/README.md) use 0.1.6. For version 0.1.4, see the [previous quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md).
 
+The checkout also contains [0.1.7 development changes](v0.1.7.md). Use a local build for the new filter fallback. The published 0.1.6 extension requires Python 3.11 or newer. Python 3.10 can use the platform-specific ctypes wheel.
+
 ## Install directly
 
 Choose one SDK and follow its three steps in an empty directory. Each example uses the same data and query.

@@ -2,18 +2,22 @@
 
 Search text or numeric vectors in a local file from JavaScript or TypeScript. The npm package includes TypeScript declarations, the native Node-API addon and Blink-8M for offline text search.
 
-This guide covers **Vector DB 0.1.6**. Check [package availability](https://github.com/andrei-tara/vector-db/blob/main/docs/package-delivery.md) for your platform.
+This guide covers **Vector DB 0.1.7**. Check [package availability](https://github.com/andrei-tara/vector-db/blob/main/docs/package-delivery.md) for your platform.
 
 `open` creates a missing file or reuses the data already on disk. Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
 
 [API reference](#api-reference) · [Complete API example](#complete-api-example) · [Supported platforms](#compatibility) · [Using 0.1.4?](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#nodejs-and-typescript)
+
+## Rare tag filters
+
+A tagged approximate search can return fewer than `k` eligible hits. Use `db.readSession({ ef: 96, filterFallback: true })` to retry an underfilled query with an exact scan on the same snapshot. This can increase latency. A full approximate result still has approximate ranking. Use the default exact reader for guaranteed ranking.
 
 ## Install
 
 Use Node.js 18 or later. In an empty project directory, run `npm init -y` first.
 
 ```sh
-npm install @andrei-tara/vector-db@0.1.6
+npm install @andrei-tara/vector-db@0.1.7
 ```
 
 ## Search a collection
@@ -303,10 +307,10 @@ try {
 
 ## Offline installation
 
-On a connected machine, run `npm pack @andrei-tara/vector-db@0.1.6`. Transfer the resulting archive to the target project and run the following command.
+On a connected machine, run `npm pack @andrei-tara/vector-db@0.1.7`. Transfer the resulting archive to the target project and run the following command.
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund ./andrei-tara-vector-db-0.1.6.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund ./andrei-tara-vector-db-0.1.7.tgz
 ```
 
 Keep the tarball at this path for reinstalls. The package needs no post-install download.

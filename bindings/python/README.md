@@ -8,9 +8,13 @@ This guide covers **Vector DB 0.1.7**. Check [package availability](https://gith
 
 [API reference](#api-reference) · [Complete API example](#complete-api-example) · [Supported platforms](#compatibility) · [Using 0.1.4?](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#python)
 
+## Rare tag filters
+
+A tagged approximate search can return fewer than `k` eligible hits. Use `db.read_session(ef=96, filter_fallback=True)` to retry an underfilled query with an exact scan on the same snapshot. This can increase latency. A full approximate result still has approximate ranking. Use the default exact reader for guaranteed ranking.
+
 ## Install
 
-Use a Python 3.11+ virtual environment. Install `vector-db-py` and import it as `vector_db`.
+Use Python 3.11+ for the native extension. Python 3.10 can use the ctypes adapter in a compatible platform wheel. Install `vector-db-py` and import it as `vector_db`.
 
 ```sh
 python -m pip install vector-db-py==0.1.7

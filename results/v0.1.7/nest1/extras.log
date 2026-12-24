@@ -1,0 +1,32 @@
+Physical host preflight passed 32 /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/run-p2323058-i6582523.scope
+core scheduling 3519673994 siblings {32, 14}
+{'wall': 26281543641, 'some': 8732, 'pressure': 8524, 'usage': 28167, 'throttled': 0, 'forceidle': 0, 'runqueue': [30885819, 9101917, 21], 'swap': 0, 'faults': 0, 'mem': 6512640, 'limit': 0}
+memory.min 2147483648
+memory.max 2147483648
+memory.swap.max 0
+cpu.stat usage_usec 28774
+user_usec 20119
+system_usec 8655
+nice_usec 0
+core_sched.force_idle_usec 0
+core-scheduled parent 2323060 32 3519673994
+END faiss {'wall': 26336604397, 'some': 1858288, 'pressure': 745169, 'usage': 54263004, 'throttled': 0, 'forceidle': 0, 'runqueue': [58684975, 36240788, 145], 'swap': 0, 'faults': 0, 'mem': 6320128, 'limit': 0} pressure 0.013378882199654633
+core-scheduled parent 2337883 32 3519673994
+END direct {'wall': 26343616729, 'some': 2271521, 'pressure': 795689, 'usage': 60946053, 'throttled': 0, 'forceidle': 0, 'runqueue': [64445040, 41895441, 161], 'swap': 0, 'faults': 0, 'mem': 6365184, 'limit': 0} pressure 0.0072057022607249005
+memory.peak 267591680
+memory.events low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+sock_throttled 0
+memory.swap.peak 0
+memory.pressure some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+cpu.stat usage_usec 60946605
+user_usec 60451905
+system_usec 494700
+nice_usec 0
+core_sched.force_idle_usec 0
+PASS

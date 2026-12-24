@@ -101,8 +101,7 @@ The Node.js and Java workers verify the complete ranked result digest from
 `mixed.jsonl` before measuring warm reads. They run six warm-up pairs and
 48 timed pairs per recall setting, alternating which build runs first.
 Compare versions within each client. The timers and runtime warm-up differ
-across languages. The CI threshold check covers writes, refresh and short
-Python trials. Review the sustained and other client results separately.
+across languages. Current CI covers writes, refresh, short and sustained Python trials and Java latency. Use the isolated runs for small differences.
 
 ## Reproduce the v0.1.6 comparison on Linux x64
 
@@ -133,13 +132,14 @@ The direct API test measures 16 paired rounds of 16 queries after warm-up.
 It checks exact hits and compares incremental resident memory for eight
 simultaneously open exact readers in five fresh processes per build.
 
-For the separate Java latency check, copy `compare.py` alongside the original
-in `work/tools/clients/`. In the copy, change `range(-6, 48)` to
-`range(-6, 240)` and the language tuple to `('java',)`. Run the copy in a
-fresh scope under the same limits and save the output in `extended/java.jsonl`.
-Keep these samples separate from `clients.jsonl`. For each ef, use
-`summarize` in `tools/clients/report.py` on the 240 pairs of baseline and
-candidate `p95_us` values in round order.
+For the separate Java latency check use the current runner with both source trees.
+The report keeps these samples separate from `clients.jsonl`.
+
+```sh
+mkdir -p extended
+python work/tools/clients/compare.py --language java --rounds 240 > extended/java.jsonl
+python work/tools/clients/report.py .
+```
 
 ### Isolate the HNSW prefetch change
 
@@ -163,3 +163,74 @@ For an estimate of the writer's activity, divide inserts by eight and
 multiply by QPS divided by query count. The first batch precedes the timer
 and the last may finish after it stops. Treat this as a check on concurrent
 load. Use the separate write benchmark for batch latency.
+
+## Reproduce the v0.1.7 comparison on Linux x64
+
+Follow the v0.1.5 build procedure with `e3809b3327cfe0b9afe233b791f52a9462cba2a3`
+in `base` and the v0.1.7 candidate in `work`. Use the v0.1.6 settings for
+the 96-pair short run, 12 sustained pairs, SDK comparisons, Faiss and the
+240-pair Java trial. Keep each measured process tree single-threaded for BLAS
+and OpenMP, pinned to one CPU in a private core scheduling group with 2 GiB
+minimum and maximum memory and zero swap. Give independent experiments
+separate physical cores.
+
+Use the public 10,000-query DEEP file to generate a second fixture. This selects
+2,048 distinct queries with seed 717, excluding every calibration query.
+The reference uses a float64 scan and stable row order. Each engine tunes
+on the original queries to 95.3% and 99.15% before scoring the held-out set.
+The fixed margins allow sampling variation. A miss on the held-out 95% or 99%
+target fails the run. JSON keys 34 and 96 label the original targets. Read
+each engine's actual search breadth from `ef`.
+
+```sh
+python work/tools/clients/prep_heldout.py /path/to/query.public.10K.fbin
+python work/tools/clients/compare_faiss.py --held-out > heldout.jsonl
+for build in old new; do
+  PYTHONPATH="$PWD/$build/python" python work/tools/clients/visibility.py > "visibility-$build.jsonl"
+done
+```
+
+The extended runs use separate processes and keep the initial samples.
+Run sequentially under the same limits. The equal-input option compares the same
+Node.js format on both sides. The historical flat trial uses rows on the baseline.
+
+```sh
+mkdir -p extended
+python work/tools/bench_batch.py . --equal-inputs > extended/batch.json
+python work/tools/clients/compare.py --language node --rounds 240 > extended/node.jsonl
+python work/tools/clients/compare_faiss.py --rounds 120 > extended/faiss.jsonl
+python work/tools/clients/compare_faiss.py --rounds 120 --held-out > extended/heldout.jsonl
+python work/tools/clients/visibility.py --paired > extended/visibility.jsonl
+python work/tools/clients/visibility.py --post-refresh > extended/post-refresh.jsonl
+python work/tools/clients/visibility.py --post-refresh --reverse > extended/post-refresh-2.jsonl
+python work/tools/clients/visibility.py --post-refresh > extended/post-refresh-3.jsonl
+python work/tools/clients/visibility.py --post-refresh --reverse > extended/post-refresh-4.jsonl
+PYTHONPATH="$PWD/new/python" python work/tools/clients/rare_tags.py > extended/rare-tags.jsonl
+python work/tools/check_performance.py . 96 --release
+python work/tools/clients/report.py .
+```
+
+The visibility trial inserts 64 query vectors in batches of eight while another
+thread searches the original snapshot. Each delay starts after the durable
+batch returns and ends when all eight new IDs have been found after refresh.
+It records a separate post-refresh latency pass, verifies all new IDs after
+reopening and recomputes exact top tens against 50,064 rows. Treat this
+eight-batch measurement as diagnostic. The paired run alternates
+build order for 12 trials and compares the median delay within each trial.
+Run the long-duration supervisor separately for the 12-hour durability trial.
+
+```sh
+python work/tools/supervise_soak.py data soak017 old/python new/python \
+  --seconds 43200 --checkpoint 900 --baseline-cpu 29 --candidate-cpu 30
+```
+
+Choose two available physical cores on the test host. After a successful attempt,
+use each build's own Python package with `soak_writes.py --inspect` and its
+final row count. Check the recovered counts and require zero partial bytes.
+
+The post-refresh comparison measures steady-state search after the same eight
+batches. Both workers check recall against the updated exact reader and compare
+all ordered hits and distances. Four warm-ups precede 96 alternating pairs per
+target. Each trial starts new workers and databases. The `--reverse` flag
+reverses process launch order and which build goes first. Keep these measurements
+separate from the initial pass after refresh.

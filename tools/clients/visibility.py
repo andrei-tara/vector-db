@@ -1,6 +1,8 @@
 """Write true near neighbors while a second reader queries a pinned snapshot."""
 from array import array
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -83,6 +85,82 @@ def measure(ef, target):
                 raise ValueError("Recall below target after refresh")
 
 
+def post_refresh_worker():
+    """Separate refresh setup from repeated query timing on the new generation."""
+    from vector_db import VectorDB
+
+    data = Path("data")
+    queries = [array("f", q) for q in struct.iter_unpack("<96f", (data / "varied.bin").read_bytes())]
+    if not __debug__ or len(queries) != 2048:
+        raise ValueError("Expected assertions and 2,048 DEEP queries")
+    with TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp) / "updated.vdb"
+        for suffix in ("", ".hnsw"):
+            shutil.copyfile(data / ("small.vdb" + suffix), str(path) + suffix)
+        db = stack.enter_context(VectorDB.open(path))
+        readers = {ef: stack.enter_context(db.read_session(ef=ef, reorder_graph=True)) for ef in (34, 96)}
+        for start in range(0, 64, 8):
+            db.add_batch(range(50001 + start, 50009 + start), queries[start:start + 8])
+            for reader in readers.values():
+                assert reader.refresh().records == 50008 + start
+        with db.read_session() as exact:
+            truth = [{h.id for h in row} for row in exact.search_batch(queries, k=10)]
+        checks = {}
+        for ef, reader in readers.items():
+            digest = hashlib.sha256()
+            correct = 0
+            for i, q in enumerate(queries):
+                hits = reader.search(q, k=10)
+                assert len(hits) == 10
+                correct += len(truth[i].intersection(h.id for h in hits))
+                for hit in hits:
+                    digest.update(struct.pack("<Qd", hit.id, hit.squared_distance))
+            recall = correct / 20480
+            assert recall >= (.95 if ef == 34 else .99)
+            checks[ef] = dict(recall=recall, digest=digest.hexdigest())
+        print(json.dumps(checks), flush=True)
+        for line in sys.stdin:
+            reader = readers[int(line)]
+            samples = []
+            start = clock()
+            for q in queries:
+                t = clock()
+                reader.search(q, k=10)
+                samples.append(clock() - t)
+            qps = len(queries) * 1e9 / (clock() - start)
+            samples.sort()
+            print(json.dumps(dict(qps=qps, p95_us=samples[1945] / 1e3,
+                                  p99_us=samples[2027] / 1e3)), flush=True)
+
+
+def post_refresh(reverse=False):
+    with ExitStack() as stack:
+        workers = {}
+        for build in (("new", "old") if reverse else ("old", "new")):
+            env = dict(os.environ, PYTHONPATH=str(Path(build, "python").resolve()))
+            proc = stack.enter_context(subprocess.Popen([sys.executable, __file__, "--worker"],
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env))
+            stack.callback(proc.stdin.close)
+            workers[build] = proc
+        workers = [workers["old"], workers["new"]]
+        audits = [json.loads(proc.stdout.readline()) for proc in workers]
+        if audits[0] != audits[1]:
+            raise ValueError("Refreshed rankings differ")
+        print(json.dumps(dict(audit=audits[0])), flush=True)
+        for i in range(-4, 96):
+            for ef in ((34, 96) if i % 4 < 2 else (96, 34)):
+                row = dict(round=i, ef=ef)
+                first = (i + reverse) % 2
+                for index in (first, 1 - first):
+                    proc = workers[index]
+                    print(ef, file=proc.stdin, flush=True)
+                    row[("baseline", "candidate")[index]] = json.loads(proc.stdout.readline())
+                if i >= 0:
+                    print(json.dumps(row), flush=True)
+    if any(proc.returncode for proc in workers):
+        raise RuntimeError("Post-refresh worker failed")
+
+
 def paired():
     for i in range(12):
         trials = {}
@@ -100,10 +178,14 @@ def paired():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--paired"]:
+    if sys.argv[1:] == ["--worker"]:
+        post_refresh_worker()
+    elif sys.argv[1:] in (["--post-refresh"], ["--post-refresh", "--reverse"]):
+        post_refresh("--reverse" in sys.argv)
+    elif sys.argv[1:] == ["--paired"]:
         paired()
     elif len(sys.argv) == 1:
         for setting, floor in [(34, .95), (96, .99)]:
             measure(setting, floor)
     else:
-        raise SystemExit("usage: visibility.py [--paired]")
+        raise SystemExit("usage: visibility.py [--paired | --post-refresh [--reverse]]")

@@ -107,6 +107,41 @@ def report(root):
         report_precision(root)
     if (extended / "visibility.jsonl").exists():
         report_visibility(root)
+    if (extended / "post-refresh.jsonl").exists():
+        report_post_refresh(root)
+
+
+def report_post_refresh(root):
+    directory = root / "extended"
+    runs = [directory / "post-refresh.jsonl"]
+    if (directory / "post-refresh-2.jsonl").exists():
+        runs.extend(directory / f"post-refresh-{n}.jsonl" for n in range(2, 5))
+    expected = None
+    groups = []
+    for run in runs:
+        header, *rows = map(json.loads, run.read_text().splitlines())
+        if len(rows) != 192 or (expected is not None and expected != header):
+            raise ValueError("Expected 96 post-refresh pairs per target with matching rankings")
+        expected = header
+        for ef, target in [(34, .95), (96, .99)]:
+            recall = header["audit"][str(ef)]["recall"]
+            order = sorted(r["round"] for r in rows if r["ef"] == ef)
+            if not target <= recall <= 1 or order != list(range(96)):
+                raise ValueError("Invalid post-refresh measurements")
+        groups.append(rows)
+
+    print("\n| Warm on 50,064 rows | Trial | Metric | Baseline → candidate | Paired change (95% interval) |")
+    print("|---:|---|---|---:|---:|")
+    series = [(str(i), rows) for i, rows in enumerate(groups, start=1)]
+    if len(groups) > 1:
+        series.append(("All", [row for trial in groups for row in trial]))
+    for ef in (34, 96):
+        recall = expected["audit"][str(ef)]["recall"]
+        for label, rows in series:
+            group = [r for r in rows if r["ef"] == ef]
+            for key in ("qps", "p95_us", "p99_us"):
+                values, change = summarize([(r["baseline"][key], r["candidate"][key]) for r in group])
+                print(f"| {recall:.3%} | {label} | {key} | {values} | {change} |")
 
 
 def report_visibility(root):

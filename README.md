@@ -4,6 +4,8 @@ Vector DB is an embedded database for vector and document search. Use the CLI to
 
 [Python](docs/quickstart.md#python) · [Node.js and TypeScript](docs/quickstart.md#nodejs-and-typescript) · [Java](docs/quickstart.md#java) · [CLI](docs/quickstart.md#cli) · [C](docs/sdk.md#sessions-and-c-integration) · [Benchmarks](#performance)
 
+**Development version 0.1.7** adds durable publication of new files on POSIX, independent collection locking and [optional fallback for rare tags](docs/sdk.md#changes-in-017). See the [release checklist](docs/v0.1.7.md). The registry commands below still install the published release.
+
 In **v0.1.6**, use `DocumentCollection.open(path)` for text or `VectorDB.open(path)` for an existing vector file. Supply dimensions to create a vector file. See the [binding reference](docs/sdk.md#changes-in-016) and [complete examples](examples/full/README.md) in Python, Node.js, TypeScript, Java or C. Each covers document editing, vector batches, filtered search, snapshot refresh and HNSW.
 
 ## Quickstart
@@ -30,6 +32,10 @@ To search files from the terminal, download and extract the [CLI archive](docs/q
 In PowerShell, start the command with `.\vector-db.exe`. The result includes the matching passage from `examples/recovery.txt`, its byte range, and its distance.
 
 ## Performance
+
+### v0.1.7 candidate
+
+See the [isolated v0.1.6 and Faiss comparison](results/v0.1.7/nest1/README.md) for both recall targets, including a separate held-out query set and a durable read/write workload.
 
 ### v0.1.6 compared with v0.1.5 and Faiss
 

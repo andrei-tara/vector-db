@@ -1,0 +1,5 @@
+{"mode": "exact", "queries": 2048, "rows": 50004, "hits_per_query": 3, "p50_us": 27.701, "p95_us": 33.748, "p99_us": 40.598}
+{"mode": "approx34", "queries": 2048, "rows": 50004, "hits_per_query": 0, "p50_us": 20.356, "p95_us": 46.381, "p99_us": 54.841}
+{"mode": "fallback34", "queries": 2048, "rows": 50004, "hits_per_query": 3, "p50_us": 43.934, "p95_us": 70.371, "p99_us": 80.153}
+{"mode": "approx96", "queries": 2048, "rows": 50004, "hits_per_query": 0, "p50_us": 53.0745, "p95_us": 95.973, "p99_us": 115.286}
+{"mode": "fallback96", "queries": 2048, "rows": 50004, "hits_per_query": 3, "p50_us": 80.238, "p95_us": 131.502, "p99_us": 147.652}

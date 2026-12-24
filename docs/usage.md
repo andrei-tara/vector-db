@@ -27,7 +27,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-On Linux and macOS, `make test` is also available.
+On Linux and macOS, `make test` checks the CLI and C document search. SDK cases may be skipped. Use `make test-full` with CMake 3.26+, CPython 3.11+ development headers and Node.js headers to build all native bindings, run CTest and check the benchmark and release tools.
 
 ## Command line
 

@@ -99,7 +99,7 @@ class PerformanceTest(unittest.TestCase):
     def test_extended_profiles(self):
         src = Path(__file__).resolve().parents[1] / 'results/v0.1.6/nest1-mixed'
         with redirect_stdout(io.StringIO()):
-            self.assertFalse(check(src, 96, "release"))
+            self.assertFalse(check(src, 96, "historical"))
         self.failed()
         sample = {"qps": 1024, "p95_us": 1, "p99_us": 2, "queries": 2048, "inserts": 24}
         def trials(count, **properties):
@@ -119,6 +119,20 @@ class PerformanceTest(unittest.TestCase):
         mixed[-1]['candidate']['inserts'] = 0
         with self.assertRaises(ValueError):
             check_ci()
+
+    def test_release_requires_extended_controls(self):
+        from shutil import copyfile
+        src = Path(__file__).resolve().parents[1] / 'results/v0.1.7/nest1'
+        (self.path / 'extended').mkdir()
+        for file in ('batch.json', 'mixed.jsonl', 'sustained.jsonl', 'extended/java.jsonl'):
+            copyfile(src / file, self.path / file)
+        with redirect_stdout(io.StringIO()):
+            for file in ('extended/batch.json', 'extended/node.jsonl'):
+                with self.subTest(missing=file), self.assertRaises(FileNotFoundError) as error:
+                    check(self.path, 96, 'release')
+                self.assertEqual(Path(error.exception.filename), self.path / file)
+                copyfile(src / file, self.path / file)
+            self.assertFalse(check(self.path, 96, 'release'))
 
     def test_small_reproducible_release_regression(self):
         with redirect_stdout(io.StringIO()):

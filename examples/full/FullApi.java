@@ -50,7 +50,7 @@ public class FullApi {
                 var hit = reader.search(query, 1, 7).get(0);
                 System.out.println("Exact: " + hit.id() + " " + hit.squaredDistance());
             }
-            try (var index = store.readSession(32, true)) {
+            try (var index = store.readSession(32, true, true)) {
                 var hit = index.search(query, 1, 7).get(0);
                 System.out.println("HNSW: " + hit.id() + " " + hit.squaredDistance());
             }

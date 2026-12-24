@@ -38,7 +38,8 @@ Use Vector DB to search UTF-8 documents or precomputed vectors on the local file
 
 ## Development and benchmarks
 
-- [Proposed v0.1.5 priorities and release checks](v0.1.5-plan.md)
+- [Current v0.1.7 changes and release checklist](v0.1.7.md)
+- [Archived v0.1.5 development plan](v0.1.5-plan.md)
 - [Build and test from source](usage.md#build-and-test) or [build SDK archives](sdk.md#build-release-archives).
 - [Engine design](architecture.md) covers durability, recovery, and the query planner.
 - [Benchmarks](benchmarks.md) links to recorded recall and latency measurements and reproduction commands.

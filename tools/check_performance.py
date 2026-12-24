@@ -50,7 +50,7 @@ def validate_window(row, sustained=False):
 
 def check_extended(directory, audit, profile):
     """Use identical correctness checks for CI and the longer isolated run."""
-    precise = profile == "release"
+    precise = profile in ("release", "historical")
     java_rows, sustained_rounds, seconds = (240, 12, 5) if precise else (16, 4, 2)
     header, *sustained = map(json.loads, (directory / 'sustained.jsonl').read_text().splitlines())
     if header['audit'] != audit['audit']:
@@ -60,7 +60,7 @@ def check_extended(directory, audit, profile):
     java = list(map(json.loads, (directory / name).read_text().splitlines()))
     series = [('Java', java, java_rows), ('sustained', sustained, sustained_rounds)]
     node = directory / 'extended/node.jsonl'
-    if precise and node.exists():
+    if profile == "release":
         series.append(('Node', list(map(json.loads, node.read_text().splitlines())), 240))
     for label, rows, n in series:
         if len(rows) != 2 * n:
@@ -100,9 +100,9 @@ def check(directory, rounds, profile=None):
     for row in rows:
         validate_window(row)
     failures = []
-    precise = profile == "release"
+    precise = profile in ("release", "historical")
     controls = directory / "extended/batch.json"
-    if precise and controls.exists():
+    if profile == "release":
         writes = json.loads(controls.read_text())
         for key in ("python", "node", "flat"):
             if len(writes[key]) != 240:
@@ -137,6 +137,8 @@ if __name__ == '__main__':
     parser.add_argument('rounds', type=int)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--ci', dest='profile', action='store_const', const='ci')
+    mode.add_argument('--historical', dest='profile', action='store_const', const='historical',
+                      help='replay older trials without the extended Node and equal-input controls')
     mode.add_argument('--release', dest='profile', action='store_const', const='release')
     args = parser.parse_args()
     sys.exit(check(args.directory, args.rounds, args.profile))

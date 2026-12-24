@@ -1,5 +1,14 @@
 # Performance roadmap
 
+## v0.1.7 candidate
+
+The [nest1 comparison against v0.1.6 and Faiss](../results/v0.1.7/nest1/README.md)
+includes original and held-out queries, 240-pair write and latency controls,
+concurrent writes and refreshed near neighbors. Mixed Python QPS changed
++0.31% and +2.49% at the two recall targets. The first interval includes zero.
+See the [reproduction procedure](paired-soak.md#reproduce-the-v017-comparison-on-linux-x64).
+
+
 [Read sessions](usage.md#repeated-queries-in-a-read-session) keep a validated
 snapshot and its graph open across queries. A fresh HNSW process can reuse
 the persisted graph after validating the database log. The measurements below
@@ -107,9 +116,12 @@ medians. Intervals use 10,000 percentile bootstrap resamples of pairs.
 
 ### Automated performance checks
 
-On pushes to `perf/v0.1.5`, `perf/v0.1.4` and `packaging/v0.1.4-vector-db`, [Paired performance](../.github/workflows/performance.yml)
-builds the pinned baseline and the branch on one Ubuntu runner. The v0.1.5 branch uses v0.1.4 (`575da59`) as its baseline. It compares
-48 batches per input format, 16 refresh pairs and 16 warm and mixed pairs
+On pull requests, manual dispatch, and pushes to `main`, `perf/**` and `packaging/**`,
+[Paired performance](../.github/workflows/performance.yml) builds the candidate
+and published v0.1.6 (`e3809b3`) on one Ubuntu runner. The previous v0.1.6
+comparison used the unpublished v0.1.5 development commit (`c54e834`).
+CI compares 48 batches per format and 16 refresh pairs. It also runs
+16 short Python warm and mixed pairs, four sustained mixed pairs and 16 Java pairs
 per setting. It uses a seeded 50,000-row synthetic fixture with eight
 coordinates repeated to 96 dimensions. Recall can approach 100% at both
 settings. Use DEEP and isolated hardware to evaluate small changes at the
@@ -117,7 +129,7 @@ measured recall points above.
 
 The job requires matching write logs, identical initial search rankings and
 distances, and recall@10 of at least 95% and 99% before and after refresh.
-It fails on missing rounds or invalid timings. To limit false alarms on a
+It rejects missing rounds, invalid timings, incomplete query passes and missing concurrent writes. It also compares the writer batch rate, sustained mixed windows and Java tail latency. To limit false alarms on a
 shared runner, a timing failure requires at least 75% of pairs to slow down
 and a median paired change beyond the corresponding limit.
 
@@ -127,10 +139,20 @@ and a median paired change beyond the corresponding limit.
 | Batch time, refresh time or p95 search latency | More than 15% higher |
 | p99 search latency | More than 25% higher |
 
+For a controlled release run, `python tools/check_performance.py RESULTS 96 --release`
+also checks the 240 Java pairs per target, the sustained sample counts, elapsed
+times and write activity. It requires 240 Node pairs per target and 240 equal-input
+write pairs per format. Reserve `--historical` for replaying older results without
+these controls. A median throughput loss over 2% or time increase over
+5% fails when a two-sided sign test on non-tied pairs gives `p < 0.05`.
+Otherwise a change beyond the margin is flagged for review. These per-metric
+screens complement the paired intervals. A passing gate alone cannot establish
+equivalence. The Faiss comparison is reported separately.
+
 The Actions summary lists changes and counts of slower pairs. To replay
 the timing checks on the stored short trials, run
 `python tools/check_performance.py results/v0.1.4/nest1 48` from the repo root.
-The separate sustained trials and release endurance tests are outside this check.
+The short-trial command omits sustained trials. The endurance supervisor checks the long runs separately.
 
 ## v0.1.4 shared Apple Silicon comparison
 
@@ -1344,7 +1366,7 @@ Repeat the last two commands in reverse order to check sensitivity to process or
 
 | Priority | Proposed change | How to judge it |
 | --- | --- | --- |
-| 1 | Add bulk ingestion through one store handle. Index existing IDs to avoid a linear duplicate check on every row. Define per-record or explicit group durability semantics before changing sync behavior. | Compare rows/s and p95 at 1k, 25k, and 100k inserts. Record sync boundaries. Interrupt writers and verify the resulting file, duplicate handling, and old-format compatibility. |
+| 1 | The reusable writer, duplicate-ID index and synced batches are implemented. Extend measurements to larger batches and recovery under disk pressure. | Compare rows/s and p95 at 1k, 25k, and 100k inserts. Record sync boundaries. Interrupt writers and verify the resulting file, duplicate handling, and old-format compatibility. |
 | 2 | Build per-tag posting lists for selective scans and compare predicate-aware traversal with exact fallback. [ACORN](https://arxiv.org/abs/2403.04871) | Compare recall, latency, visited rows, and fallback rate per filter bucket on both independent tags and embedding-correlated tags. Calibrate on separate queries. |
 | 3 | Compare the current prefix layout with PCA-ordered distance refinement and compressed candidate scoring on wider embeddings. [Panorama](https://arxiv.org/abs/2510.00566) · [RaBitQ](https://arxiv.org/abs/2405.12497) | Compare recall–latency curves, bytes per vector, build cost, and peak RSS. Report single-thread latency separately from batched throughput. |
 
