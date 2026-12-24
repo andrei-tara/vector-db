@@ -42,6 +42,8 @@ function vectors(path) {
   const store = VectorDB.open(path);
   try {
     console.log("Closest:", store.search(query, { k: 1 })[0].id); // 3n
+    const rows = store.searchBatch([query, [8, 9]], { k: 1 });
+    assert.deepEqual(rows.map(row => row[0].id), [3n, 2n]);
     const reader = store.readSession();
     try {
       console.log("Snapshot:", reader.info.dimensions, reader.info.records);

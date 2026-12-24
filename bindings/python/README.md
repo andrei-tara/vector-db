@@ -2,7 +2,9 @@
 
 Search text or numeric vectors in a local file from Python. The wheel includes the native database and Blink-8M model, so text search works offline without a server or API key.
 
-In 0.1.5, `open` creates a missing file or reuses the data already on disk. Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
+This guide covers the **0.1.6 development build**. Use a local build until the matching packages are published.
+
+`open` creates a missing file or reuses the data already on disk. Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
 
 [API reference](#api-reference) · [Complete API example](#complete-api-example) · [Supported platforms](#compatibility) · [Using 0.1.4?](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#python)
 
@@ -11,7 +13,7 @@ In 0.1.5, `open` creates a missing file or reuses the data already on disk. Use 
 Use a Python 3.11+ virtual environment. Install `vector-db-py` and import it as `vector_db`.
 
 ```sh
-python -m pip install vector-db-py==0.1.5
+python -m pip install vector-db-py==0.1.6
 ```
 
 To check the installed version, run `python -m pip show vector-db-py` in the same environment.
@@ -45,7 +47,9 @@ with VectorDB.open("items.vdb", dimensions=2) as db:
     print(hit.id, hit.squared_distance)  # 1 1.0
 ```
 
-Opening an existing file validates its contents and dimensions. Each `db.search()` loads a fresh snapshot and searches it exactly. For repeated queries, reuse a reader from `db.read_session()` and close it when finished.
+Opening an existing file validates its contents and dimensions. Direct searches check for changes and reuse the exact snapshot while it stays current. Use a read session to pin a snapshot or enable HNSW.
+
+Pass rows or a contiguous two-dimensional float32 matrix to `db.search_batch(queries, k=5, tag=None)`. Each input row gets its own list of hits in input order. The batch uses one snapshot and one optional tag filter. Keep input buffers unchanged until the call returns.
 
 For batch writes, `db.add_batch(ids, rows, tags=tags)` accepts ordinary rows or a two-dimensional NumPy array. Contiguous native float32 matrices avoid a row-by-row conversion. Keep buffers unchanged until the call returns. Call `reader.refresh()` to see new writes in an existing vector read session.
 
@@ -74,11 +78,12 @@ A document hit includes `byte_start` and `byte_end`. The start is inclusive and 
 | --- | --- |
 | `VectorDB.open(path, dimensions=2)` | Create a two-dimensional store or check that the saved width matches. A mismatch leaves existing data intact. |
 | `VectorDB.open(path)` | Read the dimensions from an existing store. A missing file requires dimensions. |
-| `db.info` | Read dimensions and record count from a fresh snapshot. For repeated checks, use the reader below. |
+| `db.info` | Validate dimensions and count records without loading the vectors. |
 | `db.add(id, vector, tag=7)` | Append one vector with a unique ID. |
 | `db.add_batch(ids, rows, tags=tags)` | Append one row per ID in a single batch. Tags are optional. |
-| `db.search(vector, k=5, tag=None)` | Search a fresh snapshot exactly. Each hit includes an ID and `squared_distance`. |
-| `db.close_writer()`, `db.close()` | Release the cached writer. Later writes reopen it. Readers remain independent. |
+| `db.search(vector, k=5, tag=None)` | Search the latest committed snapshot exactly. Each hit includes an ID and `squared_distance`. |
+| `db.search_batch(queries, k=5, tag=None)` | Search multiple queries on one current exact snapshot. |
+| `db.close_writer()`, `db.close()` | Both release the writer. `close()` also releases the direct search snapshot. Independent readers stay open. |
 
 Python accepts rows or a contiguous two-dimensional float32 buffer. Keep inputs unchanged until the write completes.
 
@@ -90,6 +95,7 @@ Python accepts rows or a contiguous two-dimensional float32 buffer. Keep inputs 
 | `db.read_session(ef=32, reorder_graph=True)` | Open an approximate HNSW reader. A positive `ef` controls search breadth. |
 | `reader.info` | Get the dimensions and record count visible to this reader. |
 | `reader.search(vector, k=5, tag=None)` | Search the current snapshot. |
+| `reader.search_batch(queries, k=5, tag=None)` | Search multiple queries on the pinned exact or HNSW snapshot. |
 | `reader.search_pairs(vector, k=5, tag=None)` | Return pairs of ID and squared distance. |
 | `reader.refresh()` | Include later writes and return updated metadata. |
 | `reader.close()` | Release the snapshot. |
@@ -107,7 +113,7 @@ Run this example as often as you like. It uses temporary files and cleans them u
 Save as `full_api.py` and run `python full_api.py`.
 
 ```python
-"""Run with Python 3.11+ and vector-db-py 0.1.5."""
+"""Run with Python 3.11+ and vector-db-py 0.1.6."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -140,6 +146,8 @@ def vectors(path: Path) -> None:
 
     with VectorDB.open(path) as db:
         print("Closest:", db.search(query, k=1)[0].id)  # 3, across all tags
+        rows = db.search_batch([query, [8, 9]], k=1)
+        assert [row[0].id for row in rows] == [3, 2]
         with db.read_session() as reader:
             print("Snapshot:", reader.info.dimensions, reader.info.records)
             db.add(4, query, tag=7)
@@ -168,8 +176,8 @@ if __name__ == "__main__":
 On a connected machine with the same Python version, OS and CPU, download the wheel. Copy the `wheels` directory to the offline machine and run the second command there.
 
 ```sh
-python -m pip download --only-binary=:all: --dest wheels vector-db-py==0.1.5
-python -m pip install --no-index --find-links wheels vector-db-py==0.1.5
+python -m pip download --only-binary=:all: --dest wheels vector-db-py==0.1.6
+python -m pip install --no-index --find-links wheels vector-db-py==0.1.6
 ```
 
 ## Compatibility

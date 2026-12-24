@@ -27,6 +27,8 @@ public final class VectorDB implements AutoCloseable {
     private static final Cleaner CLEANER = Cleaner.create();
     private final Path path;
     private Pointer writer;
+    private ReadSession direct;
+    private Cleaner.Cleanable directCleanup;
     private Cleaner.Cleanable cleanup;
 
     /**
@@ -81,10 +83,11 @@ public final class VectorDB implements AutoCloseable {
         return db;
     }
 
-    /** @return dimensions and record count from a fresh snapshot */
+    /** @return validated dimensions and row count without loading vectors */
     public DatabaseInfo info() {
-        try (var reader = readSession()) {
-            return reader.info();
+        try (var data = new Memory(16)) {
+            check(API.vdb_sdk_inspect(Engine.path(path), data));
+            return new DatabaseInfo(data.getLong(0), data.getLong(8));
         }
     }
 
@@ -189,8 +192,23 @@ public final class VectorDB implements AutoCloseable {
         }
     }
 
-    /** Release the writer. Independent read sessions remain open. */
-    @Override public void close() { closeWriter(); }
+    /** Release cached handles. Independent read sessions remain open. */
+    @Override public synchronized void close() {
+        closeWriter();
+        if (directCleanup != null) directCleanup.clean();
+        directCleanup = null;
+        direct = null;
+    }
+
+    private ReadSession current() {
+        if (direct == null) {
+            direct = readSession();
+            directCleanup = CLEANER.register(this, direct::close);
+        } else {
+            direct.refresh();
+        }
+        return direct;
+    }
 
     /**
      * Search a fresh exact snapshot for up to five neighbors.
@@ -208,16 +226,39 @@ public final class VectorDB implements AutoCloseable {
     public List<SearchHit> search(float[] query, int k) { return search(query, k, null); }
 
     /**
-     * Search a fresh exact snapshot. Reuse {@link #readSession()} for repeated queries.
+     * Search current committed rows. Use {@link #readSession()} for a pinned snapshot.
      * @param query coordinates matching the database dimension
      * @param k maximum number of matches
      * @param tag required tag or null for all tags
      * @return nearest matches ordered by increasing squared distance
      */
-    public List<SearchHit> search(float[] query, int k, Integer tag) {
-        try (var reader = readSession()) {
-            return reader.search(query, k, tag);
-        }
+    public synchronized List<SearchHit> search(float[] query, int k, Integer tag) {
+        try { return current().search(query, k, tag); }
+        finally { Reference.reachabilityFence(this); }
+    }
+
+    /** Search one fresh exact snapshot.
+     * @param queries one vector per row
+     * @return up to five matches per row
+     */
+    public List<List<SearchHit>> searchBatch(float[][] queries) { return searchBatch(queries, 5, null); }
+
+    /** Search all tags.
+     * @param queries one vector per row
+     * @param k maximum hits per row
+     * @return ordered hits per query
+     */
+    public List<List<SearchHit>> searchBatch(float[][] queries, int k) { return searchBatch(queries, k, null); }
+
+    /** Search one fresh exact snapshot.
+     * @param queries one vector per row
+     * @param k maximum hits per row
+     * @param tag optional tag shared by all queries
+     * @return ordered hits per query
+     */
+    public synchronized List<List<SearchHit>> searchBatch(float[][] queries, int k, Integer tag) {
+        try { return current().searchBatch(queries, k, tag); }
+        finally { Reference.reachabilityFence(this); }
     }
 
     /** Release the ID table early. A later add starts a new writer. */
@@ -324,6 +365,53 @@ public final class VectorDB implements AutoCloseable {
                 hits.add(new SearchHit(results.getLong(offset), results.getDouble(offset + 8)));
             }
             return hits;
+        }
+
+        /** Search the current snapshot.
+         * @param queries one vector per row
+         * @return up to five matches per row
+         */
+        public List<List<SearchHit>> searchBatch(float[][] queries) { return searchBatch(queries, 5, null); }
+
+        /** Search all tags.
+         * @param queries one vector per row
+         * @param k maximum hits per row
+         * @return ordered hits per query
+         */
+        public List<List<SearchHit>> searchBatch(float[][] queries, int k) { return searchBatch(queries, k, null); }
+
+        /** Search one snapshot with one native call.
+         * @param queries one vector per row
+         * @param k maximum hits per row
+         * @param tag optional tag shared by all queries
+         * @return ordered hits per query
+         */
+        public synchronized List<List<SearchHit>> searchBatch(float[][] queries, int k, Integer tag) {
+            if (k <= 0) throw new IllegalArgumentException("k must be positive");
+            DatabaseInfo state = info();
+            if (queries.length == 0) return List.of();
+            int width = Math.toIntExact(state.dimensions());
+            float[] flat = new float[Math.multiplyExact(width, queries.length)];
+            for (int i = 0; i < queries.length; i++) {
+                if (queries[i].length != width) throw new IllegalArgumentException("Wrong dimensions");
+                System.arraycopy(queries[i], 0, flat, i * width, width);
+            }
+            int stride = (int)Math.max(1L, Math.min(k, state.records()));
+            long[] counts = new long[queries.length];
+            var rows = new ArrayList<List<SearchHit>>(queries.length);
+            try (var buffer = new Memory(Math.multiplyExact((long)stride * HIT_BYTES, queries.length))) {
+                check(API.vdb_sdk_search_batch(handle, flat, queries.length, width, stride,
+                                               filter(tag), buffer, counts));
+                for (int i = 0; i < counts.length; i++) {
+                    var row = new ArrayList<SearchHit>(Math.toIntExact(counts[i]));
+                    for (int j = 0; j < counts[i]; j++) {
+                        long offset = ((long)i * stride + j) * HIT_BYTES;
+                        row.add(new SearchHit(buffer.getLong(offset), buffer.getDouble(offset + 8)));
+                    }
+                    rows.add(row);
+                }
+            }
+            return rows;
         }
 
         @Override public synchronized void close() {

@@ -1,4 +1,4 @@
-"""Summarize the v0.1.5 paired trials as Markdown using only the standard library."""
+"""Summarize paired SDK trials as Markdown using only the standard library."""
 import json
 import math
 from pathlib import Path
@@ -67,6 +67,55 @@ def report(root):
     print('\n| Client and workload | Recall@10 | p95 µs | Paired p95 change (95% interval) | p99 µs | Paired p99 change (95% interval) |')
     print('|---|---:|---:|---:|---:|---:|')
     print(*tails, sep='\n')
+
+
+    if (root / "faiss.jsonl").exists() or (root / "direct.jsonl").exists():
+        report_extra(root, audit)
+
+
+def report_extra(root, audit):
+    header, *trials = map(json.loads, (root / "faiss.jsonl").read_text().splitlines())
+    engines = header["audits"]
+    if engines["old"] != engines["new"] or len(trials) != 60:
+        raise ValueError("Different SDK results or missing trials")
+    print("\n| Recall target | SDK recall | Faiss recall (ef) | v0.1.5 | v0.1.6 | Faiss | v0.1.6 batch | Faiss batch |")
+    print("|---|---:|---:|---:|---:|---:|---:|---:|")
+    for ef, target in [(34, .95), (96, .99)]:
+        index = engines["faiss"]["settings"][str(ef)]
+        sdk = engines["new"][str(ef)]
+        if (not index["previous_recall"] < target <= index["recall"] <= 1 or
+                any(sdk[k] != v for k, v in audit[str(ef)].items())):
+            raise ValueError("Inconsistent recall audit")
+        values = [t for t in trials if t["ef"] == ef]
+        if sorted(t["round"] for t in values) != list(range(30)):
+            raise ValueError("Incomplete Faiss comparison")
+        cells = []
+        for key in ("old_single", "new_single", "faiss_single", "new_batch", "faiss_batch"):
+            samples = [v[key] for v in values]
+            if not all(math.isfinite(x) and x > 0 for x in samples):
+                raise ValueError("Invalid throughput")
+            cells.append(f"{median(samples):,.0f}")
+        print(f"| {target:.0%} | {sdk['recall']:.3%} | {index['recall']:.3%} ({index['ef']}) | "
+              + " | ".join(cells) + " |")
+
+    header, *trials = map(json.loads, (root / "direct.jsonl").read_text().splitlines())
+    if [t["round"] for t in trials] != list(range(16)):
+        raise ValueError("Incomplete direct API comparison")
+    print("\n| Repeated operation | Median µs | Paired time change (95% interval) |")
+    print("|---|---:|---:|")
+    for key, label in [("open_us", "Open and close"), ("info_us", "Info"),
+                       ("direct_us", "Direct exact search"), ("session_us", "Pinned exact search")]:
+        values, change = summarize([(t["old"][key], t["new"][key]) for t in trials])
+        print(f"| {label} | {values} | {change} |")
+    values, change = summarize([(t["new"]["session_us"], t["new"]["batch_us"]) for t in trials])
+    print(f"| v0.1.6 pinned single → direct batch, per query | {values} | {change} |")
+    rss = []
+    for name in ("old", "new"):
+        samples = [s["readers_kib"] - s["before_kib"] for s in header["rss"][name]]
+        if len(samples) != 5 or min(samples) <= 0:
+            raise ValueError("Invalid reader memory samples")
+        rss.append(median(samples) / 1024)
+    print(f"\nEight exact readers added {rss[0]:.2f} MiB → {rss[1]:.2f} MiB of resident memory.")
 
 
 if __name__ == '__main__':

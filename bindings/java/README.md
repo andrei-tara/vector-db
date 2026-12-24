@@ -2,7 +2,9 @@
 
 Search text or numeric vectors in a local file from Java 17 or later. The JAR includes the native database and Blink-8M for offline text search. Maven and Gradle resolve JNA automatically.
 
-In 0.1.5, `open` creates a missing file or reuses the data already on disk. Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
+This guide covers the **0.1.6 development build**. Use a local build until the matching packages are published.
+
+`open` creates a missing file or reuses the data already on disk. Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
 
 [API reference](#api-reference) · [Complete API example](#complete-api-example) · [Supported platforms](#compatibility) · [Using 0.1.4?](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#java)
 
@@ -18,7 +20,7 @@ Add this dependency inside `<dependencies>` in `pom.xml`.
 <dependency>
   <groupId>io.github.andrei-tara</groupId>
   <artifactId>vector-db</artifactId>
-  <version>0.1.5</version>
+  <version>0.1.6</version>
 </dependency>
 ```
 
@@ -28,7 +30,7 @@ In `build.gradle` use the following repository and dependency.
 
 ```groovy
 repositories { mavenCentral() }
-dependencies { implementation 'io.github.andrei-tara:vector-db:0.1.5' }
+dependencies { implementation 'io.github.andrei-tara:vector-db:0.1.6' }
 ```
 
 ## Search a document
@@ -55,10 +57,10 @@ Expect `101 Restore the database from a scheduled backup.` The tag restricts the
 
 ## Run without a build tool
 
-Download `vector-db-0.1.5-standalone.jar` and `JAVA-SDK-SHA256SUMS` from the same [GitHub release](https://github.com/andrei-tara/vector-db/releases). [Verify the checksum](../../docs/quickstart.md#download-vector-db), then put the JAR beside `SearchDocs.java`. Run this command with JDK 17 or newer.
+Download `vector-db-0.1.6-standalone.jar` and `JAVA-SDK-SHA256SUMS` from the same [GitHub release](https://github.com/andrei-tara/vector-db/releases). [Verify the checksum](../../docs/quickstart.md#download-vector-db), then put the JAR beside `SearchDocs.java`. Run this command with JDK 17 or newer.
 
 ```sh
-java --class-path vector-db-0.1.5-standalone.jar SearchDocs.java
+java --class-path vector-db-0.1.6-standalone.jar SearchDocs.java
 ```
 
 The standalone JAR includes JNA. If Java reports a missing `com/sun/jna/Pointer`, check that you downloaded the standalone JAR or use a dependency manager. JNA needs a writable temporary directory that allows native code execution.
@@ -84,7 +86,9 @@ class SearchVectors {
 }
 ```
 
-Opening an existing file validates its contents and dimensions. Each `db.search()` loads a fresh snapshot and searches it exactly. For repeated queries, reuse a reader from `db.readSession()` and close it when finished.
+Opening an existing file validates its contents and dimensions. Direct searches check for changes and reuse the exact snapshot while it stays current. Use a read session to pin a snapshot or enable HNSW.
+
+Pass a rectangular `float[][]` matrix to `db.searchBatch(queries, 5, null)`. Each input row gets its own list of hits in input order. The batch uses one snapshot and one optional tag filter. Keep input buffers unchanged until the call returns.
 
 Use `reader.info()` for dimensions and record count. Call `reader.refresh()` to see subsequent writes. Both search APIs default to five hits. Pass a third argument to filter by tag. IDs and tags use the raw bits of Java `long` and `int` respectively.
 
@@ -119,11 +123,12 @@ A document hit includes `byteStart()` and `byteEnd()`. The start is inclusive an
 | --- | --- |
 | `VectorDB.open(path, 2)` | Create a two-dimensional store or check that the saved width matches. A mismatch leaves existing data intact. |
 | `VectorDB.open(path)` | Read the dimensions from an existing store. A missing file requires dimensions. |
-| `db.info()` | Read dimensions and record count from a fresh snapshot. For repeated checks, use the reader below. |
+| `db.info()` | Validate dimensions and count records without loading the vectors. |
 | `db.add(id, vector, 7)` | Append one vector with a unique ID. |
 | `db.addBatch(ids, rows, tags)` | Append one row per ID in a single batch. Tags are optional. |
-| `db.search(vector, 5, null)` | Search a fresh snapshot exactly. Each hit includes an ID and `squaredDistance()`. |
-| `db.closeWriter()`, `db.close()` | Release the cached writer. Later writes reopen it. Readers remain independent. |
+| `db.search(vector, 5, null)` | Search the latest committed snapshot exactly. Each hit includes an ID and `squaredDistance()`. |
+| `db.searchBatch(queries, 5, null)` | Search multiple queries on one current exact snapshot. |
+| `db.closeWriter()`, `db.close()` | Both release the writer. `close()` also releases the direct search snapshot. Independent readers stay open. |
 
 For a flat `float[]`, call `db.addBatch(ids, flat, width)` or `db.addBatch(ids, flat, width, tags)`. Keep inputs unchanged until the write completes.
 
@@ -135,6 +140,7 @@ For a flat `float[]`, call `db.addBatch(ids, flat, width)` or `db.addBatch(ids, 
 | `db.readSession(32, true)` | Open an approximate HNSW reader. A positive `ef` controls search breadth. |
 | `reader.info()` | Get the dimensions and record count visible to this reader. |
 | `reader.search(vector, 5, null)` | Search the current snapshot. |
+| `reader.searchBatch(queries, 5, null)` | Search multiple queries on the pinned exact or HNSW snapshot. |
 | `reader.refresh()` | Include later writes and return updated metadata. |
 | `reader.close()` | Release the snapshot. |
 
@@ -148,7 +154,7 @@ The one- and two-argument search overloads omit the tag filter. The single-argum
 
 Run this example as often as you like. It uses temporary files and cleans them up on exit. First it edits and compacts a collection, then reopens it and retrieves document 101. Next it inserts three vectors, opens a snapshot and adds a fourth vector. With tag 7, the reader returns ID 1 before refresh and ID 4 afterward. HNSW also returns ID 4 at squared distance zero.
 
-Save as `src/main/java/FullApi.java` and run `FullApi.main` from your IDE. With the standalone JAR beside the source file, run `java --class-path vector-db-0.1.5-standalone.jar FullApi.java`.
+Save as `src/main/java/FullApi.java` and run `FullApi.main` from your IDE. With the standalone JAR beside the source file, run `java --class-path vector-db-0.1.6-standalone.jar FullApi.java`.
 
 ```java
 import io.github.andrei_tara.vectordb.DocumentCollection;
@@ -188,6 +194,10 @@ public class FullApi {
 
         try (var store = VectorDB.open(path)) {
             System.out.println("Closest: " + store.search(query, 1).get(0).id());
+            var rows = store.searchBatch(new float[][]{query, {8, 9}}, 1);
+            if (rows.get(0).get(0).id() != 3 || rows.get(1).get(0).id() != 2) {
+                throw new IllegalStateException("Unexpected batch results");
+            }
             try (var reader = store.readSession()) {
                 System.out.println("Snapshot: " + reader.info());
                 store.add(4, query, 7);

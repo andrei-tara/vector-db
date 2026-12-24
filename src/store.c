@@ -58,6 +58,7 @@ struct VdbStore {
     size_t prefix_rows;
     uint64_t prefix_fingerprint;
     bool mapped_ids;
+    bool metadata_only;
     bool writable;
     bool failed;
     bool incomplete_tail;
@@ -263,7 +264,7 @@ static bool decode_frame(VdbStore *store, const unsigned char *frame, size_t siz
     if (store->writable) {
         if (id) store->slots[id_slot(store->slots, store->slot_count, id)] = id;
         else store->has_zero = true;
-    } else {
+    } else if (!store->metadata_only) {
         store->data.ids[row] = id;
         store->data.tags[row] = (uint32_t)vdb_unpack_le(frame + 8, 4);
         vector = store->data.vectors + row * store->data.dimensions;
@@ -298,7 +299,7 @@ static bool load_rows(VdbStore *store, size_t count, VdbLogHash *fingerprint,
     if (count == 0) {
         return true;
     }
-    if (!(store->writable ? reserve_ids(store, count) : reserve_rows(store, count))) {
+    if (!store->metadata_only && !(store->writable ? reserve_ids(store, count) : reserve_rows(store, count))) {
         return false;
     }
     unsigned char block[LOG_READ_BUFFER];
@@ -524,6 +525,7 @@ VdbStore *vdb_store_snapshot_split(const char *path, bool fingerprint, const Vdb
     if (store == NULL) {
         return NULL;
     }
+    (void)vdb_file_stamp(store->fd, &store->stamp);
     bool closed = vdb_file_close(store->fd);
     store->fd = VDB_FILE_INVALID;
     if (!closed) {
@@ -584,46 +586,47 @@ static bool verify_log(const VdbStore *snapshot, VdbFile file, uint64_t *legacy,
     return verify_prefix(snapshot, file, legacy, prefix_end, prefix_hash, NULL);
 }
 
-/* Preserve the owned prefix, even if a realloc moves a buffer. Existing
- * graphs reference VdbData, never a saved pointer to a vector. */
-void vdb_store_restore(VdbStore *store, size_t rows, uint64_t fingerprint)
+/* The database read lock covers both identity and content checks. Windows
+ * timestamps alone cannot distinguish rapid rewrites of the same size. */
+static bool same_generation(const VdbStore *store, VdbFile fd)
 {
-    store->data.count = rows;
-    store->end = HEADER_SIZE + (int64_t)(rows * frame_size(store));
-    store->fingerprint = fingerprint;
+    VdbFileStamp now;
+    const VdbFileStamp *old = &store->stamp;
+    return old->size >= HEADER_SIZE && vdb_file_stamp(fd, &now) &&
+           now.device == old->device && now.file == old->file && now.size == old->size &&
+           now.modified == old->modified && now.changed == old->changed &&
+           (!VDB_CHECK_WRITER_HASH || verify_log(store, fd, NULL, 0, 0));
 }
 
-bool vdb_store_refresh_prefix(VdbStore *store, const char *path, bool reordered)
+bool vdb_store_current(const VdbStore *store, const char *path)
 {
     VdbFile fd = vdb_file_open(path, false);
     if (fd == VDB_FILE_INVALID) return false;
-    int64_t length = 0;
-    bool regular;
-    VdbLogHash hash;
-    size_t old = store->data.count;
-    uint64_t fingerprint = store->fingerprint;
-    bool ok = vdb_file_lock(fd, false) && vdb_file_info(fd, &length, &regular) &&
-              regular && length >= store->end;
-    if (ok) {
-        uint64_t more = (uint64_t)(length - store->end) / frame_size(store);
-        /* A reordered snapshot has no canonical row order for appending. */
-        ok = (!more || !reordered) && more <= SIZE_MAX - old &&
-             verify_prefix(store, fd, NULL, 0, 0, &hash);
-        if (ok && more) {
-            store->prefix_rows = old;
-            store->prefix_fingerprint = fingerprint;
-            store->fd = fd;
-            ok = load_rows(store, old + (size_t)more, &hash, false);
-            store->fd = VDB_FILE_INVALID;
-            if (ok) store->fingerprint = vdb_log_hash_value(&hash);
+    bool ok = vdb_file_lock(fd, false) && same_generation(store, fd);
+    return vdb_file_close(fd) && ok;
+}
+
+/* Validate every complete frame on a miss without allocating vector, ID
+ * or tag arrays. A partial trailing frame is ignored exactly as on open. */
+bool vdb_store_inspect(const char *path, VdbMetadata *metadata)
+{
+    VdbFile fd = vdb_file_open(path, false);
+    if (fd == VDB_FILE_INVALID) return false;
+    bool ok = vdb_file_lock(fd, false);
+    VdbStore probe = {.fd = fd, .stamp = metadata->stamp, .fingerprint = metadata->fingerprint,
+                      .metadata_only = true};
+    probe.data.dimensions = metadata->dimensions;
+    probe.end = HEADER_SIZE + (int64_t)(metadata->records * frame_size(&probe));
+    if (ok && !same_generation(&probe, fd)) {
+        crc32_init(&probe.crc32);
+        ok = read_database(&probe, VDB_CHECK_WRITER_HASH, NULL);
+        if (ok) {
+            *metadata = (VdbMetadata){.dimensions = probe.data.dimensions,
+                                      .records = probe.data.count, .fingerprint = probe.fingerprint};
+            (void)vdb_file_stamp(fd, &metadata->stamp);
         }
     }
-    if (!vdb_file_close(fd)) ok = false;
-    if (!ok) {
-        vdb_store_restore(store, old, fingerprint);
-        if (store->layout_map) vdb_file_discard_pages(store->layout_map, store->layout_length);
-    }
-    return ok;
+    return vdb_file_close(fd) && ok;
 }
 
 static bool snapshot_is_current(const VdbStore *snapshot, VdbFile file, uint64_t *legacy)
@@ -683,6 +686,7 @@ bool vdb_store_layout_is_mapped(const VdbStore *snapshot)
 bool vdb_store_validate_layout(VdbStore *snapshot)
 {
     bool current = verify_log(snapshot, snapshot->fd, NULL, 0, 0);
+    if (current) (void)vdb_file_stamp(snapshot->fd, &snapshot->stamp);
     bool closed = vdb_file_close(snapshot->fd);
     snapshot->fd = VDB_FILE_INVALID;
     return current && closed;

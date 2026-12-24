@@ -33,9 +33,9 @@ For Java, use the [standalone JAR](https://github.com/andrei-tara/vector-db/rele
 
 See the [API reference links](README.md#api-reference) for Python, TypeScript, and C signatures.
 
-## Changes in the 0.1.5 development build
+## Changes in the 0.1.6 development build
 
-The registry installation table above covers 0.1.4. For 0.1.5, the [Python](../bindings/python/README.md), [Node.js](../bindings/node/README.md) and [Java](../bindings/java/README.md) guides show the new APIs. Use a build from this branch until 0.1.5 is published.
+The registry installation table above covers 0.1.4. For 0.1.6, the [Python](../bindings/python/README.md), [Node.js](../bindings/node/README.md) and [Java](../bindings/java/README.md) guides show the new APIs. Use a build from this branch until 0.1.6 is published.
 
 | Task | Python | Node.js | Java |
 | --- | --- | --- | --- |
@@ -44,12 +44,13 @@ The registry installation table above covers 0.1.4. For 0.1.5, the [Python](../b
 | Reopen a vector store | `VectorDB.open(path)` | `VectorDB.open(path)` | `VectorDB.open(path)` |
 | Inspect dimensions and record count | `db.info` | `db.info` | `db.info()` |
 | Find one nearest vector | `db.search(query, k=1)` | `db.search(query, { k: 1 })` | `db.search(query, 1)` |
+| Search several vectors | `db.search_batch(rows, k=1)` | `db.searchBatch(rows, { k: 1 })` | `db.searchBatch(rows, 1)` |
 | Reuse a snapshot | `db.read_session()` | `db.readSession()` | `db.readSession()` |
 | Add many vectors | `db.add_batch(ids, rows)` | `db.addBatch(ids, rows)` | `db.addBatch(ids, rows)` |
 
-**Choosing a search method.** A direct vector search opens a fresh snapshot, returns up to five exact matches by default and closes the snapshot before returning. Use a read session for repeated searches or HNSW. A session keeps its snapshot until you call `refresh()`.
+**Choosing a search method.** A direct vector search checks for file changes and reuses the cached exact snapshot when current. It returns up to five matches by default. A batch returns a list of hits per query, in input order, with one optional tag filter across all rows. A read session pins an exact or HNSW snapshot until `refresh()` succeeds. Independent readers can share immutable data and still use separate search workspaces.
 
-**Opening and closing.** In all three bindings, `VectorDB.open(path)` reads the saved dimensions. Pass dimensions to create a missing file or validate its width. A mismatch raises an error and leaves the file intact. If you already know the file exists, the constructor skips this extra read. Use Python's `with`, Java's try-with-resources or a Node.js `finally` block. Closing the database releases its cached writer. Later writes reopen it. Close independent read sessions separately.
+**Opening and closing.** In all three bindings, `VectorDB.open(path)` reads the saved dimensions. Pass dimensions to create a missing file or validate its width. A mismatch raises an error and leaves the file intact. If you already know the file exists, the constructor skips this extra read. Use Python's `with`, Java's try-with-resources or a Node.js `finally` block. Closing the database releases its cached reader and writer. Later writes reopen it. Close independent read sessions separately.
 
 The collection helper uses the saved chunk size or creates a file with a 128-token limit. An invalid existing file raises an error. Choose a different limit for new files with `DocumentCollection.open(path, chunk_tokens=32)` in Python, `DocumentCollection.open(path, { chunkTokens: 32 })` in Node.js or `DocumentCollection.open(path, 32)` in Java. Each vector batch shares one sync. Keep buffers unchanged during the call.
 
@@ -305,7 +306,9 @@ for long-running queries on a request-serving path.
 Exact search is the session default. Set `ef` to a positive value to
 select HNSW. Within an HNSW session, `reorder_graph=True` in Python
 or `reorderGraph: true` in Node.js enables the persisted reordered layout.
-Call `refresh()` after writes to see the latest committed snapshot. Refresh can read the entire log and temporarily hold two graphs. Measure refresh time separately from warm search latency.
+Call `refresh()` after writes to see the latest committed snapshot. Refresh can read the entire log and temporarily hold two graphs. For up to 2,048 accumulated additions, refresh can extend the previous graph in memory after verifying its log prefix. It can defer writing derived index files. The durable log remains authoritative, and the writer still syncs each successful batch. A mismatch falls back to the validated disk cache or a rebuild. Failed refreshes leave the pinned snapshot usable.
+
+Use `vdb_sdk_inspect(path, &info)` to validate metadata without retaining a snapshot. `vdb_sdk_search_batch` takes contiguous row-major float32 queries, a shared optional tag and storage for `count * k` results. Read `written[i]` hits starting at `results + i * k` after success. See the [C example](../examples/full/full_api.c).
 
 The 95% and 99% recall targets apply to approximate vector search. Editable text collections scan passages exactly. Recall@10 is the average fraction of the exact ten nearest neighbors found by approximate search. To tune HNSW, compare the top ten IDs against exact search on representative queries. Try several `ef` values and verify the chosen setting on fresh queries, including your common tag filters. The values 34 and 96 in the [50,000-vector benchmark](performance.md#v014-isolated-linux-comparison) are specific to that dataset.
 
@@ -388,8 +391,8 @@ For a smaller SDK archive, pass a single target and its CMake install prefix.
 cmake --install build --config Release --prefix build/staged-sdk
 python3 tools/package_sdks.py macos-universal build/staged-sdk build/sdk-packages
 python3 tools/verify_sdk_packages.py \
-  build/sdk-packages/vector_db_py-0.1.5-cp311-abi3-macosx_11_0_universal2.whl \
-  build/sdk-packages/andrei-tara-vector-db-macos-universal-0.1.5.tgz
+  build/sdk-packages/vector_db_py-0.1.6-cp311-abi3-macosx_11_0_universal2.whl \
+  build/sdk-packages/andrei-tara-vector-db-macos-universal-0.1.6.tgz
 ```
 
 The archive builder uses Python 3.11 or newer and npm. The verification
@@ -403,7 +406,7 @@ Follow the [release checklist](package-delivery.md#release-checklist) before pub
 ```sh
 python3 tools/package_sdks.py registry build/sdk-installs build/registry
 python3 -m twine check --strict build/registry/*.whl
-npm publish --dry-run --access public build/registry/andrei-tara-vector-db-0.1.5.tgz
+npm publish --dry-run --access public build/registry/andrei-tara-vector-db-0.1.6.tgz
 ```
 
 The registry build produces one portable wheel per platform, an additional stable ABI wheel for each platform built with the extension, and one universal npm package. pip prefers the stable ABI wheel on supported interpreters. Run the verification script on each supported platform with its matching wheel and the universal tarball. The commands below are for maintainers preparing a new version. Publish each registry independently. Never upload an already published version. Replace the tarball version with the new version before running npm.

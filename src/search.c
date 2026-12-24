@@ -132,6 +132,39 @@ size_t vdb_exact(const VdbData *data, const float *query, size_t k,
     return found;
 }
 
+/* Visit each block of vectors for all queries while it is still in cache.
+ * Maintain the same per-query row order, tie breaking and double scoring. */
+void vdb_exact_batch(const VdbData *data, const float *queries, size_t count, size_t k,
+                     const uint32_t *tag, VdbHit *hits, size_t *written)
+{
+#if VDB_ARM64_DISTANCE_SIMD
+    if (!tag && data->dimensions == VDB_SIMD_DIMENSIONS) {
+        for (size_t q = 0; q < count; ++q)
+            written[q] = vdb_exact(data, queries + q * data->dimensions, k, NULL, hits + q * k);
+        return;
+    }
+#endif
+    double cutoffs[VDB_BATCH_QUERIES];
+    for (size_t q = 0; q < count; ++q) {
+        written[q] = 0;
+        cutoffs[q] = FLT_MAX;
+    }
+    const size_t block = 32768 / (sizeof(float) * data->dimensions);
+    for (size_t first = 0; first < data->count;) {
+        size_t end = data->count - first < block ? data->count : first + block;
+        for (size_t q = 0; q < count; ++q) {
+            const float *query = queries + q * data->dimensions;
+            size_t found = written[q];
+            for (size_t row = first; row < end; ++row) {
+                if (tag && data->tags[row] != *tag) continue;
+                found = rank_row(data, query, row, k, hits + q * k, found, &cutoffs[q]);
+            }
+            written[q] = found;
+        }
+        first = end;
+    }
+}
+
 typedef struct {
     VdbHit *hits;
     size_t k;

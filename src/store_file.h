@@ -27,6 +27,13 @@ typedef int VdbFile;
 typedef struct {
     uint64_t device, file, size, modified, changed;
 } VdbFileStamp;
+typedef struct {
+    VdbFileStamp stamp;
+    size_t dimensions, records;
+    uint64_t fingerprint;
+} VdbMetadata;
+bool vdb_store_inspect(const char *path, VdbMetadata *metadata);
+bool vdb_store_current(const VdbStore *store, const char *path);
 bool vdb_file_stamp(VdbFile file, VdbFileStamp *stamp);
 #ifdef _WIN32
 uint64_t vdb_file_usn(VdbFile file, bool checkpoint);
@@ -42,7 +49,6 @@ bool vdb_file_lock(VdbFile file, bool exclusive);
 bool vdb_file_info(VdbFile file, int64_t *length, bool *regular);
 /* The read-only view retains the opened file independently of its handle. */
 void *vdb_file_map_read(VdbFile file, size_t length);
-void vdb_file_discard_pages(void *address, size_t length);
 void vdb_file_unmap(void *address, size_t length);
 bool vdb_file_read_at(VdbFile file, unsigned char *bytes, size_t size, int64_t offset);
 bool vdb_file_write_at(VdbFile file, const unsigned char *bytes, size_t size, int64_t offset);

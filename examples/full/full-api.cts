@@ -47,6 +47,8 @@ function vectors(path: string): void {
   const options: SearchOptions = { k: 1, tag: 7 };
   try {
     console.log("Closest:", store.search(query, { k: 1 })[0]?.id);
+    const rows: SearchHit[][] = store.searchBatch([query, [8, 9]], { k: 1 });
+    assert.deepEqual(rows.map(row => row[0]?.id), [3n, 2n]);
     const reader: ReadSession = store.readSession();
     try {
       const info: DatabaseInfo = reader.info;

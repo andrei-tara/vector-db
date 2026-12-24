@@ -428,6 +428,127 @@ with open(sys.argv[1], 'rb+') as f:
                         query[i] = 0.5
                         self.assertEqual(graph.search(query, k=16), exact.search(query, k=16))
 
+    def test_batch_search_matches_single_queries(self):
+        queries = [[i % 7, 4 - i] for i in range(19)]
+        self.assertEqual(self.db.search_batch(queries), [[] for _ in queries])
+        self.db.add_batch(range(100), [[i % 7, i - 10] for i in range(100)],
+                          tags=[i % 3 for i in range(100)])
+        matrix = memoryview(array("f", (v for q in queries for v in q)))
+        matrix = matrix.cast("B").cast("f", (len(queries), 2))
+        for ef, reorder in ((0, False), (34, False), (96, True)):
+            with self.db.read_session(ef=ef, reorder_graph=reorder) as reader:
+                self.assertEqual(reader.search_batch([]), [])
+                for k, tag in ((1, None), (10, 1), (64, 2), (65, None), (200, 100)):
+                    expected = [reader.search(q, k=k, tag=tag) for q in queries]
+                    self.assertEqual(reader.search_batch(matrix, k=k, tag=tag), expected)
+                    if not ef:
+                        self.assertEqual(self.db.search_batch(iter(queries), k=k, tag=tag), expected)
+            with self.assertRaises(RuntimeError):
+                reader.search_batch([])
+        for bad in ([[1, 2], [3]], [[1]], [[1, 2], [float("inf"), 2]]):
+            with self.assertRaises((ValueError, VectorDBError)):
+                self.db.search_batch(bad)
+        with self.assertRaises(ValueError):
+            self.db.search_batch(queries, k=0)
+
+    def test_direct_reader_and_metadata_never_return_failed_refresh(self):
+        query = [1, 2]
+        self.db.add(1, query)
+        self.db.close_writer()
+        with self.db.read_session() as pinned:
+            self.assertEqual(self.db.search(query), [SearchHit(1, 0)])
+            self.assertEqual(self.db.info, DatabaseInfo(2, 1))
+            other = self.path.with_suffix(".replacement")
+            with VectorDB.open(other, dimensions=2) as replacement:
+                replacement.add(9, query)
+            other.replace(self.path)
+            self.assertEqual(self.db.search_batch([query]), [[SearchHit(9, 0)]])
+            self.assertEqual(self.db.info.records, 1)
+            valid = self.path.read_bytes()
+            self.path.write_bytes(valid[:-1] + bytes([valid[-1] ^ 1]))
+            with self.assertRaises(VectorDBError):
+                _ = self.db.info
+            with self.assertRaises(VectorDBError):
+                self.db.search(query)
+            with self.assertRaises(VectorDBError):
+                pinned.refresh()
+            self.assertEqual(pinned.search(query), [SearchHit(1, 0)])
+            self.path.write_bytes(valid + b"partial")
+            self.assertEqual(self.db.info.records, 1)
+            self.assertEqual(self.db.search(query), [SearchHit(9, 0)])
+            with VectorDB.open(self.path) as other_db:
+                other_db.add(10, [1, 3])
+            self.assertEqual(self.db.info.records, 2)
+            self.assertEqual(self.db.search([1, 3], k=1), [SearchHit(10, 0)])
+            self.db.close()
+            self.assertEqual(pinned.search(query), [SearchHit(1, 0)])
+
+    def test_acknowledged_batch_survives_abrupt_process_exit(self):
+        self.db.add(1, [0, 0])
+        self.assertEqual(self.db.info.records, 1)
+        self.assertEqual(self.db.search([2, 3], k=1)[0].id, 1)
+        child = """
+import os, sys
+from vector_db import VectorDB
+db = VectorDB.open(sys.argv[1])
+reader = db.read_session(ef=34, reorder_graph=True)
+db.add_batch([2, 3], [[2, 3], [4, 5]])
+reader.refresh()
+os._exit(0)
+"""
+        subprocess.run([sys.executable, "-c", child, str(self.path)], check=True, timeout=30)
+        self.assertEqual(self.db.info.records, 3)
+        self.assertEqual(self.db.search_batch([[2, 3], [4, 5]], k=1),
+                         [[SearchHit(2, 0)], [SearchHit(3, 0)]])
+        with self.db.read_session(ef=34, reorder_graph=True) as recovered:
+            self.assertEqual(recovered.search([2, 3], k=1), [SearchHit(2, 0)])
+        with self.assertRaises(VectorDBError):
+            self.db.add(3, [3, 3])
+
+    def test_batch_exact_distance_order_across_blocks(self):
+        for width in (64, 96, 256, 4096):
+            path = self.path.with_suffix(f".{width}.vdb")
+            with VectorDB.open(path, dimensions=width) as db:
+                rows = [[float((i + j) % 29) for j in range(width)] for i in range(165)]
+                db.add_batch(range(165, 0, -1), rows, tags=[i % 2 for i in range(165)])
+                queries = rows[:9] + [[1e30] * width]
+                for tag in (None, 1):
+                    expected = [db.search(q, k=10, tag=tag) for q in queries]
+                    self.assertEqual(db.search_batch(queries, k=10, tag=tag), expected)
+
+    def test_shared_graph_refresh_matches_rebuild(self):
+        queries = [[i, i % 9] for i in range(0, 150, 7)]
+        for reorder in (False, True):
+            path = self.path.with_suffix(f".{reorder}.vdb")
+            with VectorDB.open(path, dimensions=2) as db:
+                db.add_batch(range(100), [[i, i % 9] for i in range(100)])
+                with db.read_session(ef=34, reorder_graph=reorder) as low, \
+                        db.read_session(ef=96, reorder_graph=reorder) as high:
+                    pinned = low.search_batch(queries)
+                    for start in (100, 115, 130):
+                        keys = range(start, start + 15)
+                        db.add_batch(keys, [[i, i % 9] for i in keys])
+                        self.assertEqual(high.refresh().records, start + 15)
+                        self.assertEqual(low.info.records, 100)
+                        self.assertEqual(low.search_batch(queries), pinned)
+                    rebuilt = path.with_suffix(".rebuilt")
+                    rebuilt.write_bytes(path.read_bytes())
+                    with VectorDB(rebuilt).read_session(ef=96, reorder_graph=reorder) as fresh:
+                        self.assertEqual(high.search_batch(queries), fresh.search_batch(queries))
+                    low.refresh()
+                    high.close()
+                    self.assertEqual(low.search([144, 0], k=1), [SearchHit(144, 0)])
+
+    def test_independent_reader_workspaces(self):
+        self.db.add_batch(range(256), [[i, i] for i in range(256)])
+        def run(ef):
+            with self.db.read_session(ef=ef, reorder_graph=True) as reader:
+                for key in range(32):
+                    self.assertEqual(reader.search([key, key], k=1), [SearchHit(key, 0)])
+                    self.assertEqual(reader.refresh().records, 256)
+        with self.db.read_session(ef=34, reorder_graph=True), ThreadPoolExecutor(4) as pool:
+            list(pool.map(run, [34, 96] * 6))
+
     def test_reordered_refresh_rejects_unrelated_prefix(self):
         self.db.add_batch(range(65), [[i, 0] for i in range(65)])
         other = VectorDB(self.path.with_name("replacement.vdb"))

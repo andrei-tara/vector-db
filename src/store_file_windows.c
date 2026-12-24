@@ -180,13 +180,6 @@ void *vdb_file_map_read(VdbFile file, size_t length)
     return view;
 }
 
-void vdb_file_discard_pages(void *address, size_t length)
-{
-    /* The views are read-only file mappings. Windows can reclaim clean pages. */
-    (void)address;
-    (void)length;
-}
-
 void vdb_file_unmap(void *address, size_t length)
 {
     (void)length;

@@ -35,6 +35,10 @@ public class FullApi {
 
         try (var store = VectorDB.open(path)) {
             System.out.println("Closest: " + store.search(query, 1).get(0).id());
+            var rows = store.searchBatch(new float[][]{query, {8, 9}}, 1);
+            if (rows.get(0).get(0).id() != 3 || rows.get(1).get(0).id() != 2) {
+                throw new IllegalStateException("Unexpected batch results");
+            }
             try (var reader = store.readSession()) {
                 System.out.println("Snapshot: " + reader.info());
                 store.add(4, query, 7);

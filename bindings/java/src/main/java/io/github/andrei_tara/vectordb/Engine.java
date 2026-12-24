@@ -53,6 +53,9 @@ interface Engine extends Library {
                                  long count, long dimensions);
     void vdb_sdk_writer_close(Pointer writer);
     int vdb_sdk_open(String path, long ef, int reorder, PointerByReference out);
+    int vdb_sdk_inspect(String path, Pointer info);
+    int vdb_sdk_search_batch(Pointer reader, float[] queries, long count, long width, long k,
+                             IntByReference tag, Pointer results, long[] written);
     int vdb_sdk_info(Pointer reader, Pointer info);
     int vdb_sdk_refresh(Pointer reader);
     int vdb_sdk_search(Pointer reader, float[] query, long dimensions, long k,

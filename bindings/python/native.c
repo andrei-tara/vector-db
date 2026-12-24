@@ -324,12 +324,82 @@ fail:
     return NULL;
 }
 
+static PyObject *inspect_store(PyObject *self, PyObject *args)
+{
+    const char *path;
+    if (!PyArg_ParseTuple(args, "y", &path)) return NULL;
+    VdbInfo info;
+    VdbStatus status;
+    Py_BEGIN_ALLOW_THREADS
+    status = vdb_sdk_inspect(path, &info);
+    Py_END_ALLOW_THREADS
+    if (status != VDB_OK) return sdk_error(self, status);
+    return Py_BuildValue("(KK)", (unsigned long long)info.dimensions, (unsigned long long)info.records);
+}
+
+static PyObject *search_batch(PyObject *self, PyObject *args)
+{
+    PyObject *capsule;
+    Py_buffer view;
+    Py_ssize_t rows, limit;
+    long long tag;
+    if (!PyArg_ParseTuple(args, "Oy*nnL", &capsule, &view, &rows, &limit, &tag)) return NULL;
+    Reader *reader = get_reader(capsule);
+    PyObject *output = NULL;
+    void *copy = NULL;
+    VdbResult *hits = NULL;
+    size_t *counts = NULL;
+    if (!reader) goto done;
+    VdbInfo state;
+    VdbStatus rc = vdb_sdk_info(reader->handle, &state);
+    if (rc != VDB_OK) { sdk_error(self, rc); goto done; }
+    if (rows <= 0 || limit <= 0 || tag < -1 || tag > UINT32_MAX ||
+        (size_t)rows > SIZE_MAX / sizeof(float) / state.dimensions ||
+        (size_t)view.len != (size_t)rows * state.dimensions * sizeof(float)) {
+        PyErr_SetString(PyExc_ValueError, "Invalid search batch");
+        goto done;
+    }
+    size_t k = (size_t)limit;
+    if (k > state.records) k = state.records ? state.records : 1;
+    if ((size_t)rows > (size_t)PY_SSIZE_T_MAX / sizeof(*hits) / k) {
+        PyErr_NoMemory();
+        goto done;
+    }
+    hits = PyMem_Malloc((size_t)rows * k * sizeof(*hits));
+    counts = PyMem_Malloc((size_t)rows * sizeof(*counts));
+    if (!hits || !counts) { PyErr_NoMemory(); goto done; }
+    const float *values = aligned_vector(&view, &copy);
+    if (!values) goto done;
+    uint32_t filter = (uint32_t)tag;
+    reader->busy = 1;
+    Py_BEGIN_ALLOW_THREADS
+    rc = vdb_sdk_search_batch(reader->handle, values, (size_t)rows, state.dimensions, k,
+                              tag < 0 ? NULL : &filter, hits, counts);
+    Py_END_ALLOW_THREADS
+    reader->busy = 0;
+    if (rc != VDB_OK) { sdk_error(self, rc); goto done; }
+    output = PyList_New(rows);
+    for (Py_ssize_t i = 0; output && i < rows; ++i) {
+        PyObject *row = PyBytes_FromStringAndSize((const char *)(hits + (size_t)i * k),
+                                                  (Py_ssize_t)(counts[i] * sizeof(*hits)));
+        if (!row || PyList_SetItem(output, i, row) < 0) Py_CLEAR(output);
+    }
+done:
+    PyMem_Free(hits);
+    PyMem_Free(counts);
+    PyMem_Free(copy);
+    PyBuffer_Release(&view);
+    return output;
+}
+
 static PyMethodDef methods[] = {
     {"decode_hits", (PyCFunction)(void (*)(void))decode_hits, METH_FASTCALL, NULL},
     {"create", create_db, METH_VARARGS, NULL},
     {"writer", open_writer, METH_VARARGS, NULL},
     {"add_batch", add_batch, METH_VARARGS, NULL},
     {"add", add_vector, METH_VARARGS, NULL},
+    {"inspect", inspect_store, METH_VARARGS, NULL},
+    {"search_batch", search_batch, METH_VARARGS, NULL},
     {"open", open_reader, METH_VARARGS, NULL},
     {"info", reader_info, METH_VARARGS, NULL},
     {"search", (PyCFunction)(void (*)(void))search, METH_FASTCALL, NULL},

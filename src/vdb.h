@@ -36,12 +36,18 @@ typedef struct {
 double vdb_distance(const float *left, const float *right, size_t dimensions);
 size_t vdb_exact(const VdbData *data, const float *query, size_t k,
                  const uint32_t *tag, VdbHit *out);
+enum { VDB_BATCH_QUERIES = 8, VDB_BATCH_K = 64 };
+/* Caller validates 1..VDB_BATCH_QUERIES rows and 1..VDB_BATCH_K results per row. */
+void vdb_exact_batch(const VdbData *data, const float *queries, size_t count, size_t k,
+                     const uint32_t *tag, VdbHit *hits, size_t *written);
 size_t vdb_exact_rows(const VdbData *data, const float *query, size_t k,
                       const size_t *rows, size_t eligible, VdbHit *out);
 
 /* The graph borrows immutable data for its lifetime. Searches return SIZE_MAX
  * on allocation failure. An optional tag filters the discovered candidates. */
 VdbGraph *vdb_graph_build(const VdbData *data);
+VdbGraph *vdb_graph_from_prefix(const VdbStore *snapshot, const char *path,
+                                const VdbStore *previous, const VdbGraph *graph, bool reordered);
 VdbGraph *vdb_graph_cached(const VdbStore *snapshot, const char *path, bool explain);
 /* Reorder a private graph and its exclusively owned, mutable rows with
  * unique IDs. Call after cache loading and before collecting row positions or
@@ -90,8 +96,6 @@ VdbStore *vdb_store_open(const char *path, bool writable);
 VdbStore *vdb_store_snapshot(const char *path, bool fingerprint);
 VdbStore *vdb_store_snapshot_split(const char *path, bool fingerprint, const VdbStore *previous);
 const VdbData *vdb_store_data(const VdbStore *store);
-bool vdb_store_refresh_prefix(VdbStore *store, const char *path, bool reordered);
-void vdb_store_restore(VdbStore *store, size_t rows, uint64_t fingerprint);
 bool vdb_store_layout_is_mapped(const VdbStore *store);
 uint64_t vdb_store_fingerprint(const VdbStore *store);
 /* Resume a writer's ID index only after acquiring the current file lock. */

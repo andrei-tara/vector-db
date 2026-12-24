@@ -1,7 +1,7 @@
 name: Paired performance
 on:
   push:
-    branches: ['perf/v0.1.5', 'perf/v0.1.4', 'packaging/v0.1.4-vector-db']
+    branches: ['perf/v0.1.6', 'perf/v0.1.5', 'perf/v0.1.4', 'packaging/v0.1.4-vector-db']
 
 permissions:
   contents: read
@@ -28,7 +28,9 @@ jobs:
           cd "$RUNNER_TEMP"
           mkdir base
           baseline=f1c9cf1fad3e40608c93f22f883e7a24fc655e4f
-          if [[ "$GITHUB_REF_NAME" == perf/v0.1.5 ]]; then
+          if [[ "$GITHUB_REF_NAME" == perf/v0.1.6 ]]; then
+            baseline=c54e8340f4f0a72a105789e64830a562f6aad6dd
+          elif [[ "$GITHUB_REF_NAME" == perf/v0.1.5 ]]; then
             baseline=575da59f30c9209166e7e0e402a946e31cbee777
           fi
           git -C "$GITHUB_WORKSPACE" archive "$baseline" | tar -x -C base

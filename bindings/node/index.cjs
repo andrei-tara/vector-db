@@ -79,6 +79,25 @@ class ReadSession {
     return hits;
   }
 
+  searchBatch(queries, { k = 5, tag = null } = {}) {
+    const width = this.info.dimensions;
+    let flat;
+    if (queries instanceof Float32Array) {
+      flat = vector(queries);
+    } else {
+      const rows = Array.from(queries, vector);
+      flat = new Float32Array(rows.length * width);
+      rows.forEach((row, i) => {
+        if (row.length !== width) throw new RangeError('Wrong dimensions');
+        flat.set(row, i * width);
+      });
+    }
+    if (!Number.isSafeInteger(k) || k <= 0) throw new RangeError('Expected positive k');
+    if (!flat.length) return [];
+    if (flat.length % width) throw new RangeError('Wrong dimensions');
+    return native.searchBatch(this.#handle, flat, flat.length / width, k, tag);
+  }
+
   refresh() {
     return native.refresh(this.#handle);
   }
@@ -90,6 +109,7 @@ class ReadSession {
 
 class VectorDB {
   #writer;
+  #direct;
   #path;
 
   constructor(path) {
@@ -122,12 +142,7 @@ class VectorDB {
   static openOrCreate = VectorDB.open;
 
   get info() {
-    const reader = this.readSession();
-    try {
-      return reader.info;
-    } finally {
-      reader.close();
-    }
+    return native.inspect(this.#path);
   }
 
   get path() {
@@ -189,16 +204,23 @@ class VectorDB {
     native.addBatch(this.#writer, keys, labels, flat);
   }
 
+  #current() {
+    if (this.#direct) this.#direct.refresh();
+    else this.#direct = this.readSession();
+    return this.#direct;
+  }
+
   search(vector, options) {
-    const reader = this.readSession();
-    try {
-      return reader.search(vector, options);
-    } finally {
-      reader.close();
-    }
+    return this.#current().search(vector, options);
+  }
+
+  searchBatch(queries, options) {
+    return this.#current().searchBatch(queries, options);
   }
 
   close() {
+    this.#direct?.close();
+    this.#direct = undefined;
     this.closeWriter();
   }
 

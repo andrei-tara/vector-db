@@ -18,6 +18,7 @@ export interface SearchOptions {
 export interface ReadSession {
     readonly info: DatabaseInfo;
     search(vector: Iterable<number>, options?: SearchOptions): SearchHit[];
+    searchBatch(queries: Float32Array | Iterable<Iterable<number>>, options?: SearchOptions): SearchHit[][];
     refresh(): DatabaseInfo;
     close(): void;
 }
@@ -27,12 +28,13 @@ export class VectorDB {
     /** Supply dimensions to create a missing store or verify an existing one. */
     static open(path: string, options?: { dimensions?: number }): VectorDB;
     static openOrCreate: typeof VectorDB.open;
-    /** Search a fresh exact snapshot. Reuse readSession() for repeated queries. */
+    /** Search the latest committed rows, reusing the cached exact snapshot when current. */
     search(vector: Iterable<number>, options?: SearchOptions): SearchHit[];
-    /** Release the writer. Independent read sessions remain open. */
+    searchBatch(queries: Float32Array | Iterable<Iterable<number>>, options?: SearchOptions): SearchHit[][];
+    /** Release the cached reader and writer. Independent read sessions remain open. */
     close(): void;
     readonly path: string;
-    /** Dimensions and record count from a fresh snapshot. */
+    /** Validated dimensions and row count without loading vectors. */
     readonly info: DatabaseInfo;
     create(options: { dimensions: number }): void;
     closeWriter(): void;

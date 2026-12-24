@@ -43,7 +43,12 @@ public class Smoke {
         } catch (IllegalArgumentException expected) {}
         assert !Files.exists(direct);
         try (var store = VectorDB.open(direct, 2); var snapshot = store.readSession()) {
+            float[][] queries = {{1, 3}, {1, 2}};
+            assert store.searchBatch(queries).get(0).isEmpty();
             store.add(1, new float[]{1, 2}, 7);
+            assert store.searchBatch(queries, 1, 7).get(0).equals(store.search(queries[0], 1));
+            assert store.searchBatch(queries, 1, 8).get(1).isEmpty();
+            assert snapshot.searchBatch(queries, 1).get(1).isEmpty();
             assert snapshot.search(new float[]{1, 2}).isEmpty();
             assert store.search(new float[]{1, 3}, 1, 7).get(0).squaredDistance() == 1;
             assert store.search(new float[]{1, 3}, 1, 8).isEmpty();
@@ -86,6 +91,11 @@ public class Smoke {
             } catch (IllegalStateException expected) {}
             db.addBatch(new long[]{3, 4}, rows, new int[]{8, 9});
             assert cached.refresh().records() == 4;
+            assert cached.searchBatch(rows, 2).get(1).equals(cached.search(rows[1], 2));
+            try {
+                cached.searchBatch(new float[][]{{1, 2}, {1}});
+                throw new AssertionError("Ragged batch accepted");
+            } catch (IllegalArgumentException expected) {}
             try {
                 db.addBatch(new long[]{5, 6}, new float[]{0, 1}, 2, null);
                 throw new AssertionError("Short flat batch accepted");

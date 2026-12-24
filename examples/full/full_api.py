@@ -1,4 +1,4 @@
-"""Run with Python 3.11+ and vector-db-py 0.1.5."""
+"""Run with Python 3.11+ and vector-db-py 0.1.6."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -31,6 +31,8 @@ def vectors(path: Path) -> None:
 
     with VectorDB.open(path) as db:
         print("Closest:", db.search(query, k=1)[0].id)  # 3, across all tags
+        rows = db.search_batch([query, [8, 9]], k=1)
+        assert [row[0].id for row in rows] == [3, 2]
         with db.read_session() as reader:
             print("Snapshot:", reader.info.dimensions, reader.info.records)
             db.add(4, query, tag=7)

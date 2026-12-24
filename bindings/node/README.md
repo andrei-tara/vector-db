@@ -2,7 +2,9 @@
 
 Search text or numeric vectors in a local file from JavaScript or TypeScript. The npm package includes TypeScript declarations, the native Node-API addon and Blink-8M for offline text search.
 
-In 0.1.5, `open` creates a missing file or reuses the data already on disk. Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
+This guide covers the **0.1.6 development build**. Use a local build until the matching packages are published.
+
+`open` creates a missing file or reuses the data already on disk. Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
 
 [API reference](#api-reference) · [Complete API example](#complete-api-example) · [Supported platforms](#compatibility) · [Using 0.1.4?](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md#nodejs-and-typescript)
 
@@ -11,7 +13,7 @@ In 0.1.5, `open` creates a missing file or reuses the data already on disk. Use 
 Use Node.js 18 or later. In an empty project directory, run `npm init -y` first.
 
 ```sh
-npm install @andrei-tara/vector-db@0.1.5
+npm install @andrei-tara/vector-db@0.1.6
 ```
 
 ## Search a collection
@@ -50,7 +52,9 @@ try {
 }
 ```
 
-Opening an existing file validates its contents and dimensions. Each `db.search()` loads a fresh snapshot and searches it exactly. For repeated queries, reuse a reader from `db.readSession()` and close it when finished.
+Opening an existing file validates its contents and dimensions. Direct searches check for changes and reuse the exact snapshot while it stays current. Use a read session to pin a snapshot or enable HNSW.
+
+Pass rows or a flat row-major `Float32Array` to `db.searchBatch(queries, { k: 5, tag: null })`. Each input row gets its own list of hits in input order. The batch uses one snapshot and one optional tag filter. Keep input buffers unchanged until the call returns.
 
 For batch writes, `db.addBatch(ids, rows, { tags })` accepts ordinary rows or one row-major `Float32Array`. Keep inputs unchanged until the call returns. Use `reader.refresh()` to see new writes in an existing vector read session.
 
@@ -81,11 +85,12 @@ A document hit includes `byteStart` and `byteEnd`. The start is inclusive and th
 | --- | --- |
 | `VectorDB.open(path, { dimensions: 2 })` | Create a two-dimensional store or check that the saved width matches. A mismatch leaves existing data intact. |
 | `VectorDB.open(path)` | Read the dimensions from an existing store. A missing file requires dimensions. |
-| `db.info` | Read dimensions and record count from a fresh snapshot. For repeated checks, use the reader below. |
+| `db.info` | Validate dimensions and count records without loading the vectors. |
 | `db.add(id, vector, { tag: 7 })` | Append one vector with a unique ID. |
 | `db.addBatch(ids, rows, { tags })` | Append one row per ID in a single batch. Tags are optional. |
-| `db.search(vector, { k: 5, tag: null })` | Search a fresh snapshot exactly. Each hit includes an ID and `squaredDistance`. |
-| `db.closeWriter()`, `db.close()` | Release the cached writer. Later writes reopen it. Readers remain independent. |
+| `db.search(vector, { k: 5, tag: null })` | Search the latest committed snapshot exactly. Each hit includes an ID and `squaredDistance`. |
+| `db.searchBatch(queries, { k: 5, tag: null })` | Search multiple queries on one current exact snapshot. |
+| `db.closeWriter()`, `db.close()` | Both release the writer. `close()` also releases the direct search snapshot. Independent readers stay open. |
 
 Pass rows or a flat row-major `Float32Array`. Keep inputs unchanged until the write completes.
 
@@ -97,6 +102,7 @@ Pass rows or a flat row-major `Float32Array`. Keep inputs unchanged until the wr
 | `db.readSession({ ef: 32, reorderGraph: true })` | Open an approximate HNSW reader. A positive `ef` controls search breadth. |
 | `reader.info` | Get the dimensions and record count visible to this reader. |
 | `reader.search(vector, { k: 5, tag: null })` | Search the current snapshot. |
+| `reader.searchBatch(queries, { k: 5, tag: null })` | Search multiple queries on the pinned exact or HNSW snapshot. |
 | `reader.refresh()` | Include later writes and return updated metadata. |
 | `reader.close()` | Release the snapshot. |
 
@@ -159,6 +165,8 @@ function vectors(path) {
   const store = VectorDB.open(path);
   try {
     console.log("Closest:", store.search(query, { k: 1 })[0].id); // 3n
+    const rows = store.searchBatch([query, [8, 9]], { k: 1 });
+    assert.deepEqual(rows.map(row => row[0].id), [3n, 2n]);
     const reader = store.readSession();
     try {
       console.log("Snapshot:", reader.info.dimensions, reader.info.records);
@@ -255,6 +263,8 @@ function vectors(path: string): void {
   const options: SearchOptions = { k: 1, tag: 7 };
   try {
     console.log("Closest:", store.search(query, { k: 1 })[0]?.id);
+    const rows: SearchHit[][] = store.searchBatch([query, [8, 9]], { k: 1 });
+    assert.deepEqual(rows.map(row => row[0]?.id), [3n, 2n]);
     const reader: ReadSession = store.readSession();
     try {
       const info: DatabaseInfo = reader.info;
@@ -293,10 +303,10 @@ try {
 
 ## Offline installation
 
-On a connected machine, run `npm pack @andrei-tara/vector-db@0.1.5`. Transfer the resulting archive to the target project and run the following command.
+On a connected machine, run `npm pack @andrei-tara/vector-db@0.1.6`. Transfer the resulting archive to the target project and run the following command.
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund ./andrei-tara-vector-db-0.1.5.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund ./andrei-tara-vector-db-0.1.6.tgz
 ```
 
 Keep the tarball at this path for reinstalls. The package needs no post-install download.

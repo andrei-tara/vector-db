@@ -255,13 +255,8 @@ static napi_value close_reader(napi_env env, napi_callback_info info)
     return undefined(env);
 }
 
-static napi_value reader_info(napi_env env, ReaderHandle *handle)
+static napi_value encode_info(napi_env env, VdbInfo state)
 {
-    VdbInfo state;
-    VdbStatus status = vdb_sdk_info(handle->reader, &state);
-    if (status != VDB_OK) {
-        return status_error(env, status);
-    }
     napi_value value, dimensions, records;
     if (napi_create_object(env, &value) != napi_ok ||
         napi_create_double(env, (double)state.dimensions, &dimensions) != napi_ok ||
@@ -271,6 +266,24 @@ static napi_value reader_info(napi_env env, ReaderHandle *handle)
         return error(env, "Could not create snapshot information");
     }
     return value;
+}
+
+static napi_value reader_info(napi_env env, ReaderHandle *handle)
+{
+    VdbInfo state;
+    VdbStatus status = vdb_sdk_info(handle->reader, &state);
+    return status == VDB_OK ? encode_info(env, state) : status_error(env, status);
+}
+
+static napi_value inspect_store(napi_env env, napi_callback_info info)
+{
+    napi_value arg;
+    char *path = arguments(env, info, 1, &arg) ? string_value(env, arg) : NULL;
+    if (!path) return error(env, "Expected a path");
+    VdbInfo state;
+    VdbStatus status = vdb_sdk_inspect(path, &state);
+    free(path);
+    return status == VDB_OK ? encode_info(env, state) : status_error(env, status);
 }
 
 static napi_value get_info(napi_env env, napi_callback_info info)
@@ -307,6 +320,45 @@ static napi_value encode_results(napi_env env, const VdbResult *results, size_t 
         }
     }
     return array;
+}
+
+static napi_value search_batch(napi_env env, napi_callback_info info)
+{
+    napi_value args[5], output;
+    napi_valuetype type;
+    const float *data;
+    size_t n, length, k, value = 0;
+    if (!arguments(env, info, 5, args) || !size_value(env, args[2], &n) || !n || n > UINT32_MAX ||
+        !size_value(env, args[3], &k) || !k || napi_typeof(env, args[4], &type) != napi_ok ||
+        (type != napi_null && (!size_value(env, args[4], &value) || value > UINT32_MAX)) ||
+        !vector_value(env, args[1], &data, &length) || !length || length % n)
+        return error(env, "Expected a matrix of queries, positive k and optional tag");
+    ReaderHandle *handle = unwrap_reader(env, args[0]);
+    if (!handle || !handle->reader) return error(env, "The read session is closed");
+    VdbInfo state;
+    VdbStatus rc = vdb_sdk_info(handle->reader, &state);
+    if (rc != VDB_OK) return status_error(env, rc);
+    if (length / n != state.dimensions) return error(env, "Wrong dimensions");
+    if (k > state.records) k = state.records ? state.records : 1;
+    if (n > SIZE_MAX / sizeof(VdbResult) / k) return status_error(env, VDB_ALLOCATION_FAILED);
+    VdbResult *hits = malloc(n * k * sizeof(*hits));
+    size_t *counts = malloc(n * sizeof(*counts));
+    uint32_t tag = (uint32_t)value;
+    rc = hits && counts ? vdb_sdk_search_batch(handle->reader, data, n, state.dimensions,
+        k, type == napi_null ? NULL : &tag, hits, counts) : VDB_ALLOCATION_FAILED;
+    if (rc != VDB_OK) output = status_error(env, rc);
+    else if (napi_create_array_with_length(env, n, &output) != napi_ok)
+        output = error(env, "Cannot allocate batch results");
+    else for (size_t i = 0; i < n; ++i) {
+        napi_value row = encode_results(env, hits + i * k, counts[i]);
+        if (!row || napi_set_element(env, output, (uint32_t)i, row) != napi_ok) {
+            output = error(env, "Cannot encode batch results");
+            break;
+        }
+    }
+    free(counts);
+    free(hits);
+    return output;
 }
 
 static napi_value search_impl(napi_env env, napi_callback_info info, bool into_buffer)
@@ -614,6 +666,7 @@ NAPI_MODULE_INIT()
         METHOD("create", create), METHOD("writer", open_writer), METHOD("closeWriter", close_writer),
         METHOD("add", add), METHOD("addBatch", add_batch), METHOD("open", open_reader),
         METHOD("close", close_reader), METHOD("info", get_info), METHOD("refresh", refresh),
+        METHOD("inspect", inspect_store), METHOD("searchBatch", search_batch),
         METHOD("search", search), METHOD("searchInto", search_into),
         METHOD("openCollection", open_collection), METHOD("closeCollection", close_collection),
         METHOD("upsertDocument", upsert_document), METHOD("deleteDocument", delete_document),

@@ -249,6 +249,78 @@ static bool save_graph(const char *path, const char *cache_path, const VdbStore 
     return saved;
 }
 
+/* A live layout may be in breadth-first order. Map its IDs back to the
+ * validated log prefix before inserting the tail. Copy only live edges:
+ * the old graph may be mmap-backed or pinned by other readers. */
+static uint32_t *canonical_rows(const VdbData *data, const VdbData *old)
+{
+    size_t n = old->count;
+    if (n > SIZE_MAX / 4 / sizeof(uint32_t)) return NULL;
+    size_t slots = 1;
+    while (slots < 2 * n) slots *= 2;
+    uint32_t *table = calloc(slots, sizeof(*table));
+    uint32_t *order = malloc(n * sizeof(*order));
+    if (!table || !order) { free(table); free(order); return NULL; }
+    for (size_t i = 0; i < n; ++i) {
+        uint64_t id = data->ids[i];
+        size_t p = ((id ^ (id >> 32)) * UINT64_C(11400714819323198485)) & (slots - 1);
+        while (table[p]) {
+            if (data->ids[table[p] - 1] == id) goto invalid;
+            p = (p + 1) & (slots - 1);
+        }
+        table[p] = (uint32_t)i + 1;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        uint64_t id = old->ids[i];
+        size_t p = ((id ^ (id >> 32)) * UINT64_C(11400714819323198485)) & (slots - 1);
+        while (table[p] && data->ids[table[p] - 1] != id) p = (p + 1) & (slots - 1);
+        if (!table[p]) goto invalid;
+        order[i] = table[p] - 1;
+    }
+    free(table);
+    return order;
+invalid:
+    free(table);
+    free(order);
+    return NULL;
+}
+
+VdbGraph *vdb_graph_from_prefix(const VdbStore *snapshot, const char *path,
+                               const VdbStore *previous, const VdbGraph *old, bool reordered)
+{
+    const VdbData *data = vdb_store_data(snapshot);
+    size_t n = old->data->count;
+    if (!n || n >= data->count || wide_neighbors(data->count) ||
+        old->data->dimensions != data->dimensions ||
+        !vdb_store_matches_prefix(snapshot, path, n, vdb_store_fingerprint(previous))) return NULL;
+    uint32_t *order = reordered ? canonical_rows(data, old->data) : NULL;
+    if (reordered && !order) return NULL;
+    VdbGraph *g = vdb_graph_allocate(data);
+    if (!g) { free(order); return NULL; }
+    g->entry = order ? order[old->entry] : old->entry;
+    g->top = old->top;
+    for (size_t i = 0; i < n; ++i) {
+        size_t dst = order ? order[i] : i;
+        const Node *node = old->nodes + i;
+        if (node->level != g->nodes[dst].level) {
+            free(order);
+            vdb_graph_free(g);
+            return NULL;
+        }
+        for (unsigned level = 0; level <= node->level; ++level) {
+            size_t degree = node->degrees[level];
+            g->nodes[dst].degrees[level] = node->degrees[level];
+            uint32_t *out = neighbors_at(g, dst, level, false).words;
+            const uint32_t *in = neighbors_at(old, i, level, false).words;
+            for (size_t j = 0; j < degree; ++j) out[j] = order ? order[in[j]] : in[j];
+        }
+    }
+    free(order);
+    if (vdb_graph_extend(g, n)) return g;
+    vdb_graph_free(g);
+    return NULL;
+}
+
 VdbGraph *vdb_graph_cached(const VdbStore *snapshot, const char *path, bool explain)
 {
     const VdbData *data = vdb_store_data(snapshot);
@@ -476,7 +548,7 @@ static unsigned char *map_layout(VdbFile file, int64_t length, const size_t size
         unsigned char *vectors = view + LAYOUT_HEADER_SIZE;
         unsigned char *tags = vectors + sizes[2] + sizes[0];
         unsigned char *base = tags + sizes[1] + sizes[3];
-        /* Map aligned sections directly so refresh can discard their clean
+        /* Map aligned sections directly so the OS can reclaim their clean
          * pages along with the vectors. Odd counts can require owned copies. */
         unsigned char *ids = vectors + sizes[2];
         unsigned char *nodes = tags + sizes[1];

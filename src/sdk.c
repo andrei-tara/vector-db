@@ -1,5 +1,6 @@
 #include "vector_db.h"
 #include "sdk_internal.h"
+#include "store_file.h"
 #include "vdb.h"
 
 #include <math.h>
@@ -83,17 +84,30 @@ static void release_database(DatabaseGuard *g)
 }
 #endif
 
-typedef struct {
+/* Readers own their workspace and scratch, but can pin the same immutable
+ * generation. Only live readers retain entries. Never hold this lock over
+ * file I/O, graph construction or a query. */
+#ifdef _WIN32
+static WriterLock pool_lock = SRWLOCK_INIT;
+#else
+static WriterLock pool_lock = PTHREAD_MUTEX_INITIALIZER;
+#endif
+typedef struct Snapshot {
     VdbStore *store;
     VdbGraph *graph;
-    VdbSearchWorkspace *workspace;
+    struct Snapshot *next;
+    size_t refs, unsaved_rows;
+    bool indexed, reorder;
+    char *path;
 } Snapshot;
+static Snapshot *pool;
 
 struct VdbReader {
     char *path;
     size_t ef;
     bool reorder;
-    Snapshot snapshot;
+    Snapshot *snapshot;
+    VdbSearchWorkspace *workspace;
     VdbHit *scratch;
     size_t scratch_capacity;
 };
@@ -232,21 +246,73 @@ VdbStatus vdb_sdk_writer_add_batch(VdbWriter *writer, const uint64_t *ids,
     return append(writer, writer->path, ids, tags, vectors, count, dimensions);
 }
 
-static void close_snapshot(Snapshot snapshot)
+VdbStatus vdb_sdk_inspect(const char *path, VdbInfo *info)
 {
-    vdb_search_workspace_free(snapshot.workspace);
-    vdb_graph_free(snapshot.graph);
-    vdb_store_close(snapshot.store);
+    if (!path || !*path || !info) return VDB_INVALID_ARGUMENT;
+    static VdbMetadata recent[16];
+    size_t slot = 0;
+    for (const unsigned char *p = (const unsigned char *)path; *p; ++p)
+        slot = (slot * 31 + *p) % 16;
+    DatabaseGuard guard;
+    acquire_database(&guard, path);
+    writer_lock(&pool_lock);
+    VdbMetadata metadata = recent[slot];
+    writer_unlock(&pool_lock);
+    bool ok = vdb_store_inspect(path, &metadata);
+    if (ok) {
+        writer_lock(&pool_lock);
+        recent[slot] = metadata;
+        writer_unlock(&pool_lock);
+        *info = (VdbInfo){metadata.dimensions, metadata.records};
+    }
+    release_database(&guard);
+    return ok ? VDB_OK : VDB_OPEN_FAILED;
+}
+
+static void destroy_snapshot(Snapshot *s)
+{
+    vdb_graph_free(s->graph);
+    vdb_store_close(s->store);
+    free(s);
+}
+
+static void release_snapshot(Snapshot *s)
+{
+    if (!s) return;
+    writer_lock(&pool_lock);
+    bool last = --s->refs == 0;
+    if (last) {
+        Snapshot **link = &pool;
+        while (*link != s) link = &(*link)->next;
+        *link = s->next;
+    }
+    writer_unlock(&pool_lock);
+    if (last) destroy_snapshot(s);
+}
+
+static Snapshot *find_snapshot(const VdbReader *reader)
+{
+    writer_lock(&pool_lock);
+    Snapshot *s = pool;
+    while (s && (s->indexed != (reader->ef != 0) || s->reorder != reader->reorder ||
+                 strcmp(s->path, reader->path))) s = s->next;
+    if (s) ++s->refs;
+    writer_unlock(&pool_lock);
+    if (s && !vdb_store_current(s->store, reader->path)) {
+        release_snapshot(s);
+        return NULL;
+    }
+    return s;
 }
 
 static VdbStatus load_snapshot(const VdbReader *reader, Snapshot *snapshot)
 {
-    if (!snapshot->store && reader->reorder) {
+    if (reader->reorder) {
         snapshot->graph = vdb_graph_load_layout(reader->path, &snapshot->store);
     }
     if (snapshot->store == NULL) {
-        VdbStore *old = reader->snapshot.store;
-        snapshot->store = vdb_store_snapshot_split(reader->path, true, reader->reorder ? old : NULL);
+        VdbStore *old = reader->snapshot ? reader->snapshot->store : NULL;
+        snapshot->store = vdb_store_snapshot_split(reader->path, true, old);
         if (snapshot->store == NULL) {
             return VDB_OPEN_FAILED;
         }
@@ -256,7 +322,18 @@ static VdbStatus load_snapshot(const VdbReader *reader, Snapshot *snapshot)
         return VDB_OK;
     }
     if (snapshot->graph == NULL) {
-        snapshot->graph = vdb_graph_cached(snapshot->store, reader->path, false);
+        /* Bound deferred derived-cache work. The durable vector log is
+         * always synced by the writer, independently of these sidecars. */
+        size_t base = reader->snapshot ? vdb_store_data(reader->snapshot->store)->count : 0;
+        enum { MAX_DEFERRED_ROWS = 2048 };
+        if (base && rows > base && rows - base <= MAX_DEFERRED_ROWS - reader->snapshot->unsaved_rows &&
+            reader->snapshot->graph)
+            snapshot->graph = vdb_graph_from_prefix(snapshot->store, reader->path,
+                reader->snapshot->store, reader->snapshot->graph, reader->reorder);
+        if (snapshot->graph)
+            snapshot->unsaved_rows = reader->snapshot->unsaved_rows + rows - base;
+        else
+            snapshot->graph = vdb_graph_cached(snapshot->store, reader->path, false);
         if (snapshot->graph == NULL) {
             return VDB_INDEX_FAILED;
         }
@@ -264,11 +341,10 @@ static VdbStatus load_snapshot(const VdbReader *reader, Snapshot *snapshot)
             if (!vdb_graph_reorder(snapshot->graph)) {
                 return VDB_INDEX_FAILED;
             }
-            (void)vdb_graph_save_layout(reader->path, snapshot->store, snapshot->graph);
+            if (!snapshot->unsaved_rows) (void)vdb_graph_save_layout(reader->path, snapshot->store, snapshot->graph);
         }
     }
-    snapshot->workspace = vdb_search_workspace_create(rows);
-    return snapshot->workspace == NULL ? VDB_ALLOCATION_FAILED : VDB_OK;
+    return VDB_OK;
 }
 
 VdbStatus vdb_sdk_open(const char *path, size_t ef, int32_t reorder, VdbReader **out)
@@ -307,41 +383,54 @@ VdbStatus vdb_sdk_refresh(VdbReader *reader)
     if (reader == NULL) {
         return VDB_INVALID_ARGUMENT;
     }
-    Snapshot replacement = {0};
     DatabaseGuard guard;
     acquire_database(&guard, reader->path);
-    VdbStore *old = reader->snapshot.store;
-    size_t rows = old ? vdb_store_data(old)->count : 0;
-    uint64_t fingerprint = old ? vdb_store_fingerprint(old) : 0;
-    if (old && vdb_store_refresh_prefix(old, reader->path, reader->reorder)) {
-        if (vdb_store_data(old)->count == rows) {
-            release_database(&guard);
-            return VDB_OK;
-        }
-        replacement.store = old;
+    Snapshot *next = find_snapshot(reader);
+    if (next && next == reader->snapshot) {
+        release_snapshot(next);
+        release_database(&guard);
+        return VDB_OK;
     }
-    VdbStatus status = load_snapshot(reader, &replacement);
-    if (old && replacement.store == old) {
-        if (status == VDB_OK) reader->snapshot.store = NULL;
-        else {
-            vdb_store_restore(old, rows, fingerprint);
-            replacement.store = NULL;
+    if (!next) {
+        size_t length = strlen(reader->path) + 1;
+        next = calloc(1, sizeof(*next) + length);
+        VdbStatus status = next ? load_snapshot(reader, next) : VDB_ALLOCATION_FAILED;
+        if (status != VDB_OK) {
+            if (next) destroy_snapshot(next);
+            release_database(&guard);
+            return status;
         }
+        next->path = (char *)(next + 1);
+        memcpy(next->path, reader->path, length);
+        next->indexed = reader->ef != 0;
+        next->reorder = reader->reorder;
+        next->refs = 1;
+        writer_lock(&pool_lock);
+        next->next = pool;
+        pool = next;
+        writer_unlock(&pool_lock);
     }
     release_database(&guard);
-    if (status == VDB_OK) {
-        close_snapshot(reader->snapshot);
-        reader->snapshot = replacement;
-    } else {
-        close_snapshot(replacement);
+    VdbSearchWorkspace *workspace = NULL;
+    if (next->graph) {
+        workspace = vdb_search_workspace_create(vdb_store_data(next->store)->count);
+        if (!workspace) {
+            release_snapshot(next);
+            return VDB_ALLOCATION_FAILED;
+        }
     }
-    return status;
+    release_snapshot(reader->snapshot);
+    vdb_search_workspace_free(reader->workspace);
+    reader->snapshot = next;
+    reader->workspace = workspace;
+    return VDB_OK;
 }
 
 void vdb_sdk_close(VdbReader *reader)
 {
     if (reader != NULL) {
-        close_snapshot(reader->snapshot);
+        release_snapshot(reader->snapshot);
+        vdb_search_workspace_free(reader->workspace);
         free(reader->scratch);
         free(reader->path);
         free(reader);
@@ -353,7 +442,7 @@ VdbStatus vdb_sdk_info(const VdbReader *reader, VdbInfo *info)
     if (reader == NULL || info == NULL) {
         return VDB_INVALID_ARGUMENT;
     }
-    const VdbData *data = vdb_store_data(reader->snapshot.store);
+    const VdbData *data = vdb_store_data(reader->snapshot->store);
     *info = (VdbInfo){.dimensions = data->dimensions, .records = data->count};
     return VDB_OK;
 }
@@ -368,7 +457,7 @@ VdbStatus vdb_sdk_search(VdbReader *reader, const float *query, size_t dimension
     if (reader == NULL || k == 0 || results == NULL || !valid_vector(query, dimensions)) {
         return VDB_INVALID_ARGUMENT;
     }
-    const VdbData *data = vdb_store_data(reader->snapshot.store);
+    const VdbData *data = vdb_store_data(reader->snapshot->store);
     if (dimensions != data->dimensions) {
         return VDB_INVALID_ARGUMENT;
     }
@@ -387,9 +476,9 @@ VdbStatus vdb_sdk_search(VdbReader *reader, const float *query, size_t dimension
         reader->scratch = scratch;
         reader->scratch_capacity = k;
     }
-    size_t count = reader->snapshot.graph == NULL
+    size_t count = reader->snapshot->graph == NULL
         ? vdb_exact(data, query, k, tag, reader->scratch)
-        : vdb_graph_search_with_workspace(reader->snapshot.graph, reader->snapshot.workspace,
+        : vdb_graph_search_with_workspace(reader->snapshot->graph, reader->workspace,
                                           query, k, reader->ef, tag, reader->scratch);
     if (count == SIZE_MAX) {
         return VDB_ALLOCATION_FAILED;
@@ -399,5 +488,40 @@ VdbStatus vdb_sdk_search(VdbReader *reader, const float *query, size_t dimension
                                  .squared_distance = reader->scratch[i].distance};
     }
     *written = count;
+    return VDB_OK;
+}
+
+VdbStatus vdb_sdk_search_batch(VdbReader *reader, const float *queries, size_t count,
+                               size_t dimensions, size_t k, const uint32_t *tag,
+                               VdbResult *results, size_t *written)
+{
+    if (!reader || !queries || !results || !written || !count || !dimensions || !k ||
+        count > SIZE_MAX / sizeof(float) / dimensions ||
+        count > SIZE_MAX / sizeof(*results) / k) return VDB_INVALID_ARGUMENT;
+    const VdbData *data = vdb_store_data(reader->snapshot->store);
+    if (dimensions != data->dimensions) return VDB_INVALID_ARGUMENT;
+    for (size_t i = 0; i < count; ++i) {
+        if (!valid_vector(queries + i * dimensions, dimensions)) return VDB_INVALID_ARGUMENT;
+    }
+    if (!reader->snapshot->graph && count > 1 && k <= VDB_BATCH_K) {
+        VdbHit hits[VDB_BATCH_QUERIES * VDB_BATCH_K];
+        for (size_t i = 0; i < count;) {
+            size_t n = count - i < VDB_BATCH_QUERIES ? count - i : VDB_BATCH_QUERIES;
+            vdb_exact_batch(data, queries + i * dimensions, n, k, tag, hits, written + i);
+            for (size_t row = 0; row < n; ++row) {
+                for (size_t j = 0; j < written[i + row]; ++j) {
+                    VdbHit hit = hits[row * k + j];
+                    results[(i + row) * k + j] = (VdbResult){hit.id, hit.distance};
+                }
+            }
+            i += n;
+        }
+        return VDB_OK;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        VdbStatus rc = vdb_sdk_search(reader, queries + i * dimensions, dimensions, k,
+                                      tag, results + i * k, written + i);
+        if (rc != VDB_OK) return rc;
+    }
     return VDB_OK;
 }

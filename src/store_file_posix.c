@@ -75,15 +75,6 @@ void *vdb_file_map_read(VdbFile fd, size_t length)
     return view == MAP_FAILED ? NULL : view;
 }
 
-void vdb_file_discard_pages(void *address, size_t length)
-{
-#ifdef MADV_DONTNEED
-    (void)madvise(address, length, MADV_DONTNEED);
-#else
-    (void)posix_madvise(address, length, POSIX_MADV_DONTNEED);
-#endif
-}
-
 void vdb_file_unmap(void *address, size_t length)
 {
     munmap(address, length);

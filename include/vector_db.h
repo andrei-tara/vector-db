@@ -77,6 +77,14 @@ VDB_SDK_API VdbStatus vdb_sdk_refresh(VdbReader *reader);
 VDB_SDK_API void vdb_sdk_close(VdbReader *reader);
 VDB_SDK_API VdbStatus vdb_sdk_info(const VdbReader *reader, VdbInfo *info);
 
+/* Validate the committed log without materializing a search snapshot. */
+VDB_SDK_API VdbStatus vdb_sdk_inspect(const char *path, VdbInfo *info);
+
+/* Row-major queries, one shared optional filter, k result slots per query.
+ * written[i] is the valid length at results + i*k on success. */
+VDB_SDK_API VdbStatus vdb_sdk_search_batch(VdbReader *reader, const float *queries,
+    size_t count, size_t dimensions, size_t k, const uint32_t *tag, VdbResult *results, size_t *written);
+
 /* Results have capacity k. A NULL tag searches all rows. Keep the query
  * and tag valid and unchanged until the call returns. */
 VDB_SDK_API VdbStatus vdb_sdk_search(VdbReader *reader, const float *query, size_t dimensions,

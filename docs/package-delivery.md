@@ -1,6 +1,6 @@
 # Install Vector DB and verify a release
 
-Checked on 23 December 2026. Version 0.1.4 is available on PyPI, Maven Central, npm and GitHub. The [0.1.5 SDK guides](sdk.md#changes-in-the-015-development-build) describe the next release. Use the versions below for public installs.
+Checked on 23 December 2026. Version 0.1.4 is available on PyPI, Maven Central, npm and GitHub. The [0.1.6 SDK guides](sdk.md#changes-in-the-016-development-build) describe the development branch. Use the versions below for public installs.
 
 | What you need | Where to get it | How to use it |
 | --- | --- | --- |

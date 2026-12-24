@@ -53,7 +53,8 @@ static int vectors(void) {
     VdbWriter *writer = NULL;
     VdbReader *reader = NULL;
     VdbInfo info;
-    VdbResult hit;
+    VdbResult hit, batch[2];
+    size_t written[2];
     size_t count;
     int result = EXIT_FAILURE;
 
@@ -62,8 +63,13 @@ static int vectors(void) {
     CHECK(vdb_sdk_writer_open(path, &writer));
     CHECK(vdb_sdk_writer_add_batch(writer, ids, tags, rows, 2, 2));
 
+    CHECK(vdb_sdk_inspect(path, &info));
+    if (info.dimensions != 2 || info.records != 3) goto cleanup;
+
     /* ef = 0 for exact search. A null tag includes every row. */
     CHECK(vdb_sdk_open(path, 0, 0, &reader));
+    CHECK(vdb_sdk_search_batch(reader, rows, 2, 2, 1, NULL, batch, written));
+    if (written[0] != 1 || written[1] != 1 || batch[0].id != 2 || batch[1].id != 3) goto cleanup;
     CHECK(vdb_sdk_search(reader, query, 2, 1, NULL, &hit, &count));
     if (count != 1 || hit.id != 3) goto cleanup;
     printf("Closest: %" PRIu64 "\n", hit.id);

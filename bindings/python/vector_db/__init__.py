@@ -12,7 +12,7 @@ from pathlib import Path
 from struct import Struct
 import sys
 import sysconfig
-from threading import Lock
+from threading import Lock, RLock
 from weakref import finalize
 
 __all__ = [
@@ -223,6 +223,11 @@ class _Library:
                 C.c_size_t, C.c_size_t)
         self.open = self._bind("open", C.c_int32, C.c_char_p, C.c_size_t, C.c_int32,
                                C.POINTER(C.c_void_p))
+        if hasattr(self.lib, "vdb_sdk_inspect"):
+            self.inspect = self._bind("inspect", C.c_int32, C.c_char_p, C.POINTER(_Info))
+            self.search_batch = self._bind("search_batch", C.c_int32, C.c_void_p, C.POINTER(C.c_float),
+                C.c_size_t, C.c_size_t, C.c_size_t, C.POINTER(C.c_uint32), C.POINTER(_Hit),
+                C.POINTER(C.c_size_t))
         self.refresh = self._bind("refresh", C.c_int32, C.c_void_p)
         self.close = self._bind("close", None, C.c_void_p)
         self.info = self._bind("info", C.c_int32, C.c_void_p, C.POINTER(_Info))
@@ -278,6 +283,8 @@ class VectorDB:
         self._native = _extension(library)
         self._sdk = None if self._native else _Library(library)
         self._writer = None
+        self._direct = None
+        self._direct_lock = RLock()
 
     @classmethod
     def open(cls, path: str | Path, *, dimensions: int | None = None,
@@ -306,14 +313,32 @@ class VectorDB:
 
     @property
     def info(self) -> DatabaseInfo:
-        """Return dimensions and record count from a fresh snapshot."""
+        """Return validated dimensions and row count without loading vectors."""
+        if self._native and hasattr(self._native, "inspect"):
+            return DatabaseInfo(*self._native.inspect(self._path))
+        if hasattr(self._sdk, "inspect"):
+            info = _Info()
+            self._sdk.check(self._sdk.inspect(self._path, C.byref(info)))
+            return DatabaseInfo(info.dimensions, info.records)
         with self.read_session() as reader:
             return reader.info
 
+    def _current(self):
+        if self._direct is None:
+            self._direct = self.read_session()
+        else:
+            self._direct.refresh()
+        return self._direct
+
     def search(self, vector, *, k: int = 5, tag: int | None = None) -> list[SearchHit]:
-        """Search a fresh exact snapshot. Reuse read_session() for repeated queries."""
-        with self.read_session() as reader:
-            return reader.search(vector, k=k, tag=tag)
+        """Search the latest committed rows, reusing the cached exact snapshot when current."""
+        with self._direct_lock:
+            return self._current().search(vector, k=k, tag=tag)
+
+    def search_batch(self, queries, *, k: int = 5, tag: int | None = None) -> list[list[SearchHit]]:
+        """Run all queries against one fresh exact snapshot."""
+        with self._direct_lock:
+            return self._current().search_batch(queries, k=k, tag=tag)
 
     def __enter__(self) -> VectorDB:
         return self
@@ -322,7 +347,11 @@ class VectorDB:
         self.close()
 
     def close(self) -> None:
-        """Release the writer. Independent read sessions remain open."""
+        """Release the cached reader and writer. Independent sessions stay open."""
+        with self._direct_lock:
+            if self._direct is not None:
+                self._direct.close()
+                self._direct = None
         self.close_writer()
 
     def close_writer(self) -> None:
@@ -418,7 +447,41 @@ class ReadSession:
             return DatabaseInfo(info.dimensions, info.records)
 
     def search(self, vector, *, k: int = 5, tag: int | None = None) -> list[SearchHit]:
-        rows = self._search_rows(vector, k, tag)
+        return self._decode(self._search_rows(vector, k, tag))
+
+    def search_batch(self, queries, *, k: int = 5, tag: int | None = None) -> list[list[SearchHit]]:
+        """Return ordered hits per query using this reader's exact or HNSW settings."""
+        k = _uint(k, C.c_size_t, "k")
+        if not k:
+            raise ValueError("k must be positive")
+        if tag is not None:
+            tag = _uint(tag, C.c_uint32, "tag")
+        if not hasattr(queries, "__len__"):
+            queries = list(queries)
+        count = len(queries)
+        if not count:
+            with self._lock:
+                self._check_open()
+            return []
+        flat, width = _batch_vectors(queries, count)
+        with self._lock:
+            self._check_open()
+            if self._native:
+                rows = self._native.search_batch(self._reader, flat, count, min(k, sys.maxsize),
+                                                 -1 if tag is None else tag)
+            else:
+                k = min(k, max(1, self._info().records))
+                counts = (C.c_size_t * count)()
+                hits = (_Hit * (count * k))()
+                predicate = None if tag is None else C.byref(C.c_uint32(tag))
+                self._sdk.check(self._sdk.search_batch(self._reader, _vector(flat), count, width,
+                                                       k, predicate, hits, counts))
+                buf = memoryview(hits).cast("B")
+                rows = [bytes(buf[i*k*_HIT_ROW.size:(i*k+n)*_HIT_ROW.size])
+                        for i, n in enumerate(counts)]
+        return [self._decode(row) for row in rows]
+
+    def _decode(self, rows):
         # Decode the detached snapshot outside the lock. Keep the Python
         # path for ctypes and older extension builds.
         if self._decode_hits is not None:
