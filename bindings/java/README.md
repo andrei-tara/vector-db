@@ -2,7 +2,7 @@
 
 Search text or numeric vectors in a local file from Java 17 or later. The JAR includes the native database and Blink-8M for offline text search. Maven and Gradle resolve JNA automatically.
 
-This guide covers the **0.1.6 development build**. Use a local build until the matching packages are published.
+This guide covers **Vector DB 0.1.6**. Check [package availability](https://github.com/andrei-tara/vector-db/blob/main/docs/package-delivery.md) for your platform.
 
 `open` creates a missing file or reuses the data already on disk. Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
 

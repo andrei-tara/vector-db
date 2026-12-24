@@ -1,9 +1,9 @@
 # Full API examples
 
 Choose one program. Each runs independently and uses the same data. The examples
-target the **0.1.6 development build**. Install the matching local package first
-using the [SDK build guide](../../docs/sdk.md#build-release-archives). For the
-published 0.1.4 packages, see the [stable quickstart](../../docs/quickstart.md).
+target **Vector DB 0.1.6**. Check [package availability](../../docs/package-delivery.md)
+or [build the matching SDK locally](../../docs/sdk.md#build-release-archives).
+For 0.1.4, see the [earlier quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md).
 
 | Language | Source | Run from the directory containing the file |
 |---|---|---|

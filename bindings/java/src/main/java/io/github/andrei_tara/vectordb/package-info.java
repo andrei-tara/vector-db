@@ -29,7 +29,7 @@
  * }
  * }</pre>
  *
- * <p>Direct searches load a fresh exact snapshot. For repeated searches,
+ * <p>Direct searches reuse the exact snapshot while it is current. For repeated searches,
  * reuse a {@link io.github.andrei_tara.vectordb.VectorDB.ReadSession} and
  * call {@code refresh()} after writes. A positive search breadth selects HNSW.</p>
  *

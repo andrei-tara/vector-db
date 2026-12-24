@@ -43,7 +43,9 @@ def main():
     if sys.platform == "darwin":
         for binary in [Path("stage") / cli, *Path("stage/lib").glob("*")]:
             if not binary.is_symlink():
-                run("lipo", binary, "-verify_arch", "arm64", "x86_64")
+                # Some lipo versions parse a second architecture as another file.
+                for arch in ("arm64", "x86_64"):
+                    run("lipo", binary, "-verify_arch", arch)
                 run("codesign", "--force", "--sign", "-", binary)
 
 

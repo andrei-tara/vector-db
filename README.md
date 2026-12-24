@@ -4,18 +4,18 @@ Vector DB is an embedded database for vector and document search. Use the CLI to
 
 [Python](docs/quickstart.md#python) · [Node.js and TypeScript](docs/quickstart.md#nodejs-and-typescript) · [Java](docs/quickstart.md#java) · [CLI](docs/quickstart.md#cli) · [C](docs/sdk.md#sessions-and-c-integration) · [Benchmarks](#performance)
 
-On the **v0.1.6 development branch**, use `DocumentCollection.open(path)` for text or `VectorDB.open(path)` for an existing vector file. Supply dimensions to create a vector file. See the [binding reference](docs/sdk.md#changes-in-the-016-development-build) and [complete examples](examples/full/README.md) in Python, Node.js, TypeScript, Java or C. Each covers document editing, vector batches, filtered search, snapshot refresh and HNSW.
+In **v0.1.6**, use `DocumentCollection.open(path)` for text or `VectorDB.open(path)` for an existing vector file. Supply dimensions to create a vector file. See the [binding reference](docs/sdk.md#changes-in-016) and [complete examples](examples/full/README.md) in Python, Node.js, TypeScript, Java or C. Each covers document editing, vector batches, filtered search, snapshot refresh and HNSW.
 
 ## Quickstart
 
-The registry commands below install the published **v0.1.4** packages. To try the v0.1.6 APIs before publication, [build the SDKs locally](docs/sdk.md#build-release-archives).
+The commands below target **v0.1.6**. Check [package availability](docs/package-delivery.md) or [build the SDKs locally](docs/sdk.md#build-release-archives).
 
-| Client | Available package | Get started |
+| Client | Package | Get started |
 | --- | --- | --- |
-| Python 3.11+ | [PyPI 0.1.4](https://pypi.org/project/vector-db-py/) | `python -m pip install vector-db-py==0.1.4`, then `from vector_db import VectorDB` |
-| Java 17+ | [Maven Central 0.1.4](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.4/) | [Add the Maven or Gradle dependency](docs/quickstart.md#java) |
-| Node.js 18+ and TypeScript | [npm 0.1.4](https://www.npmjs.com/package/@andrei-tara/vector-db) | `npm install @andrei-tara/vector-db@0.1.4` |
-| CLI | [GitHub archives v0.1.4](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4) | [Choose a platform and verify the checksum](docs/quickstart.md#download-vector-db) |
+| Python 3.11+ | [PyPI 0.1.6](https://pypi.org/project/vector-db-py/) | `python -m pip install vector-db-py==0.1.6`, then `from vector_db import VectorDB` |
+| Java 17+ | [Maven Central 0.1.6](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.6/) | [Add the Maven or Gradle dependency](docs/quickstart.md#java) |
+| Node.js 18+ and TypeScript | [npm 0.1.6](https://www.npmjs.com/package/@andrei-tara/vector-db) | `npm install @andrei-tara/vector-db@0.1.6` |
+| CLI | [GitHub archives v0.1.6](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.6) | [Choose a platform and verify the checksum](docs/quickstart.md#download-vector-db) |
 
 [Delivery status and supported platforms](docs/package-delivery.md) · [Migrating from v0.1.3](docs/sdk.md#registry-installation)
 

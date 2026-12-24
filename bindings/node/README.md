@@ -2,7 +2,7 @@
 
 Search text or numeric vectors in a local file from JavaScript or TypeScript. The npm package includes TypeScript declarations, the native Node-API addon and Blink-8M for offline text search.
 
-This guide covers the **0.1.6 development build**. Use a local build until the matching packages are published.
+This guide covers **Vector DB 0.1.6**. Check [package availability](https://github.com/andrei-tara/vector-db/blob/main/docs/package-delivery.md) for your platform.
 
 `open` creates a missing file or reuses the data already on disk. Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
 

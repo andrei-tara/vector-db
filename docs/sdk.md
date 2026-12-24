@@ -12,9 +12,9 @@ Check [delivery status](package-delivery.md) before choosing an archive, or [bui
 
 | Client | Installation |
 | --- | --- |
-| Python 3.11+ | `python -m pip install vector-db-py==0.1.4` |
-| Node.js 18+ | `npm install @andrei-tara/vector-db@0.1.4` |
-| Java 17+ | `implementation("io.github.andrei-tara:vector-db:0.1.4")` with `mavenCentral()` |
+| Python 3.11+ | `python -m pip install vector-db-py==0.1.6` |
+| Node.js 18+ | `npm install @andrei-tara/vector-db@0.1.6` |
+| Java 17+ | `implementation("io.github.andrei-tara:vector-db:0.1.6")` with `mavenCentral()` |
 
 **Migrating from v0.1.3.** Update Python imports to `from vector_db import VectorDB`
 and Node.js imports to `require("@andrei-tara/vector-db")`. Replace the Java dependency
@@ -23,19 +23,19 @@ The CLI command stays `vector-db`.
 
 On compatible CPython 3.11+ installations, pip prefers the native extension.
 The Java dependency includes the native engines and resolves JNA transitively.
-See the [Maven XML and Gradle examples](https://github.com/andrei-tara/vector-db/blob/v0.1.4/bindings/java/README.md#install-from-maven-central).
+See the [Maven XML and Gradle examples](https://github.com/andrei-tara/vector-db/blob/v0.1.6/bindings/java/README.md#install-from-maven-central).
 
 ## Install SDK archives offline
 
 Install the universal Python wheel or Node.js tarball to use the same archive across Windows x64, macOS, Linux x64, and Linux ARM64. See the [offline Python](quickstart.md#offline-python-installation) and [offline Node.js](quickstart.md#offline-nodejs-installation) instructions. For a platform-specific Node.js build, append its target to the import name, for example `require("@andrei-tara/vector-db-macos-universal")`. Both package formats contain the C engine and Blink-8M.
 
-For Java, use the [standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4) or [build a local Maven package](../bindings/java/README.md).
+For Java, use the [standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.6) or [build a local Maven package](../bindings/java/README.md).
 
 See the [API reference links](README.md#api-reference) for Python, TypeScript, and C signatures.
 
-## Changes in the 0.1.6 development build
+## Changes in 0.1.6
 
-The registry installation table above covers 0.1.4. For 0.1.6, the [Python](../bindings/python/README.md), [Node.js](../bindings/node/README.md) and [Java](../bindings/java/README.md) guides show the new APIs. Use a build from this branch until 0.1.6 is published.
+The [Python](../bindings/python/README.md), [Node.js](../bindings/node/README.md) and [Java](../bindings/java/README.md) guides show how to open a store and search batches of queries.
 
 | Task | Python | Node.js | Java |
 | --- | --- | --- | --- |

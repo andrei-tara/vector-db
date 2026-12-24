@@ -1,12 +1,12 @@
 # Quickstart
 
 Use PyPI for Python, npm for Node.js and Maven Central for Java. Download the CLI from
-the [GitHub release](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4).
+the [GitHub release](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.6).
 Check [delivery status](package-delivery.md) for versions and supported platforms.
 
 Build a searchable help center with two documents. Ask how to restore a database and get back the backup instructions. Vector DB embeds the text locally with Blink-8M and saves it in a collection file. You can disconnect after installation.
 
-For the 0.1.6 development build, see the [complete API examples](../examples/full/README.md). The installation steps below use the published 0.1.4 packages.
+These instructions and the [complete API examples](../examples/full/README.md) use 0.1.6. For version 0.1.4, see the [previous quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md).
 
 ## Install directly
 
@@ -25,7 +25,7 @@ systems, pip automatically selects the native extension. For offline setup,
 see [offline Python installation](#offline-python-installation).
 
 ```sh
-python -m pip install vector-db-py==0.1.4
+python -m pip install vector-db-py==0.1.6
 ```
 
 ### 2. Save as `search_docs.py`
@@ -62,7 +62,7 @@ Use Node.js 18 or newer. Skip `npm init -y` if your project already has a `packa
 
 ```sh
 npm init -y
-npm install @andrei-tara/vector-db@0.1.4
+npm install @andrei-tara/vector-db@0.1.6
 ```
 
 The [npm package](https://www.npmjs.com/package/@andrei-tara/vector-db) includes the native libraries, model and TypeScript declarations. For disconnected machines, see [offline installation](#offline-nodejs-installation).
@@ -99,12 +99,12 @@ node search-docs.cjs
 
 ### 1. Resolve the library from Maven Central
 
-Use JDK 17+ and Gradle 8.13. In an empty directory, create an empty `settings.gradle` and save this as `build.gradle`. Existing projects can use the [Maven XML or Gradle dependency](https://github.com/andrei-tara/vector-db/blob/v0.1.4/bindings/java/README.md#install-from-maven-central) directly.
+Use JDK 17+ and Gradle 8.13. In an empty directory, create an empty `settings.gradle` and save this as `build.gradle`. Existing projects can use the [Maven XML or Gradle dependency](https://github.com/andrei-tara/vector-db/blob/v0.1.6/bindings/java/README.md#install-from-maven-central) directly.
 
 ```groovy
 plugins { id 'application' }
 repositories { mavenCentral() }
-dependencies { implementation 'io.github.andrei-tara:vector-db:0.1.4' }
+dependencies { implementation 'io.github.andrei-tara:vector-db:0.1.6' }
 application { mainClass = 'SearchDocs' }
 ```
 
@@ -137,7 +137,7 @@ public class SearchDocs {
 gradle run
 ```
 
-[Check the result](#understand-the-result) · [Standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4)
+[Check the result](#understand-the-result) · [Standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.6)
 
 ## Understand the result
 
@@ -182,9 +182,9 @@ The second query returns the planner passage. Replace the examples with your own
 
 ## Download Vector DB
 
-Choose the [v0.1.4 release assets](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4)
-for the CLI and offline SDKs. For Node.js 0.1.4, [use npm](#nodejs-and-typescript). For Python 0.1.4, [download the matching PyPI wheel](https://pypi.org/project/vector-db-py/0.1.4/#files).
-For Java 0.1.4, [use Maven Central](#java). The [standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4) includes JNA.
+Choose the [v0.1.6 release assets](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.6)
+for the CLI and offline SDKs. For Node.js 0.1.6, [use npm](#nodejs-and-typescript). For Python 0.1.6, [download the matching PyPI wheel](https://pypi.org/project/vector-db-py/0.1.6/#files).
+For Java 0.1.6, [use Maven Central](#java). The [standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.6) includes JNA.
 
 | Platform | CLI | CPython 3.11+ wheel | Node.js tarball |
 | --- | --- | --- | --- |
@@ -203,19 +203,19 @@ Run `shasum -a 256 FILE` on macOS, `sha256sum FILE` on Linux or
 ### Offline Python installation
 
 On a connected machine with the same OS, architecture and Python version, run
-`python -m pip download --only-binary=:all: --no-deps vector-db-py==0.1.4`.
+`python -m pip download --only-binary=:all: --no-deps vector-db-py==0.1.6`.
 Transfer the verified wheel to the offline machine. From the wheel directory, run the following command.
 
 ```sh
-python -m pip install --no-index --no-deps --find-links=. vector-db-py==0.1.4
+python -m pip install --no-index --no-deps --find-links=. vector-db-py==0.1.6
 ```
 
 ### Offline Node.js installation
 
-Run `npm pack @andrei-tara/vector-db@0.1.4` on a connected machine. Copy the archive to the offline project and run the following command.
+Run `npm pack @andrei-tara/vector-db@0.1.6` on a connected machine. Copy the archive to the offline project and run the following command.
 
 ```sh
-npm install --offline --ignore-scripts --no-audit --no-fund ./andrei-tara-vector-db-0.1.4.tgz
+npm install --offline --ignore-scripts --no-audit --no-fund ./andrei-tara-vector-db-0.1.6.tgz
 ```
 
 Keep the archive for reinstalls. If your project has other dependencies, npm also needs those dependencies cached for offline use.
