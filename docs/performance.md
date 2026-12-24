@@ -5,6 +5,16 @@ snapshot and its graph open across queries. A fresh HNSW process can reuse
 the persisted graph after validating the database log. The measurements below
 separate process startup from query latency.
 
+## v0.1.6 isolated Linux comparison
+
+The [December 24 report](../results/v0.1.6/nest1/README.md) compares v0.1.6
+with v0.1.5 and Faiss on the 50,000-vector DEEP fixture. Repeated direct exact
+searches were 4.5× faster in Python. Sharing a snapshot reduced incremental
+RSS by 87.3% across eight exact readers. The paired tests found no clear
+change in warm HNSW throughput against v0.1.5 at either recall target.
+Python batch writes took 1.82% longer and Java p95 latency increased 2.17%
+at 95% recall. See the [reproduction guide](paired-soak.md#reproduce-the-v016-comparison-on-linux-x64).
+
 ## v0.1.5 isolated Linux comparison
 
 On December 21, 2026, the development build improved median search throughput

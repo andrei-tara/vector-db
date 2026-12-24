@@ -31,6 +31,25 @@ In PowerShell, start the command with `.\vector-db.exe`. The result includes the
 
 ## Performance
 
+### v0.1.6 compared with v0.1.5 and Faiss
+
+On 50,000 DEEP vectors, repeated direct exact searches in Python took **4.23 ms**
+per query, down from 19.05 ms. Eight open exact readers added **19.13 MiB**
+of resident memory, down from 151.09 MiB. Reordered HNSW refresh after 100
+inserts took 37.5% less time. Python batch writes took 1.8% longer.
+
+| Recall@10 target | v0.1.5 QPS | v0.1.6 QPS | Faiss 1.16.1 QPS |
+|---|---:|---:|---:|
+| 95% | 23,784 | 23,470 | 14,429 |
+| 99% | 10,561 | 10,728 | 7,540 |
+
+These are single-query medians from 30 interleaved rounds using the Python
+APIs on one Linux CPU. Both SDKs reached 95.107% and 99.019% recall with
+identical rankings. Faiss reached 95.142% and 99.004% on the same queries.
+
+[Full results, batch queries and raw samples](results/v0.1.6/nest1/README.md) ·
+[Reproduce the comparison](docs/paired-soak.md#reproduce-the-v016-comparison-on-linux-x64)
+
 ### v0.1.5 compared with v0.1.4
 
 All three SDKs handled more queries per second at both recall targets in the December 21 Linux benchmark. Both versions returned the same top ten IDs and distances for all 2,048 queries over 50,000 DEEP vectors of 96 dimensions.

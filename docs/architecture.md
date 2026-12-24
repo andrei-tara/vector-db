@@ -47,15 +47,31 @@ check whether the ID exists before retrying. Tests cover concurrent writers,
 partial-tail recovery, and, on POSIX, a writer interrupted mid-record.
 [Store implementation](../src/store.c) · [CLI tests](../tests/test_cli.py)
 
-Read sessions validate records under the read lock and release it before
-building the graph. An unchanged `refresh()` verifies the log fingerprint
-and keeps the current reader. For exact and original-order HNSW readers, a
-matching prefix allows the reader to extend its arrays with only the new
-frames. Failed refreshes restore the previous row count and fingerprint.
-Reordered readers still build a replacement layout. Where possible the SDK
-maps the newly saved layout and lets the OS reclaim old clean pages. The
-previous snapshot stays usable if refresh fails. Large refreshes can still
-need space for both graphs and the prefix check reads the entire old log.
+## Shared snapshots and refresh
+
+Direct vector searches and metadata lookups check the file identity, size,
+modification time and change time under the database lock. Windows also
+verifies the log fingerprint. The POSIX fast path assumes a local filesystem
+with reliable change times. Silent changes that preserve all of these
+attributes can escape a warm check. A cold metadata lookup validates the
+header and complete frames without retaining vectors. The process caches
+up to 16 recent metadata entries.
+
+Readers with the same path, index mode and row layout can share a validated
+snapshot. Each reader has its own result buffer, search breadth and HNSW
+workspace. The last reader to close or switch snapshots releases the old
+data. A read session pins its snapshot until a successful refresh. Each
+direct search automatically checks for a newer generation. A batch checks
+once and uses the same snapshot for all queries.
+
+Refresh constructs a replacement before switching the reader. When the
+log grows, the engine checks the previous prefix fingerprint and validates
+all new frames. A changed prefix forces full validation. For up to 2,048
+accumulated additions, HNSW refresh can copy the live edges in insertion
+order, extend the graph and defer saving derived sidecars. Larger updates
+use the persistent cache path. Both paths may temporarily hold two graphs
+and read the entire old log. Failed refreshes leave the pinned data intact.
+The writer still syncs the vector log before reporting success.
 
 ## HNSW distance scoring
 
