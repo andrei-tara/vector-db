@@ -54,7 +54,7 @@ typedef enum { CLOSEST_FIRST, FARTHEST_FIRST } HeapDirection;
 #endif
 
 struct VdbSearchWorkspace {
-    uint32_t *visited;
+    void *visited;
     size_t capacity;
     uint32_t generation;
     Heap frontier;
@@ -184,10 +184,30 @@ HEAP_INLINE Candidate heap_pop(Heap *heap, const DistanceOrder *order,
     return first;
 }
 
+/* Small indexes can keep the visit marks close to the CPU. Bound a byte
+ * generation reset to 64 KiB. Larger indexes keep their 32-bit generation
+ * so a long-running reader avoids frequent full-index clears. */
+enum { BYTE_MARK_LIMIT = 65536 };
+
+HEAP_INLINE bool visit(VdbSearchWorkspace *search, size_t row)
+{
+    if (search->capacity <= BYTE_MARK_LIMIT) {
+        uint8_t *marks = search->visited;
+        bool fresh = marks[row] != (uint8_t)search->generation;
+        marks[row] = (uint8_t)search->generation;
+        return fresh;
+    }
+    uint32_t *marks = search->visited;
+    bool fresh = marks[row] != search->generation;
+    marks[row] = search->generation;
+    return fresh;
+}
+
 static void advance_visited(VdbSearchWorkspace *search)
 {
-    if (++search->generation == 0) {
-        memset(search->visited, 0, search->capacity * sizeof(*search->visited));
+    bool small = search->capacity <= BYTE_MARK_LIMIT;
+    if (++search->generation == 0 || (small && search->generation > UINT8_MAX)) {
+        memset(search->visited, 0, search->capacity * (small ? 1 : sizeof(uint32_t)));
         search->generation = 1;
     }
 }
@@ -195,12 +215,9 @@ static void advance_visited(VdbSearchWorkspace *search)
 static bool search_init(VdbSearchWorkspace *search, size_t count)
 {
     *search = (VdbSearchWorkspace){.capacity = count};
-    if (count > SIZE_MAX / sizeof(*search->visited)) {
-        return false;
-    }
-    if (count != 0) {
-        search->visited = calloc(count, sizeof(*search->visited));
-    }
+    size_t width = count <= BYTE_MARK_LIMIT ? 1 : sizeof(uint32_t);
+    if (count > SIZE_MAX / width) return false;
+    if (count != 0) search->visited = calloc(count, width);
     return count == 0 || search->visited != NULL;
 }
 
@@ -309,7 +326,17 @@ static size_t greedy_descent(
             float estimates[BASE_DEGREE];
             for (size_t i = 0; i < degree; ++i) {
                 rows[i] = neighbor_row(links, i);
-                __builtin_prefetch(vector_at(graph, rows[i]), 0, 1);
+                const float *v = vector_at(graph, rows[i]);
+                __builtin_prefetch(v, 0, 1);
+                if (dimensions == SIMD_NARROW_DIMENSIONS) {
+                    /* Upper layers score every neighbor. Request the remaining
+                     * cache lines before starting the first distance chain. */
+                    __builtin_prefetch(v + 16, 0, 3);
+                    __builtin_prefetch(v + 32, 0, 3);
+                    __builtin_prefetch(v + 48, 0, 3);
+                    __builtin_prefetch(v + 64, 0, 3);
+                    __builtin_prefetch(v + 80, 0, 3);
+                }
             }
             order->score(query, graph->data->vectors, dimensions, rows, degree, estimates);
             for (size_t i = 0; i < degree; ++i) {
@@ -451,8 +478,7 @@ static inline __attribute__((always_inline)) bool score_query_neighbors(
     for (size_t i = 0; i < degree; ++i) {
         size_t row = neighbor_row(links, i);
         rows[count] = row;
-        count += search->visited[row] != search->generation;
-        search->visited[row] = search->generation;
+        count += visit(search, row);
     }
 #if VDB_X86_HNSW
     float estimates[BASE_DEGREE];
@@ -528,7 +554,7 @@ static size_t search_shortlist(const VdbGraph *graph, VdbSearchWorkspace *search
     list.items[0] = (ShortCandidate){.row = (uint32_t)entry, .bounds = initial.bounds};
     list.count = 1;
     list.next = 0;
-    search->visited[entry] = search->generation;
+    visit(search, entry);
     while (list.next < list.count) {
         ShortCandidate *current = &list.items[list.next++];
         current->expanded = true;
@@ -584,7 +610,7 @@ static bool search_layer(
     advance_visited(search);
 
     Candidate start = query_candidate(graph, query, entry, order);
-    search->visited[entry] = search->generation;
+    visit(search, entry);
     if (!heap_push(&search->frontier, start, order, CLOSEST_FIRST) ||
         !heap_push(&search->nearest, start, order, FARTHEST_FIRST)) {
         return false;
@@ -620,10 +646,9 @@ static bool search_layer(
 #endif
         for (size_t i = 0; i < degree; ++i) {
             size_t row = neighbor_row(links, i);
-            if (search->visited[row] == search->generation) {
+            if (!visit(search, row)) {
                 continue;
             }
-            search->visited[row] = search->generation;
             if (vdb_distance_exceeds_cutoff(query, vector_at(graph, row), dimensions,
                                             block_size, cutoff)) {
                 continue;

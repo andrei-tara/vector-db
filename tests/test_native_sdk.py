@@ -195,6 +195,15 @@ with open(sys.argv[1], 'rb+') as f:
                     proc.stdin.close()
                 blocked.result(timeout=5)
 
+    def test_session_survives_visited_marker_wrap(self):
+        self.db.add_batch(range(400), [[i, 0] for i in range(400)])
+        with self.db.read_session(ef=34, reorder_graph=True) as reader:
+            # 255 distinct generations followed by two complete resets.
+            queries = [[(i * 31) % 400, 0] for i in range(255)]
+            first = reader.search_batch(queries, k=10)
+            for _ in range(2):
+                self.assertEqual(reader.search_batch(queries, k=10), first)
+
     def test_rare_tag_fallback_uses_pinned_snapshot(self):
         self.db.add_batch(range(128), [[i, 0] for i in range(128)],
                           tags=[int(i >= 124) for i in range(128)])

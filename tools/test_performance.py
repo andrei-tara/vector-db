@@ -54,7 +54,7 @@ class PerformanceTest(unittest.TestCase):
         self.assertTrue(self.failed())
 
     def test_consistency_threshold(self):
-        group = [r for r in self.rows if r['ef'] == 96 and r['mode'] == 'mixed']
+        group = [r for r in self.rows if r['ef'] == 96 and r['mode'] == 'warm']
         for i, row in enumerate(group):
             row['candidate']['qps'] = row['baseline']['qps'] * (.8 if i < 35 else 1)
         self.assertFalse(self.failed())
@@ -75,6 +75,26 @@ class PerformanceTest(unittest.TestCase):
         self.batch['node'][1][0] = float('nan')
         with self.assertRaises(ValueError):
             self.failed()
+
+    def test_incomplete_windows(self):
+        for mode, key, bad in [('warm', 'inserts', 8), ('mixed', 'inserts', 0),
+                               ('mixed', 'inserts', 8), ('mixed', 'inserts', 17),
+                               ('mixed', 'queries', 0), ('warm', 'queries', 1),
+                               ('mixed', 'queries', None), ('mixed', 'queries', 4096)]:
+            for side in ('baseline', 'candidate'):
+                sample = next(row[side] for row in self.rows if row['mode'] == mode)
+                old = sample.pop(key)
+                if bad is not None:
+                    sample[key] = bad
+                with self.subTest(mode=mode, key=key, value=bad, side=side), self.assertRaises(ValueError):
+                    self.failed()
+                sample[key] = old
+
+    def test_writer_slowdown(self):
+        for row in self.rows:
+            if row['mode'] == 'mixed':
+                row['candidate']['inserts'] = 16
+        self.assertTrue(self.failed())
 
     def test_low_recall(self):
         self.audit['audit']['96']['recall'] = .98

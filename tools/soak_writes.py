@@ -161,6 +161,7 @@ def main():
                 assert all(len(set(ids)) == 10 and max(ids) <= 50000 for ids in found)
                 if score < (.95 if ef == 34 else .99):
                     emit(event="recall_below_target", ef=ef, recall=score)
+                    raise RuntimeError(f"ef={ef} recall fell below target at {rows} rows")
         audit()
         while time.monotonic()-started < args.seconds:
             tick = time.monotonic()

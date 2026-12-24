@@ -69,6 +69,20 @@ def report(root):
     print(*tails, sep='\n')
 
 
+    extended = root / "extended/java.jsonl"
+    if extended.exists():
+        rows = list(map(json.loads, extended.read_text().splitlines()))
+        if len(rows) != 480 or any(r["language"] != "java" for r in rows):
+            raise ValueError("Unexpected Java measurements")
+        print("\n| Java extended | Median p95 µs | Paired time change (95% interval) |")
+        print("|---|---:|---:|")
+        for ef in (34, 96):
+            group = [r for r in rows if r["ef"] == ef]
+            if sorted(r["round"] for r in group) != list(range(240)):
+                raise ValueError("Incomplete extended Java run")
+            values, change = summarize([(r["baseline"]["p95_us"], r["candidate"]["p95_us"]) for r in group])
+            print(f"| ef={ef} | {values} | {change} |")
+
     if (root / "faiss.jsonl").exists() or (root / "direct.jsonl").exists():
         report_extra(root, audit)
 
@@ -78,7 +92,7 @@ def report_extra(root, audit):
     engines = header["audits"]
     if engines["old"] != engines["new"] or len(trials) != 60:
         raise ValueError("Different SDK results or missing trials")
-    print("\n| Recall target | SDK recall | Faiss recall (ef) | v0.1.5 | v0.1.6 | Faiss | v0.1.6 batch | Faiss batch |")
+    print("\n| Recall target | SDK recall | Faiss recall (ef) | Baseline | Candidate | Faiss | Candidate batch | Faiss batch |")
     print("|---|---:|---:|---:|---:|---:|---:|---:|")
     for ef, target in [(34, .95), (96, .99)]:
         index = engines["faiss"]["settings"][str(ef)]
@@ -108,7 +122,7 @@ def report_extra(root, audit):
         values, change = summarize([(t["old"][key], t["new"][key]) for t in trials])
         print(f"| {label} | {values} | {change} |")
     values, change = summarize([(t["new"]["session_us"], t["new"]["batch_us"]) for t in trials])
-    print(f"| v0.1.6 pinned single → direct batch, per query | {values} | {change} |")
+    print(f"| Candidate pinned single → direct batch, per query | {values} | {change} |")
     rss = []
     for name in ("old", "new"):
         samples = [s["readers_kib"] - s["before_kib"] for s in header["rss"][name]]
