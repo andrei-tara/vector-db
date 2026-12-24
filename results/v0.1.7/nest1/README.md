@@ -59,7 +59,7 @@ For this tag, exact search was the fastest option that filled all three slots. T
 
 ## Endurance
 
-The separate 43,200-second trial started at 13:58 UTC on 24 December. At the first checkpoint each version had 57,208 rows, 230,656 searches and matching digests at both targets. The preliminary build was stopped before this trial. Both preliminary stores reopened with 56,488 complete rows and zero trailing bytes. The final trial counts only time on the measured candidate.
+The [interrupted comparison](endurance/interrupted/README.md) completed six hours of checkpoints on 24 December before the services stopped. Both stores reopened with 224,736 rows and no partial bytes. The fresh comparison started at 22:10 UTC in separate containers for each pair. The preliminary build was stopped before either run. Both preliminary stores reopened with 56,488 complete rows and zero trailing bytes. The final trial counts only uninterrupted time on the measured candidate.
 
 ## Isolation and interpretation
 
