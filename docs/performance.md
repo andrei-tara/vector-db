@@ -7,23 +7,26 @@ separate process startup from query latency.
 
 ## v0.1.6 isolated Linux comparison
 
-The [nest1 rerun](../results/v0.1.6/nest1-bindings/README.md) compares
-v0.1.6 (`59dc115`) with v0.1.5 and Faiss 1.16.1 on 50,000 DEEP vectors.
-Python writes of 512 float32 rows took 32.78% less time with one sync per
-batch. Java p95 fell 4.85% at 95% recall. At 99% recall the 48-pair estimate
-was −1.29%, with a 95% interval from −4.07% to +1.15%. A separate run of
-240 pairs per setting measured lower Java p95 at both targets. The paired
-reductions were 5.79% at 95% recall and 3.01% at 99% recall.
+The [nest1 rerun](../results/v0.1.6/nest1-mixed/README.md) compares
+v0.1.6 (`90acbbd`) with v0.1.5 and Faiss 1.16.1 on 50,000 DEEP vectors.
+While the HNSW reader scores one row, it prefetches the graph links and
+metadata for the next likely row. A closer match can still take priority.
 
-Single-query throughput through the Python API was 1.65× Faiss at 95%
-recall and 1.50× at 99%. Against v0.1.5, short Python search windows with
-concurrent writes lost 2.19% throughput at 99% recall. The longer mixed
-windows showed no clear difference. Repeated direct exact searches were
-4.55× faster, eight exact readers used 87.3% less incremental resident memory
-and reordered refresh took 36.5% less time after 100 inserts.
+Against v0.1.5, mixed Python search throughput improved 7.36% at 95%
+recall and 8.81% at 99% recall in 96 short pairs. In 12 sustained pairs
+per target, it rose 10.82% and 11.34%, respectively. At 99% recall both
+writers completed about 455 synced batches per second in the short trials.
+A separate batch test showed a 30.75% reduction in time to write 512 rows.
+
+Single-query throughput without writes was 1.71× Faiss at 95% recall
+and 1.63× at 99%. In the 240-pair Java run, p95 fell 10.26% and 10.03%
+against v0.1.5. Repeated Python direct exact searches were 4.56× faster.
+Eight exact readers used 87.4% less incremental resident memory and
+reordered refresh took 33.11% less time after 100 inserts.
 
 [Reproduction guide](paired-soak.md#reproduce-the-v016-comparison-on-linux-x64) ·
-[Original run before the binding changes](../results/v0.1.6/nest1/README.md)
+[Previous binding results](../results/v0.1.6/nest1-bindings/README.md) ·
+[Original comparison](../results/v0.1.6/nest1/README.md)
 
 ## v0.1.5 isolated Linux comparison
 

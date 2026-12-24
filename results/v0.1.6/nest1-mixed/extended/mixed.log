@@ -1,0 +1,35 @@
+Physical host preflight passed 32 /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/run-p2519026-i2525396.scope
+core scheduling 801303197 siblings {32, 14}
+{'wall': 11046932569, 'some': 321, 'pressure': 17, 'usage': 45264, 'throttled': 0, 'forceidle': 0, 'runqueue': [47638503, 102992, 20], 'swap': 0, 'faults': 0, 'mem': 6479872, 'limit': 0}
+memory.min 2147483648
+memory.max 2147483648
+memory.swap.max 0
+cpu.stat usage_usec 46002
+user_usec 38961
+system_usec 7041
+nice_usec 0
+core_sched.force_idle_usec 0
+START extended/mixed.jsonl Thu Dec 24 11:50:20 2026
+core-scheduled parent 2519109 32 801303197
+verified 2519026
+verified 2519109
+verified 2519130
+verified 2519131
+END extended/mixed.jsonl {'wall': 11102296354, 'some': 13840754, 'pressure': 372063, 'usage': 55038477, 'throttled': 0, 'forceidle': 0, 'runqueue': [49317684, 1305206, 23], 'swap': 0, 'faults': 0, 'mem': 6852608, 'limit': 0} pressure 0.0067200949309185595
+memory.peak 424767488
+memory.events low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+sock_throttled 0
+memory.swap.peak 0
+memory.pressure some avg10=0.00 avg60=0.00 avg300=0.00 total=0
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+cpu.stat usage_usec 55038477
+user_usec 54238935
+system_usec 799542
+nice_usec 0
+core_sched.force_idle_usec 0
+PASS

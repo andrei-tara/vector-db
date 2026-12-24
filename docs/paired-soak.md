@@ -108,10 +108,10 @@ Python trials. Review the sustained and other client results separately.
 
 Follow the [v0.1.5 procedure](#reproduce-the-v015-comparison-on-linux-x64)
 with baseline `c54e8340f4f0a72a105789e64830a562f6aad6dd` and the v0.1.6
-candidate (`59dc115` for the binding rerun). Keep the same fixture, CPU
-affinity, private core scheduling group and memory limits for the additional
-trials. Use a Python environment
-with NumPy and `faiss-cpu==1.16.1`. Set OpenMP and BLAS to one thread.
+candidate (`90acbbd` for the mixed workload rerun). Keep the same fixture,
+CPU affinity, private core scheduling group and memory limits for each
+trial. Use a Python environment with NumPy and `faiss-cpu==1.16.1`. Set
+OpenMP and BLAS to one thread.
 
 ```sh
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
@@ -140,3 +140,26 @@ fresh scope under the same limits and save the output in `extended/java.jsonl`.
 Keep these samples separate from `clients.jsonl`. For each ef, use
 `summarize` in `tools/clients/report.py` on the 240 pairs of baseline and
 candidate `p95_us` values in round order.
+
+### Isolate the HNSW prefetch change
+
+Build the previous v0.1.6 commit `59dc115` in a third directory called
+`prior` with the same flags. For the independent checks, run the following
+commands sequentially under the same isolation settings. Keep the previous
+build in its own directory so its Python extension resolves the matching
+shared library. Keep the main 96-pair trial against v0.1.5 unchanged.
+
+```sh
+mkdir -p control extended
+python work/tools/bench_mixed.py data --baseline old/python --candidate prior/python \
+  --rounds 40 --mixed-only > control/recheck.jsonl
+python work/tools/bench_mixed.py data --baseline prior/python --candidate new/python \
+  --rounds 96 --mixed-only > extended/mixed.jsonl
+```
+
+Compare the `audit` objects with the main trial. Group each file by ef and
+use `summarize` on the pairs of baseline and candidate QPS in round order.
+For an estimate of the writer's activity, divide inserts by eight and
+multiply by QPS divided by query count. The first batch precedes the timer
+and the last may finish after it stops. Treat this as a check on concurrent
+load. Use the separate write benchmark for batch latency.

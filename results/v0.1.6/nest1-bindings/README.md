@@ -1,5 +1,8 @@
 # Python batch writes and Java search latency in v0.1.6
 
+The [follow-up HNSW comparison](../nest1-mixed/README.md) measures the
+effect of prefetching on Python searches during concurrent writes.
+
 On December 24, 2026, we reran the nest1 comparison with v0.1.5 (`c54e834`)
 and the updated v0.1.6 bindings (`59dc115`). The native SDK binaries for both
 versions matched their counterparts in the [original run](../nest1/README.md)

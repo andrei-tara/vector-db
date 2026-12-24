@@ -33,24 +33,23 @@ In PowerShell, start the command with `.\vector-db.exe`. The result includes the
 
 ### v0.1.6 compared with v0.1.5 and Faiss
 
-In the nest1 rerun, Python took **32.78% less time** to write 512 float32
-rows per batch, with one sync per batch. In a separate check with 240 pairs
-per target, Java p95 search latency fell **5.79% at 95% recall** and
-**3.01% at 99% recall**. Repeated direct exact queries in Python took
-3.91 ms, down from 17.82 ms. Eight open exact readers added 19.13 MiB of
-resident memory, down from 151.16 MiB.
+At 99% recall, Python searches during concurrent writes gained **8.81%**
+throughput in short trials and **11.34%** in sustained trials against
+v0.1.5. Short-window p95 fell 8.97%. Both writers synced about 455 batches
+per second. Writing 512 float32 rows per batch took **30.75% less time**
+in a separate test, with one sync per batch.
 
 | Recall@10 target | v0.1.5 QPS | v0.1.6 QPS | Faiss 1.16.1 QPS |
 |---|---:|---:|---:|
-| 95% | 26,038 | 25,504 | 15,474 |
-| 99% | 11,373 | 11,664 | 7,795 |
+| 95% | 26,105 | 27,775 | 16,206 |
+| 99% | 12,113 | 13,630 | 8,353 |
 
-These are median single-query rates across 30 interleaved rounds on one
-Linux CPU using the Python APIs. Both SDKs reached 95.107% and 99.019%
-recall with identical rankings on 50,000 DEEP vectors. Faiss reached
-95.142% and 99.004% on the same queries.
+These are median single-query rates without writes across 30 interleaved
+rounds on one Linux CPU using the Python APIs. Both SDKs reached 95.107%
+and 99.019% recall with identical rankings on 50,000 DEEP vectors. Faiss
+reached 95.142% and 99.004% on the same queries.
 
-[Full results and raw samples](results/v0.1.6/nest1-bindings/README.md) ·
+[Full results and raw samples](results/v0.1.6/nest1-mixed/README.md) ·
 [Reproduce the comparison](docs/paired-soak.md#reproduce-the-v016-comparison-on-linux-x64)
 
 ### v0.1.5 compared with v0.1.4
