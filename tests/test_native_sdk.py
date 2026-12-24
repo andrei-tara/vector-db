@@ -6,6 +6,7 @@ from dataclasses import asdict, FrozenInstanceError
 import os
 import pickle
 from pathlib import Path
+from random import Random
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -430,6 +431,33 @@ with open(sys.argv[1], 'rb+') as f:
                         for k, tag in ((3, None), (4, None), (10, None), (96, None), (96, 1)):
                             self.assertEqual(graph.search(vector, k=k, tag=tag),
                                              exact.search(vector, k=k, tag=tag))
+
+    def test_shortlist_expansion_order_matches_heap(self) -> None:
+        # Zero padding preserves the graph and exact distances while selecting
+        # the SIMD shortlist instead of the scalar heap. Exercise evictions and
+        # insertions before the next unexpanded row in both graph layouts.
+        rng = Random(7)
+        rows = [[rng.randrange(-4, 5) for _ in range(12)] for _ in range(310)]
+        ids = range(300)
+        tags = [i % 3 for i in ids]
+
+        def searches(dimensions: int) -> list[list[SearchHit]]:
+            vectors = [row + [0] * (dimensions - len(row)) for row in rows]
+            hits = []
+            with VectorDB.open(self.path.with_suffix(f".{dimensions}"), dimensions=dimensions) as db:
+                db.add_batch(ids, vectors[:300], tags=tags)
+                for reorder in (False, True):
+                    for ef in (1, 3, 34, 64, 96, 256):
+                        with db.read_session(ef=ef, reorder_graph=reorder) as reader:
+                            for query in vectors[300:]:
+                                hits.append(reader.search(query, k=ef))
+                                hits.append(reader.search(query, k=min(10, ef), tag=1))
+            return hits
+
+        expected = searches(12)
+        for dimensions in (96, 256):
+            with self.subTest(dimensions=dimensions):
+                self.assertEqual(searches(dimensions), expected)
 
     def test_graph_distance_reduction_covers_all_lanes(self):
         # Each run puts a different coordinate in the leading SIMD block.

@@ -531,10 +531,19 @@ static size_t search_shortlist(const VdbGraph *graph, VdbSearchWorkspace *search
     search->visited[entry] = search->generation;
     while (list.next < list.count) {
         ShortCandidate *current = &list.items[list.next++];
-        if (current->expanded) {
-            continue;
-        }
         current->expanded = true;
+        /* Fetch the next unexpanded row while scoring this one. If a new
+         * neighbor ranks ahead of it, shortlist_insert rewinds the cursor. */
+        while (list.next < list.count && list.items[list.next].expanded) {
+            ++list.next;
+        }
+        if (list.next < list.count) {
+            size_t next = list.items[list.next].row;
+            const uint32_t *next_links = neighbors_at(graph, next, 0, false).words;
+            __builtin_prefetch(graph->nodes + next, 0, 1);
+            __builtin_prefetch(next_links, 0, 1);
+            __builtin_prefetch(next_links + BASE_DEGREE - 1, 0, 1);
+        }
         size_t row = current->row;
         NeighborList links = neighbors_at(graph, row, 0, false);
         size_t degree = graph->nodes[row].degrees[0];
