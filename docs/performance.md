@@ -62,8 +62,9 @@ unchanged in short trials (−0.20%, interval −1.97% to +1.03%).
 The two runs used CPU 27 with private core scheduling, a 2 GiB cgroup
 minimum and limit and no swap. The rest of the host and storage were shared.
 These results cover one x86-64 CPU and 96-dimensional vectors. The sustained
-windows lasted at least five seconds each. Longer endurance and power-loss
-tests remain separate release checks.
+windows lasted at least five seconds each. Both builds later completed a separate
+[12-hour endurance comparison](../results/v0.1.5/nest1/endurance/README.md).
+Physical power interruption remains untested.
 
 [Full paired results, tail latencies and raw samples](../results/v0.1.5/nest1/README.md) ·
 [Reproduction guide](paired-soak.md#reproduce-the-v015-comparison-on-linux-x64)
