@@ -108,8 +108,9 @@ Python trials. Review the sustained and other client results separately.
 
 Follow the [v0.1.5 procedure](#reproduce-the-v015-comparison-on-linux-x64)
 with baseline `c54e8340f4f0a72a105789e64830a562f6aad6dd` and the v0.1.6
-candidate. Keep the same fixture, CPU affinity, private core scheduling
-group and memory limits for the additional trials. Use a Python environment
+candidate (`59dc115` for the binding rerun). Keep the same fixture, CPU
+affinity, private core scheduling group and memory limits for the additional
+trials. Use a Python environment
 with NumPy and `faiss-cpu==1.16.1`. Set OpenMP and BLAS to one thread.
 
 ```sh
@@ -131,3 +132,11 @@ types, Python hit objects for Vector DB and NumPy arrays for Faiss.
 The direct API test measures 16 paired rounds of 16 queries after warm-up.
 It checks exact hits and compares incremental resident memory for eight
 simultaneously open exact readers in five fresh processes per build.
+
+For the separate Java latency check, copy `compare.py` alongside the original
+in `work/tools/clients/`. In the copy, change `range(-6, 48)` to
+`range(-6, 240)` and the language tuple to `('java',)`. Run the copy in a
+fresh scope under the same limits and save the output in `extended/java.jsonl`.
+Keep these samples separate from `clients.jsonl`. For each ef, use
+`summarize` in `tools/clients/report.py` on the 240 pairs of baseline and
+candidate `p95_us` values in round order.

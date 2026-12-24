@@ -1,5 +1,8 @@
 # v0.1.6 search, memory and durability measurements
 
+See the [follow-up comparison](../nest1-bindings/README.md) for results after
+the Python and Java binding changes.
+
 On December 24, 2026, we compared the v0.1.6 development build (`eb87f2f`)
 with v0.1.5 (`c54e834`) and Faiss 1.16.1 on nest1. The fixture contains
 50,000 DEEP vectors of 96 dimensions and 2,048 queries with exact top-ten IDs.

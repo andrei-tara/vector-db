@@ -7,13 +7,23 @@ separate process startup from query latency.
 
 ## v0.1.6 isolated Linux comparison
 
-The [December 24 report](../results/v0.1.6/nest1/README.md) compares v0.1.6
-with v0.1.5 and Faiss on the 50,000-vector DEEP fixture. Repeated direct exact
-searches were 4.5× faster in Python. Sharing a snapshot reduced incremental
-RSS by 87.3% across eight exact readers. The paired tests found no clear
-change in warm HNSW throughput against v0.1.5 at either recall target.
-Python batch writes took 1.82% longer and Java p95 latency increased 2.17%
-at 95% recall. See the [reproduction guide](paired-soak.md#reproduce-the-v016-comparison-on-linux-x64).
+The [nest1 rerun](../results/v0.1.6/nest1-bindings/README.md) compares
+v0.1.6 (`59dc115`) with v0.1.5 and Faiss 1.16.1 on 50,000 DEEP vectors.
+Python writes of 512 float32 rows took 32.78% less time with one sync per
+batch. Java p95 fell 4.85% at 95% recall. At 99% recall the 48-pair estimate
+was −1.29%, with a 95% interval from −4.07% to +1.15%. A separate run of
+240 pairs per setting measured lower Java p95 at both targets. The paired
+reductions were 5.79% at 95% recall and 3.01% at 99% recall.
+
+Single-query throughput through the Python API was 1.65× Faiss at 95%
+recall and 1.50× at 99%. Against v0.1.5, short Python search windows with
+concurrent writes lost 2.19% throughput at 99% recall. The longer mixed
+windows showed no clear difference. Repeated direct exact searches were
+4.55× faster, eight exact readers used 87.3% less incremental resident memory
+and reordered refresh took 36.5% less time after 100 inserts.
+
+[Reproduction guide](paired-soak.md#reproduce-the-v016-comparison-on-linux-x64) ·
+[Original run before the binding changes](../results/v0.1.6/nest1/README.md)
 
 ## v0.1.5 isolated Linux comparison
 
