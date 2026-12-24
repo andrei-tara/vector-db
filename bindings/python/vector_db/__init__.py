@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from array import array
+from collections.abc import Iterable
 import ctypes as C
 from dataclasses import dataclass
 from importlib import import_module
@@ -133,7 +134,21 @@ def _float_buffer(values):
     return view if view.format == "f" and view.c_contiguous else array("f", values)
 
 
-def _batch_vectors(vectors, count):
+def _batch_vectors(
+    vectors: Iterable[Iterable[float]] | memoryview, count: int
+) -> tuple[array | memoryview, int]:
+    # A list of float32 slices can be packed in one allocation. Validate
+    # each shape first so two ragged rows cannot masquerade as a matrix.
+    if type(vectors) in (list, tuple) and vectors and type(vectors[0]) is memoryview:
+        width = len(vectors[0]) if vectors[0].ndim == 1 else 0
+        if width and len(vectors) == count:
+            for row in vectors:
+                if (type(row) is not memoryview or row.ndim != 1 or row.format != "f"
+                        or not row.c_contiguous or len(row) != width):
+                    break
+            else:
+                return memoryview(bytearray().join(vectors)).cast("f"), width
+
     # Borrow aligned, contiguous row-major float32 matrices for the
     # synchronous call. Keep a strong buffer export until sync completes.
     try:

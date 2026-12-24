@@ -50,6 +50,27 @@ class NativeSDKTests(unittest.TestCase):
             for key, coords in enumerate(([1, 2], [3, 4], [1, 3]), 1):
                 self.assertEqual(reader.search(coords, k=1), [SearchHit(key, 0)])
 
+    def test_batch_views_match_matrix_writes_and_reject_malformed_rows(self) -> None:
+        values = array("f", [i / 7 for i in range(1024)])
+        view = memoryview(values)
+        rows = [view[i:i+2].toreadonly() for i in range(0, len(view), 2)]
+        self.db.add_batch(range(512), rows, tags=range(512))
+        other = self.path.with_suffix(".matrix")
+        with VectorDB.open(other, dimensions=2) as db:
+            db.add_batch(range(512), view.cast("B").cast("f", (512, 2)), tags=range(512))
+        saved = self.path.read_bytes()
+        self.assertEqual(saved, other.read_bytes())
+        self.assertEqual(self.db.search_batch(tuple(rows[:2]), k=1),
+                         [[SearchHit(0, 0)], [SearchHit(1, 0)]])
+        for invalid in ([rows[0], view[:1]], [view[:3], view[:1]], [view[:0], view[:0]],
+                        [rows[0], memoryview(array("f", [1, float("nan")]))]):
+            with self.assertRaises((ValueError, VectorDBError)):
+                self.db.add_batch([512, 513], invalid)
+            self.assertEqual(saved, self.path.read_bytes())
+        # A row with another format must be converted by value.
+        self.db.add_batch([512, 513], (rows[0], memoryview(array("i", [9, 20]))))
+        self.assertEqual(self.db.search([9, 20], k=1), [SearchHit(513, 0)])
+
     def test_batch_integer_bounds_and_iterators(self):
         for ids, tags in [([-1], [0]), ([2**64], [0]), ([0], [-1]), ([0], [2**32])]:
             with self.assertRaises(ValueError):
@@ -488,11 +509,13 @@ with open(sys.argv[1], 'rb+') as f:
         self.assertEqual(self.db.info.records, 1)
         self.assertEqual(self.db.search([2, 3], k=1)[0].id, 1)
         child = """
+from array import array
 import os, sys
 from vector_db import VectorDB
 db = VectorDB.open(sys.argv[1])
 reader = db.read_session(ef=34, reorder_graph=True)
-db.add_batch([2, 3], [[2, 3], [4, 5]])
+values = memoryview(array("f", [2, 3, 4, 5]))
+db.add_batch([2, 3], [values[:2], values[2:]])
 reader.refresh()
 os._exit(0)
 """

@@ -80,6 +80,24 @@ public class Smoke {
             assert reader.search(query, 2, 9).isEmpty();
             assert first.equals(java.util.List.of(new VectorDB.SearchHit(1, 0)));
         }
+        try (var store = VectorDB.open(dir.resolve("results.vdb"), 2);
+             var reader = store.readSession(34, true)) {
+            assert reader.search(query, 10).isEmpty();
+            store.add(-1L, query, -1);
+            store.add(0, new float[]{2, 3}, 4);
+            reader.refresh();
+            var saved = reader.search(query, 1);
+            assert saved.equals(java.util.List.of(new VectorDB.SearchHit(-1L, 0)));
+            assert reader.search(query, Integer.MAX_VALUE).get(1).equals(new VectorDB.SearchHit(0, 2));
+            assert reader.search(query, 10, 4).size() == 1;
+            assert reader.search(query, 10, 8).isEmpty();
+            assert reader.search(query, 10, -1).equals(saved);
+            try {
+                reader.search(new float[]{Float.NaN, 0});
+                throw new AssertionError("Non-finite vector accepted");
+            } catch (IllegalStateException expected) {}
+            assert reader.search(query, 1).equals(saved);
+        }
         var cached = db.readSession(32, true);
         try (cached) {
             assert cached.search(query, 1).get(0).id() == 1;

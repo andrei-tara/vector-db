@@ -4,6 +4,8 @@ import com.sun.jna.*;
 import com.sun.jna.ptr.*;
 import java.lang.ref.Cleaner;
 import java.lang.ref.Reference;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -287,7 +289,8 @@ public final class VectorDB implements AutoCloseable {
     /** Read a stable snapshot. Call {@link #refresh()} to see subsequent writes. */
     public static final class ReadSession implements AutoCloseable {
         private static final int HIT_BYTES = 16;
-        private final LongByReference written = new LongByReference();
+        private final long[] written = new long[1];
+        private ByteBuffer view;
         private Pointer handle;
         private DatabaseInfo snapshot;
         private Memory results;
@@ -354,15 +357,26 @@ public final class VectorDB implements AutoCloseable {
             long bytes = HIT_BYTES * Math.max(1L, Math.min(k, snapshot.records()));
             if (results == null || results.size() < bytes) {
                 Memory larger = new Memory(bytes);
+                // A direct view avoids a JNA call for each result field. Memory
+                // also supports large buffers beyond ByteBuffer's int limit.
+                ByteBuffer next = bytes <= Integer.MAX_VALUE
+                        ? larger.getByteBuffer(0, bytes).order(ByteOrder.nativeOrder()) : null;
                 if (results != null) results.close();
                 results = larger;
+                view = next;
             }
-            check(API.vdb_sdk_search(handle, query, query.length, k, filter(tag), results, written));
-            int count = Math.toIntExact(written.getValue());
+            check(Search.vdb_sdk_search(handle, query, query.length, k,
+                                        tag == null ? null : new int[]{tag}, results, written));
+            int count = Math.toIntExact(written[0]);
             var hits = new ArrayList<SearchHit>(count);
             for (int i = 0; i < count; i++) {
-                long offset = (long) i * HIT_BYTES;
-                hits.add(new SearchHit(results.getLong(offset), results.getDouble(offset + 8)));
+                if (view != null) {
+                    int offset = i * HIT_BYTES;
+                    hits.add(new SearchHit(view.getLong(offset), view.getDouble(offset + 8)));
+                } else {
+                    long offset = (long) i * HIT_BYTES;
+                    hits.add(new SearchHit(results.getLong(offset), results.getDouble(offset + 8)));
+                }
             }
             return hits;
         }
@@ -419,6 +433,7 @@ public final class VectorDB implements AutoCloseable {
             handle = null;
             snapshot = null;
             if (results != null) results.close();
+            view = null;
             results = null;
         }
     }

@@ -3,6 +3,7 @@ package io.github.andrei_tara.vectordb;
 import com.sun.jna.*;
 import com.sun.jna.ptr.*;
 import java.io.*;
+import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.util.Map;
 
@@ -25,6 +26,9 @@ interface Engine extends Library {
             File file = Native.extractFromResourcePath("/native/" + resource, Engine.class.getClassLoader());
             Engine api = Native.load(file.getAbsolutePath(), Engine.class, Map.of(OPTION_STRING_ENCODING, "UTF-8"));
             if (api.vdb_sdk_abi_version() != 1) throw new UnsatisfiedLinkError("Incompatible Vector DB ABI");
+            // Bind the hot call directly to the same loaded SDK that owns the reader.
+            var handler = (Library.Handler) Proxy.getInvocationHandler(api);
+            Native.register(Search.class, handler.getNativeLibrary());
             return api;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -58,8 +62,11 @@ interface Engine extends Library {
                              IntByReference tag, Pointer results, long[] written);
     int vdb_sdk_info(Pointer reader, Pointer info);
     int vdb_sdk_refresh(Pointer reader);
-    int vdb_sdk_search(Pointer reader, float[] query, long dimensions, long k,
-                       IntByReference tag, Pointer results, LongByReference written);
+    final class Search {
+        private Search() {}
+        static native int vdb_sdk_search(Pointer reader, float[] query, long dimensions, long k,
+                                         int[] tag, Pointer results, long[] written);
+    }
     void vdb_sdk_close(Pointer reader);
     int vdb_collection_open(String path, long chunkTokens, PointerByReference out);
     int vdb_collection_upsert(Pointer collection, long id, int tag, String text);
