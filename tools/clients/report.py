@@ -69,22 +69,134 @@ def report(root):
     print(*tails, sep='\n')
 
 
-    extended = root / "extended/java.jsonl"
-    if extended.exists():
-        rows = list(map(json.loads, extended.read_text().splitlines()))
-        if len(rows) != 480 or any(r["language"] != "java" for r in rows):
-            raise ValueError("Unexpected Java measurements")
-        print("\n| Java extended | Median p95 µs | Paired time change (95% interval) |")
+    extended = root / "extended"
+    if (extended / "batch.json").exists():
+        print("\n| Same input format | Median ms | Paired change (95% interval) |")
         print("|---|---:|---:|")
-        for ef in (34, 96):
-            group = [r for r in rows if r["ef"] == ef]
-            if sorted(r["round"] for r in group) != list(range(240)):
-                raise ValueError("Incomplete extended Java run")
-            values, change = summarize([(r["baseline"]["p95_us"], r["candidate"]["p95_us"]) for r in group])
-            print(f"| ef={ef} | {values} | {change} |")
+        writes = json.loads((extended / "batch.json").read_text())
+        for name in ("python", "node", "flat"):
+            if len(writes[name]) != 240:
+                raise ValueError("Incomplete extended write comparison")
+            values, change = summarize(writes[name], 3)
+            print(f"| {name} | {values} | {change} |")
+
+    if (extended / "java.jsonl").exists():
+        print("\n| Extended client | ef | Metric | Baseline → candidate | Paired change (95% interval) |")
+        print("|---|---:|---|---:|---:|")
+        for lang in ("java", "node"):
+            path = extended / (lang + ".jsonl")
+            if lang == "node" and not path.exists():
+                continue
+            rows = list(map(json.loads, path.read_text().splitlines()))
+            if len(rows) != 480 or any(r["language"] != lang for r in rows):
+                raise ValueError(f"Unexpected {lang} measurements")
+            for ef in (34, 96):
+                group = [r for r in rows if r["ef"] == ef]
+                if sorted(r["round"] for r in group) != list(range(240)):
+                    raise ValueError(f"Incomplete extended {lang} run")
+                for metric in ("qps", "p95_us", "p99_us"):
+                    values, change = summarize([(r["baseline"][metric], r["candidate"][metric]) for r in group])
+                    print(f"| {lang} | {ef} | {metric} | {values} | {change} |")
 
     if (root / "faiss.jsonl").exists() or (root / "direct.jsonl").exists():
         report_extra(root, audit)
+
+    if (root / "heldout.jsonl").exists():
+        report_heldout(root)
+    if (extended / "faiss.jsonl").exists():
+        report_precision(root)
+    if (extended / "visibility.jsonl").exists():
+        report_visibility(root)
+
+
+def report_visibility(root):
+    rows = list(map(json.loads, (root / "extended/visibility.jsonl").read_text().splitlines()))
+    if len(rows) != 24:
+        raise ValueError("Expected 12 visibility pairs per target")
+    print("\n| Refreshed recall | Metric | Baseline → candidate | Paired change (95% interval) |")
+    print("|---:|---|---:|---:|")
+    for ef, target in [(34, .95), (96, .99)]:
+        group = [r for r in rows if r["ef"] == ef]
+        if sorted(r["round"] for r in group) != list(range(12)):
+            raise ValueError("Incomplete visibility rounds")
+        recalls = set()
+        for row in group:
+            for side in ("baseline", "candidate"):
+                sample = row[side]
+                delays = sample["visibility_ms"]
+                if (sample["rows"] != 50064 or sample["ef"] != ef or sample["background"] <= 0
+                        or len(delays) != 8 or not all(math.isfinite(t) and t > 0 for t in delays)
+                        or not target <= sample["recall"] <= 1):
+                    raise ValueError("Incomplete or invalid visibility audit")
+                sample["batch visibility ms"] = median(delays)
+                recalls.add(sample["recall"])
+        if len(recalls) != 1:
+            raise ValueError("Mismatched refreshed recall")
+        for key in ("batch visibility ms", "p95_us", "p99_us"):
+            values, change = summarize([(r["baseline"][key], r["candidate"][key]) for r in group])
+            print(f"| {min(recalls):.3%} | {key} | {values} | {change} |")
+
+
+def report_precision(root):
+    print("\n| Query set | Target | Mode | Baseline QPS | Candidate QPS | Paired change (95% interval) | Faiss QPS |")
+    print("|---|---|---|---:|---:|---:|---:|")
+    for name in ("faiss.jsonl", "heldout.jsonl"):
+        header, *rows = map(json.loads, (root / "extended" / name).read_text().splitlines())
+        reference = json.loads((root / name).read_text().splitlines()[0])
+        if header != reference or len(rows) != 240:
+            raise ValueError(f"Different recall audit or incomplete extended {name}")
+        label = "Original" if name == "faiss.jsonl" else "Held-out"
+        for key, target in ((34, .95), (96, .99)):
+            group = [r for r in rows if r["ef"] == key]
+            if sorted(r["round"] for r in group) != list(range(120)):
+                raise ValueError("Incomplete extended comparison")
+            for mode in (("single",) if name == "faiss.jsonl" else ("single", "batch")):
+                old, new, ref = [[r[f"{b}_{mode}"] for r in group] for b in ("old", "new", "faiss")]
+                if not all(math.isfinite(x) and x > 0 for x in ref):
+                    raise ValueError("Invalid Faiss throughput")
+                _, change = summarize(list(zip(old, new, strict=True)), 0)
+                print(f"| {label} | {target:.0%} | {mode} | {median(old):,.0f} | "
+                      f"{median(new):,.0f} | {change} | {median(ref):,.0f} |")
+
+
+    print("\n| Single-query paired QPS change | 30 pairs | 120 pairs | All 150 pairs |")
+    print("|---|---:|---:|---:|")
+    for name, label in (("faiss.jsonl", "Original"), ("heldout.jsonl", "Held-out")):
+        trials = [list(map(json.loads, (parent / name).read_text().splitlines()[1:]))
+                  for parent in (root, root / "extended")]
+        for key, target in ((34, .95), (96, .99)):
+            changes = []
+            for series in (*trials, trials[0] + trials[1]):
+                pairs = [(r["old_single"], r["new_single"]) for r in series if r["ef"] == key]
+                changes.append(summarize(pairs)[1])
+            print(f"| {label} {target:.0%} | " + " | ".join(changes) + " |")
+
+
+def report_heldout(root):
+    header, *rows = map(json.loads, (root / "heldout.jsonl").read_text().splitlines())
+    engines = header["audits"]
+    if engines["old"] != engines["new"] or len(rows) != 60:
+        raise ValueError("Mismatched held-out rankings or sample count")
+    print("\n| Held-out target | Mode | SDK recall (ef) | Faiss recall (ef) | Baseline QPS | Candidate QPS | Paired change (95% interval) | Faiss QPS |")
+    print("|---|---|---:|---:|---:|---:|---:|---:|")
+    for label, target, floor in [(34, .95, .953), (96, .99, .9915)]:
+        sdk = engines["new"][str(label)]
+        faiss = engines["faiss"]["settings"][str(label)]
+        for info in (sdk, faiss):
+            if not (0 <= info["previous_recall"] < info["floor"] <= info["calibration"] <= 1
+                    and math.isclose(info["floor"], floor) and target <= info["recall"] <= 1):
+                raise ValueError("Invalid held-out calibration or recall")
+        group = [row for row in rows if row["ef"] == label]
+        if sorted(row["round"] for row in group) != list(range(30)):
+            raise ValueError("Missing held-out pairs")
+        for mode in ("single", "batch"):
+            old, new, ref = [[r[f"{b}_{mode}"] for r in group] for b in ("old", "new", "faiss")]
+            if not all(math.isfinite(x) and x > 0 for x in ref):
+                raise ValueError("Invalid Faiss throughput")
+            _, change = summarize(list(zip(old, new, strict=True)), 0)
+            print(f"| {target:.0%} | {mode} | {sdk['recall']:.3%} ({sdk['ef']}) | "
+                  f"{faiss['recall']:.3%} ({faiss['ef']}) | {median(old):,.0f} | "
+                  f"{median(new):,.0f} | {change} | {median(ref):,.0f} |")
 
 
 def report_extra(root, audit):

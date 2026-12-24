@@ -200,3 +200,35 @@ jobs:
           }
       - run: ctest --test-dir build -C Release --output-on-failure -V
       - run: cmake --build build --config Release --target vdb-benchmark
+      - run: python tools/test_release.py
+      - name: Compile and exercise the C example
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          cc -std=c17 -Iinclude examples/full/full_api.c -Lbuild -lvector_db -Wl,-rpath,"$PWD/build" -o build/full-api
+          (cd build && ./full-api)
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          node-version: '18.20.8'
+      - name: Check strict TypeScript and the oldest supported Node major
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          export VDB_NODE_ADDON="$PWD/build/vector-db.node"
+          mkdir -p build/examples
+          cp examples/full/full-api.cts build/examples/
+          cd build/examples
+          npm install --ignore-scripts --no-audit --no-fund typescript@5.9.3 @types/node@18
+          mkdir -p node_modules/@andrei-tara
+          ln -s "$GITHUB_WORKSPACE/bindings/node" node_modules/@andrei-tara/vector-db
+          ./node_modules/.bin/tsc full-api.cts --strict --target es2020 --module node16 --types node --outDir dist
+          node dist/full-api.cjs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          python-version: '3.10'
+      - name: Exercise the ctypes fallback
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          export VDB_LIBRARY="$PWD/build/libvector_db.so" PYTHONPATH="$PWD/bindings/python"
+          cd build
+          python ../examples/full/full_api.py

@@ -41,13 +41,49 @@ def check_package_docs(wrapper, metadata):
     return info
 
 
+def expected_assets(version):
+    """Derive the complete release inventory independently of the files present."""
+    sdk, cli = set(), set()
+    for target, (tag, *_) in PLATFORMS.items():
+        ext = 'zip' if target == 'windows-x64' else 'tar.gz'
+        cli.add(f"vector-db-v{version}-{target.removesuffix('-gnu')}-blink-8m.{ext}")
+        sdk.add(f"andrei-tara-vector-db-{target}-{version}.tgz")
+        sdk.update(f"vector_db_py-{version}-{abi}-{tag}.whl" for abi in ("py3-none", "cp311-abi3"))
+    tags = ".".join(sorted(info[0] for info in PLATFORMS.values()))
+    return {"SHA256SUMS": cli, "SDK-SHA256SUMS": sdk,
+            "JAVA-SDK-SHA256SUMS": {f"vector-db-{version}-standalone.jar"},
+            "UNIVERSAL-SDK-SHA256SUMS": {f"vector_db_py-{version}-py3-none-{tags}.whl",
+                                         f"andrei-tara-vector-db-{version}.tgz"}}
+
+
+def verify_manifests(dist, version):
+    expected = expected_assets(version)
+    inventory = set(expected).union(*expected.values())
+    actual = {p.name for p in dist.iterdir()}
+    if inventory != actual:
+        raise ValueError(f"Missing files {sorted(inventory - actual)}, unexpected {sorted(actual - inventory)}")
+    for manifest, required in expected.items():
+        seen = set()
+        for line in (dist / manifest).read_text(encoding="utf-8").splitlines():
+            checksum, name = line.split()
+            if name not in required or name in seen:
+                raise ValueError(f"{manifest} has duplicate or unexpected entry {name}")
+            seen.add(name)
+            with (dist / name).open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != checksum:
+                    raise ValueError(f"Checksum mismatch for {name}")
+        if required != seen:
+            raise ValueError(f"{manifest} missing entries {sorted(required - seen)}")
+
+
 def main():
     dist = ROOT / "dist"
-    for manifest in dist.glob("*SHA256SUMS"):
-        for line in manifest.read_text().splitlines():
-            expected, file = line.split()
-            with (dist / file).open("rb") as stream:
-                assert hashlib.file_digest(stream, "sha256").hexdigest() == expected, file
+    version = json.loads((ROOT / "bindings/node/package.json").read_text())["version"]
+    verify_manifests(dist, version)
+    if sys.argv[1:] == ["--manifests-only"]:
+        return
+    if not __debug__:
+        raise RuntimeError("Enable Python assertions for package smoke checks")
     target = {"darwin": "macos-universal", "win32": "windows-x64",
               "linux": "linux-arm64-gnu" if platform.machine() == "aarch64" else "linux-x64-gnu"}[sys.platform]
     tag, _, _, library = PLATFORMS[target]

@@ -2,18 +2,21 @@
 from array import array
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import resource
 import shutil
 import struct
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from threading import Event
 from time import perf_counter_ns as clock
 
-from vector_db import VectorDB
-
 
 def measure(ef, target):
+    from vector_db import VectorDB
+
     data = Path("data")
     queries = [array("f", q) for q in struct.iter_unpack("<96f", (data / "varied.bin").read_bytes())]
     if len(queries) != 2048 or not __debug__:
@@ -80,6 +83,27 @@ def measure(ef, target):
                 raise ValueError("Recall below target after refresh")
 
 
+def paired():
+    for i in range(12):
+        trials = {}
+        for build in (("old", "new") if i % 2 == 0 else ("new", "old")):
+            env = dict(os.environ, PYTHONPATH=str(Path(build, "python").resolve()))
+            proc = subprocess.run([sys.executable, __file__], env=env, capture_output=True, text=True)
+            if proc.returncode:
+                raise RuntimeError(proc.stderr)
+            results = [json.loads(line) for line in proc.stdout.splitlines()]
+            if [r["ef"] for r in results] != [34, 96]:
+                raise ValueError("Incomplete visibility trial")
+            trials[build] = results
+        for old, new in zip(trials["old"], trials["new"], strict=True):
+            print(json.dumps(dict(round=i, ef=old["ef"], baseline=old, candidate=new)), flush=True)
+
+
 if __name__ == "__main__":
-    for setting, floor in [(34, .95), (96, .99)]:
-        measure(setting, floor)
+    if sys.argv[1:] == ["--paired"]:
+        paired()
+    elif len(sys.argv) == 1:
+        for setting, floor in [(34, .95), (96, .99)]:
+            measure(setting, floor)
+    else:
+        raise SystemExit("usage: visibility.py [--paired]")

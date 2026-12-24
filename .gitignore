@@ -1,5 +1,8 @@
 /build/
 /*.vdb
+/help*.vdbcol
+/help*.vdbcol.lock
+/manual.vdbdoc
 __pycache__/
 *.hnsw
 *.hnsw.tmp.*

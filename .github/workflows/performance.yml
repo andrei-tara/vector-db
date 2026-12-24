@@ -1,7 +1,9 @@
 name: Paired performance
 on:
   push:
-    branches: ['perf/v0.1.6', 'perf/v0.1.5', 'perf/v0.1.4', 'packaging/v0.1.4-vector-db']
+    branches: [main, 'perf/**', 'packaging/**']
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -9,7 +11,7 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -21,18 +23,17 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22.14.0'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
       - run: python tools/test_performance.py
       - name: Build pinned baseline and branch with the same toolchain
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
           mkdir base
-          baseline=f1c9cf1fad3e40608c93f22f883e7a24fc655e4f
-          if [[ "$GITHUB_REF_NAME" == perf/v0.1.6 ]]; then
-            baseline=c54e8340f4f0a72a105789e64830a562f6aad6dd
-          elif [[ "$GITHUB_REF_NAME" == perf/v0.1.5 ]]; then
-            baseline=575da59f30c9209166e7e0e402a946e31cbee777
-          fi
+          baseline=e3809b3327cfe0b9afe233b791f52a9462cba2a3
           git -C "$GITHUB_WORKSPACE" archive "$baseline" | tar -x -C base
           ln -s "$GITHUB_WORKSPACE" work
           for pair in base:old work:new; do
@@ -49,4 +50,10 @@ jobs:
           python tools/bench_batch.py "$RUNNER_TEMP" > "$RUNNER_TEMP/batch.json"
           python tools/bench_mixed.py "$RUNNER_TEMP/data" --rounds 16 \
             --baseline "$RUNNER_TEMP/old/python" --candidate "$RUNNER_TEMP/new/python" > "$RUNNER_TEMP/mixed.jsonl"
-          python tools/check_performance.py "$RUNNER_TEMP" 16 | tee -a "$GITHUB_STEP_SUMMARY"
+          cd "$RUNNER_TEMP"
+          python work/tools/bench_mixed.py data --rounds 4 --seconds 2 --mixed-only \
+            --baseline old/python --candidate new/python > sustained.jsonl
+          curl -fsSLo jna.jar https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.14.0/jna-5.14.0.jar
+          echo "34ed1e1f27fa896bca50dbc4e99cf3732967cec387a7a0d5e3486c09673fe8c6  jna.jar" | sha256sum -c -
+          python work/tools/clients/compare.py --language java --rounds 16 > java.jsonl
+          python work/tools/check_performance.py . 16 --ci | tee -a "$GITHUB_STEP_SUMMARY"

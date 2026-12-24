@@ -8,10 +8,10 @@ import unittest
 
 if __package__:
     from .benchmark_sdk import sdk_name
-    from .check_performance import check
+    from .check_performance import check, regression
 else:
     from benchmark_sdk import sdk_name
-    from check_performance import check
+    from check_performance import check, regression
 
 
 class BenchmarkSdkTest(unittest.TestCase):
@@ -95,6 +95,38 @@ class PerformanceTest(unittest.TestCase):
             if row['mode'] == 'mixed':
                 row['candidate']['inserts'] = 16
         self.assertTrue(self.failed())
+
+    def test_extended_profiles(self):
+        src = Path(__file__).resolve().parents[1] / 'results/v0.1.6/nest1-mixed'
+        with redirect_stdout(io.StringIO()):
+            self.assertFalse(check(src, 96, "release"))
+        self.failed()
+        sample = {"qps": 1024, "p95_us": 1, "p99_us": 2, "queries": 2048, "inserts": 24}
+        def trials(count, **properties):
+            return [dict(round=i, ef=ef, baseline=sample, candidate=sample.copy(), **properties)
+                    for i in range(count) for ef in (34, 96)]
+        java = trials(16, language="java")
+        mixed = [self.audit, *trials(4, mode="mixed")]
+        def check_ci():
+            for path, series in [("java.jsonl", java), ("sustained.jsonl", mixed)]:
+                (self.path / path).write_text(chr(10).join(map(json.dumps, series)))
+            with redirect_stdout(io.StringIO()):
+                return check(self.path, 48, "ci")
+        self.assertFalse(check_ci())
+        for row in java:
+            row["candidate"]["p95_us"] = 1.3
+        self.assertTrue(check_ci())
+        mixed[-1]['candidate']['inserts'] = 0
+        with self.assertRaises(ValueError):
+            check_ci()
+
+    def test_small_reproducible_release_regression(self):
+        with redirect_stdout(io.StringIO()):
+            loss = [[1, .9781]] * 96
+            self.assertFalse(regression("qps", loss, -.10))
+            self.assertTrue(regression("qps", loss, -.10, precise=True))
+            self.assertFalse(regression("qps", [[1, 1]] * 96, -.10, precise=True))
+            self.assertTrue(regression("p95", [[1, 1.06]] * 48, .15, precise=True))
 
     def test_low_recall(self):
         self.audit['audit']['96']['recall'] = .98

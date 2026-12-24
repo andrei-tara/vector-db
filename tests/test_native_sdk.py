@@ -195,6 +195,24 @@ with open(sys.argv[1], 'rb+') as f:
                     proc.stdin.close()
                 blocked.result(timeout=5)
 
+    def test_exclusive_create_failure_must_not_impersonate_a_race(self):
+        from unittest.mock import patch
+
+        for collection in [False, True]:
+            cls = DocumentCollection if collection else VectorDB
+            path = self.path.with_name("late-commit")
+            kwargs = {} if collection else {"dimensions": 2}
+            def late_failure(*args, **options):
+                path.touch()
+                raise VectorDBError(3, "directory sync failed")
+            with patch.object(cls, "create", side_effect=late_failure):
+                with self.assertRaisesRegex(VectorDBError, "directory sync failed"):
+                    cls.open(path, **kwargs)
+            path.unlink()
+        with self.assertRaises(VectorDBError) as collision:
+            self.db.create(dimensions=2)
+        self.assertEqual(collision.exception.status, 9)
+
     def test_session_survives_visited_marker_wrap(self):
         self.db.add_batch(range(400), [[i, 0] for i in range(400)])
         with self.db.read_session(ef=34, reorder_graph=True) as reader:

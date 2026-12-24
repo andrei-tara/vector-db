@@ -68,3 +68,21 @@ if (process.env.VDB_NODE_ADDON) {
   }
 }
 console.log('Vector search passed on', process.platform, process.arch);
+
+// A selective tag can lie beyond the approximate shortlist.
+{
+  const rare = VectorDB.open(process.argv[2] + '.rare', { dimensions: 2 });
+  try {
+    for (let i = 0; i < 128; ++i) rare.add(i, [i, 0], { tag: i >= 124 ? 1 : 0 });
+    const reader = rare.readSession({ ef: 34, filterFallback: true });
+    try {
+      const hits = reader.search([0, 0], { k: 3, tag: 1 });
+      assert.deepEqual(hits.map(hit => hit.id), [124n, 125n, 126n]);
+      assert.deepEqual(reader.searchBatch(new Float32Array(4), { k: 3, tag: 1 }), [hits, hits]);
+    } finally {
+      reader.close();
+    }
+  } finally {
+    rare.close();
+  }
+}

@@ -3,6 +3,7 @@
 Run from the directory containing data/, old/python and new/python with NumPy
 and faiss-cpu installed. The two SDK builds run in separate interpreters.
 """
+import argparse
 from array import array
 from contextlib import ExitStack
 import hashlib
@@ -150,7 +151,7 @@ def sdk_worker(queries, truth, candidate):
             print(ROWS * 1e9 / (perf_counter_ns() - start), flush=True)
 
 
-def compare():
+def compare(rounds):
     with ExitStack() as stack:
         workers, audits = {}, {}
         for name in ("old", "new", "faiss"):
@@ -166,7 +167,7 @@ def compare():
                  ("new", "batch"), ("faiss", "batch")]
         if "--held-out" in sys.argv:
             modes.insert(3, ("old", "batch"))
-        for i in range(-2, 30):
+        for i in range(-2, rounds):
             for ef in (list(TARGETS) if i % 2 == 0 else list(reversed(TARGETS))):
                 offset = i % len(modes)
                 order = modes[offset:] + modes[:offset]
@@ -183,8 +184,15 @@ def compare():
 if __name__ == "__main__":
     if not __debug__ or len(os.sched_getaffinity(0)) != 1:
         raise RuntimeError("Pin one CPU and enable assertions")
-    if sys.argv[1:] in ([], ["--held-out"]):
-        compare()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--held-out", action="store_true")
+    parser.add_argument("--rounds", type=int, default=30)
+    parser.add_argument("worker", nargs="?", choices=("old", "new", "faiss"))
+    args = parser.parse_args()
+    if args.rounds <= 0:
+        parser.error("rounds must be positive")
+    if not args.worker:
+        compare(args.rounds)
     else:
         queries = np.fromfile(DATA / "varied.bin", "<f4").reshape(ROWS, 96)
         truth = np.fromfile(DATA / "exact.bin", "<u4").reshape(ROWS, 10)
@@ -194,7 +202,7 @@ if __name__ == "__main__":
             truth = np.fromfile(DATA / "heldout-exact.bin", "<u4").reshape(ROWS, 10)
             if any(q.tobytes() in train for q in queries):
                 raise ValueError("Evaluation and calibration overlap")
-        if sys.argv[1] == "faiss":
+        if args.worker == "faiss":
             faiss_worker(queries, truth)
         else:
-            sdk_worker(queries, truth, sys.argv[1] == "new")
+            sdk_worker(queries, truth, args.worker == "new")

@@ -1,10 +1,11 @@
-/* Redirect fsync only in this test target. Call the real function except
- * for one simulated device error after the complete frame was written. */
+/* Redirect fsync in this test target only. Inject failed file and directory
+ * syncs around creation and failed syncs after writing complete frames. */
 #undef fsync
 #if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
 #define _DARWIN_C_SOURCE
 #endif
 #include "vdb.h"
+#include "vector_db.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -77,6 +78,33 @@ static bool run(const char *path)
     return ok && directories == 2;
 }
 
+#ifdef VDB_BUILTIN_BLINK_BYTES
+static bool collection_sync(const char *path)
+{
+    VdbCollection *collection = NULL;
+    calls = directories = 0;
+    fail = false;
+    fail_directory = true;
+    if (vdb_collection_open(path, 128, &collection) != VDB_WRITE_FAILED ||
+        collection || calls != 2 || directories != 1) return false;
+    fail_directory = false;
+    if (vdb_collection_open(path, 128, &collection) != VDB_ALREADY_EXISTS || collection) return false;
+    if (vdb_collection_open(path, 0, &collection) != VDB_OK) return false;
+    vdb_collection_close(collection);
+    if (unlink(path)) return false;
+
+    calls = directories = 0;
+    if (vdb_collection_open(path, 128, &collection) != VDB_OK) return false;
+    VdbCompactionStats stats;
+    bool ok = calls == 2 && directories == 1 &&
+        vdb_collection_upsert(collection, 1, 0, "A document") == VDB_OK && calls == 3 &&
+        vdb_collection_upsert(collection, 1, 0, "Replacement") == VDB_OK && calls == 4 &&
+        vdb_collection_compact(collection, &stats) == VDB_OK && calls == 6 && directories == 2;
+    vdb_collection_close(collection);
+    return ok;
+}
+#endif
+
 int main(void)
 {
     char dir[] = "writer-sync-XXXXXX";
@@ -85,6 +113,13 @@ int main(void)
     snprintf(path, sizeof(path), "%s/db", dir);
     bool ok = run(path);
     unlink(path);
+#ifdef VDB_BUILTIN_BLINK_BYTES
+    ok = ok && collection_sync(path);
+    unlink(path);
+    char lock[sizeof(path) + sizeof(".lock")];
+    snprintf(lock, sizeof(lock), "%s.lock", path);
+    unlink(lock);
+#endif
     rmdir(dir);
     return ok ? 0 : 1;
 }

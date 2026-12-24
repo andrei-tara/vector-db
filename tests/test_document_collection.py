@@ -62,8 +62,9 @@ class DocumentCollectionTests(unittest.TestCase):
                 collection.upsert(1, "   ", tag=2)
             with self.assertRaises(ValueError):
                 collection.upsert(1, "embedded\0NUL")
-            with self.assertRaises(VectorDBError):
+            with self.assertRaises(VectorDBError) as exists:
                 DocumentCollection.create(self.path).close()
+            self.assertEqual(exists.exception.status, 9)
             hits = collection.search("Restore the database backup.", tag=0)
             self.assertEqual(len(hits), 1)
             self.assertGreater(hits[0].byte_start, 0)

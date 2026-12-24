@@ -13,7 +13,7 @@ SOURCES = src/main.c $(ENGINE_SOURCES) src/bench.c src/bench_real.c $(DOCUMENT_S
 HEADERS = $(ENGINE_HEADERS) $(DOCUMENT_HEADERS)
 BIN     = $(BUILD)/vector-db
 
-.PHONY: all test benchmark-lib benchmark-shared-faiss benchmark-doc-lib
+.PHONY: all test test-full benchmark-lib benchmark-shared-faiss benchmark-doc-lib
 all: $(BIN)
 
 $(BIN): $(SOURCES) $(HEADERS) Makefile
@@ -25,8 +25,19 @@ $(BUILD)/test-document-search: tests/test_document_search.c src/search.c $(HEADE
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(CHECKS) $(LDFLAGS) -Isrc tests/test_document_search.c src/search.c $(LDLIBS) -o $@
 
 test: $(BIN) $(BUILD)/test-document-search
+	@echo "CLI and C document checks only. Run make test-full for SDK and tooling coverage."
 	$(BUILD)/test-document-search
 	VECTOR_DB_BIN="$(abspath $(BIN))" python3 -B -m unittest discover -s tests -v
+
+# Use a separate tree so the CLI make rules cannot overwrite CMake outputs.
+test-full:
+	cmake -S . -B $(BUILD)/full -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+		-DVDB_BUILTIN_BLINK=ON -DVDB_BUILD_PYTHON=ON -DVDB_BUILD_NODE=ON \
+		-DPython3_EXECUTABLE="$$(command -v python3)"
+	cmake --build $(BUILD)/full --parallel 4
+	ctest --test-dir $(BUILD)/full --output-on-failure
+	python3 -B tools/test_performance.py
+	python3 -B tools/test_release.py
 
 benchmark-lib: $(BUILD)/libvdb-benchmark.so
 benchmark-shared-faiss: $(BUILD)/libvdb-shared-faiss.so

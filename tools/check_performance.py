@@ -7,7 +7,7 @@ from statistics import median
 import sys
 
 
-def regression(name, pairs, limit):
+def regression(name, pairs, limit, *, precise=False):
     ratios = []
     for old, new in pairs:
         if not all(isfinite(x) and x > 0 for x in (old, new)):
@@ -16,7 +16,20 @@ def regression(name, pairs, limit):
     delta = median(ratios) - 1
     worse = sum(r < 1 if limit < 0 else r > 1 for r in ratios)
     failed = (delta < limit if limit < 0 else delta > limit) and worse * 4 >= len(pairs) * 3
-    print(f'| {name} | {delta:+.2%} | {worse}/{len(pairs)} | {"FAIL" if failed else "pass"} |')
+    verdict = "FAIL" if failed else "pass"
+    if precise:
+        # Release trials have many more pairs than shared CI. Use an exact
+        # two-sided sign test on the paired direction, excluding ties.
+        from math import comb
+        n = sum(r != 1 for r in ratios)
+        probability = min(1, 2 * sum(comb(n, i) for i in range(min(worse, n - worse) + 1)) / (2 ** n))
+        small_loss = delta < -.02 if limit < 0 else delta > .05
+        if small_loss and probability < .05:
+            failed = True
+            verdict = "FAIL"
+        elif small_loss and not failed:
+            verdict = "review"
+    print(f'| {name} | {delta:+.2%} | {worse}/{len(pairs)} | {verdict} |')
     return failed
 
 
@@ -35,15 +48,21 @@ def validate_window(row, sustained=False):
             raise ValueError(f"Invalid {side} insert count")
 
 
-def check_extended(directory, audit, java_rows, sustained_rounds, seconds):
+def check_extended(directory, audit, profile):
     """Use identical correctness checks for CI and the longer isolated run."""
+    precise = profile == "release"
+    java_rows, sustained_rounds, seconds = (240, 12, 5) if precise else (16, 4, 2)
     header, *sustained = map(json.loads, (directory / 'sustained.jsonl').read_text().splitlines())
     if header['audit'] != audit['audit']:
         raise ValueError("Different sustained rankings")
     failed = False
-    name = 'extended/java.jsonl' if java_rows == 240 else 'java.jsonl'
+    name = 'extended/java.jsonl' if precise else 'java.jsonl'
     java = list(map(json.loads, (directory / name).read_text().splitlines()))
-    for label, rows, n in [('Java', java, java_rows), ('sustained', sustained, sustained_rounds)]:
+    series = [('Java', java, java_rows), ('sustained', sustained, sustained_rounds)]
+    node = directory / 'extended/node.jsonl'
+    if precise and node.exists():
+        series.append(('Node', list(map(json.loads, node.read_text().splitlines())), 240))
+    for label, rows, n in series:
         if len(rows) != 2 * n:
             raise ValueError(f"Incomplete {label} measurements")
         for ef in (34, 96):
@@ -51,9 +70,9 @@ def check_extended(directory, audit, java_rows, sustained_rounds, seconds):
             if sorted(row['round'] for row in group) != list(range(n)):
                 raise ValueError(f"Invalid {label} rounds for ef={ef}")
             for row in group:
-                if label == 'Java':
-                    if row.get('language') != 'java':
-                        raise ValueError("Expected Java measurements")
+                if label != 'sustained':
+                    if row.get('language') != label.lower():
+                        raise ValueError(f"Expected {label} measurements")
                 else:
                     validate_window(row, sustained=True)
                     if row['mode'] != 'mixed' or any(
@@ -62,7 +81,7 @@ def check_extended(directory, audit, java_rows, sustained_rounds, seconds):
                         raise ValueError("Short or inactive sustained window")
             for metric, limit in [('qps', -.10), ('p95_us', .15), ('p99_us', .25)]:
                 pairs = [(r['baseline'][metric], r['candidate'][metric]) for r in group]
-                failed |= regression(f'{label} ef={ef} {metric}', pairs, limit)
+                failed |= regression(f'{label} ef={ef} {metric}', pairs, limit, precise=precise)
     return failed
 
 
@@ -81,10 +100,18 @@ def check(directory, rounds, profile=None):
     for row in rows:
         validate_window(row)
     failures = []
+    precise = profile == "release"
+    controls = directory / "extended/batch.json"
+    if precise and controls.exists():
+        writes = json.loads(controls.read_text())
+        for key in ("python", "node", "flat"):
+            if len(writes[key]) != 240:
+                raise ValueError("Expected 240 equal-input write pairs")
+            failures.append(regression(f"{key} equal input ms", writes[key], .15, precise=True))
     for name in ('python', 'node', 'flat', 'refresh'):
         if len(batch[name]) != (16 if name == 'refresh' else 48):
             raise ValueError(f'Incomplete {name} run')
-        failures.append(regression(name + ' ms', batch[name], .15))
+        failures.append(regression(name + ' ms', batch[name], .15, precise=precise))
     for ef in (34, 96):
         for mode in ('warm', 'mixed'):
             group = [r for r in rows if r['ef'] == ef and r['mode'] == mode]
@@ -93,13 +120,14 @@ def check(directory, rounds, profile=None):
             if mode == "mixed":
                 rates = [[r[side]["inserts"] * r[side]["qps"] / (8 * r[side]["queries"])
                           for side in ("baseline", "candidate")] for r in group]
-                failures.append(regression(f"mixed ef={ef} writer batches/s", rates, -.10))
+                failures.append(regression(f"mixed ef={ef} writer batches/s", rates, -.10, precise=precise))
             for metric, limit in [('qps', -.10), ('p95_us', .15), ('p99_us', .25)]:
                 pairs = [(r['baseline'][metric], r['candidate'][metric]) for r in group]
-                failures.append(regression(f'{mode} ef={ef} {metric}', pairs, limit))
+                failures.append(regression(f'{mode} ef={ef} {metric}', pairs, limit, precise=precise))
     if profile:
-        spec = (16, 4, 2) if profile == "ci" else (240, 12, 5)
-        failures.append(check_extended(directory, audit, *spec))
+        if precise and rounds != 96:
+            raise ValueError("Expected 96 short release pairs")
+        failures.append(check_extended(directory, audit, profile))
     return any(failures)
 
 

@@ -52,7 +52,7 @@ def worker(path, data):
     print(hashlib.sha256(path.read_bytes()).hexdigest())
 
 
-def measure(root, mode, tmp):
+def measure(root, mode, tmp, *, equal_inputs=False, rounds=48):
     workers = []
     pairs = []
     try:
@@ -70,11 +70,11 @@ def measure(root, mode, tmp):
                 env['VDB_NODE_ADDON'] = str(root / build / (name + '.node'))
             workers.append(subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE,
                                             stdout=subprocess.PIPE, text=True))
-        for i in range(4 + (16 if mode == 'refresh' else 48)):
+        for i in range(4 + (16 if mode == 'refresh' else rounds)):
             pair = [None, None]
             for index in (i % 2, 1 - i % 2):
                 proc = workers[index]
-                command = 'node' if index == 0 and mode == 'flat' else mode
+                command = 'node' if index == 0 and mode == 'flat' and not equal_inputs else mode
                 print(command, file=proc.stdin, flush=True)
                 pair[index] = float(proc.stdout.readline())
             if i >= 4:
@@ -90,7 +90,14 @@ def measure(root, mode, tmp):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 3:
+    if len(sys.argv) == 3 and sys.argv[2] == "--equal-inputs":
+        results = {}
+        for name in ("python", "node", "flat"):
+            with TemporaryDirectory() as directory:
+                results[name] = measure(Path(sys.argv[1]).resolve(), name, Path(directory),
+                                        equal_inputs=True, rounds=240)
+        print(json.dumps(results))
+    elif len(sys.argv) == 3:
         worker(Path(sys.argv[1]), Path(sys.argv[2]))
     else:
         results = {}
