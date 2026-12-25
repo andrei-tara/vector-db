@@ -21,7 +21,7 @@ and Node.js imports to `require("@andrei-tara/vector-db")`. Replace the Java dep
 in your build file and keep the existing `io.github.andrei_tara.vectordb` imports.
 The CLI command stays `vector-db`.
 
-On compatible CPython 3.11+ installations, pip prefers the native extension. The PyPI index lists 3.11+ for all wheels. On Python 3.10, [install the matching platform-specific `py3-none` wheel locally](quickstart.md#offline-python-installation) to use ctypes.
+On compatible CPython 3.11+ installations, pip prefers the native extension. On Python 3.10, [install the matching ctypes wheel with pip](quickstart.md#python) using the PyPI release page. The index lists 3.11+ for all 0.1.7 wheels.
 The Java dependency includes the native engines and resolves JNA transitively.
 See the [Maven XML and Gradle examples](https://github.com/andrei-tara/vector-db/blob/v0.1.7/bindings/java/README.md#install-from-maven-central).
 

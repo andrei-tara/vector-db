@@ -14,12 +14,16 @@ A tagged approximate search can return fewer than `k` eligible hits. Use `db.rea
 
 ## Install
 
-On Python 3.10, [download the matching `py3-none` wheel and install it locally](https://github.com/andrei-tara/vector-db/blob/main/docs/quickstart.md#offline-python-installation) to use the ctypes adapter. The PyPI index lists 3.11+ for all 0.1.7 wheels.
-
 On Python 3.11+, install `vector-db-py` from PyPI and import it as `vector_db`.
 
 ```sh
 python -m pip install vector-db-py==0.1.7
+```
+
+On Python 3.10, point pip at the PyPI release page to install the matching ctypes wheel. The index lists 3.11+ for all 0.1.7 wheels.
+
+```sh
+python -m pip install --no-index --find-links https://pypi.org/project/vector-db-py/0.1.7/ vector-db-py==0.1.7
 ```
 
 To check the installed version, run `python -m pip show vector-db-py` in the same environment.

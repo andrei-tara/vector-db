@@ -1,10 +1,35 @@
-"""Check manifest completeness without building or publishing packages."""
+"""Check release manifests and wheel metadata without compiling native code."""
+from email.parser import BytesParser
 import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from zipfile import ZipFile
 
+from package_sdks import PLATFORMS, wheel
 from verify_release import expected_assets, verify_manifests
+
+
+class WheelMetadataTest(unittest.TestCase):
+    def test_python_minimum_is_independent_of_upload_order(self):
+        with TemporaryDirectory() as directory:
+            out = Path(directory)
+            for target, (platform, _, _, relative) in PLATFORMS.items():
+                library = out / target / relative
+                library.parent.mkdir(parents=True)
+                library.touch()
+                extension = "_native.pyd" if target == "windows-x64" else "_native.abi3.so"
+                library.with_name(extension).touch()
+                for native, abi in ((True, "cp311-abi3"), (False, "py3-none")):
+                    with self.subTest(target=target, abi=abi):
+                        path = wheel(out, {target: library}, prefer_extension=native)
+                        tag = f"{abi}-{platform}"
+                        self.assertTrue(path.name.endswith(f"-{tag}.whl"))
+                        with ZipFile(path) as archive:
+                            metadata, = (n for n in archive.namelist() if n.endswith(".dist-info/METADATA"))
+                            info = BytesParser().parsebytes(archive.read(metadata))
+                            self.assertEqual(info.get_all("Requires-Python"), [">=3.10"])
+                            self.assertEqual(f"vector_db/{extension}" in archive.namelist(), native)
 
 
 class ReleaseTest(unittest.TestCase):

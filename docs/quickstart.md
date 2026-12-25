@@ -8,13 +8,13 @@ Build a searchable help center with two documents. Ask how to restore a database
 
 These instructions and the [complete API examples](../examples/full/README.md) use 0.1.7. For version 0.1.6, see the [previous quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.6/docs/quickstart.md).
 
-The [new filter fallback](sdk.md#search-with-selective-tags) is optional. The native Python extension requires Python 3.11 or newer. For Python 3.10, [install the matching ctypes wheel directly](#offline-python-installation).
+The [new filter fallback](sdk.md#search-with-selective-tags) is optional. Python 3.10 uses the ctypes adapter. The native Python extension requires CPython 3.11 or newer.
 
 ## Install directly
 
 Choose one SDK and follow its three steps in an empty directory. Each example uses the same data and query.
 
-[Python 3.11+](#python) · [Node.js 18+ and TypeScript](#nodejs-and-typescript) · [Java 17+](#java)
+[Python 3.10+](#python) · [Node.js 18+ and TypeScript](#nodejs-and-typescript) · [Java 17+](#java)
 
 To search existing files, use the [CLI](#cli). For an offline machine, [download the archives](#download-vector-db) first.
 
@@ -22,13 +22,22 @@ To search existing files, use the [CLI](#cli). For an offline machine, [download
 
 ### 1. Install with pip
 
-Use Python 3.11 or newer in a virtual environment. On supported CPython 3.11+
-systems, pip automatically selects the native extension. For offline setup,
-see [offline Python installation](#offline-python-installation).
+In a virtual environment on **Python 3.11 or newer**, run the following command.
+On compatible CPython builds, pip selects the native extension.
 
 ```sh
 python -m pip install vector-db-py==0.1.7
 ```
+
+On **Python 3.10**, use the PyPI release page for 0.1.7. The index lists
+3.11+ for every file, but the `py3-none` wheels support 3.10. This command
+lets pip select the correct platform wheel and check its own metadata.
+
+```sh
+python -m pip install --no-index --find-links https://pypi.org/project/vector-db-py/0.1.7/ vector-db-py==0.1.7
+```
+
+If your network blocks the release page, [install the wheel locally](#offline-python-installation).
 
 ### 2. Save as `search_docs.py`
 

@@ -34,6 +34,7 @@ def check_package_docs(wrapper, metadata):
 
     project = tomllib.loads((python / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     info = BytesParser().parsebytes((metadata / "METADATA").read_bytes())
+    assert info.get_all("Requires-Python") == [project["requires-python"]], metadata
     assert info["Description-Content-Type"] == "text/markdown"
     assert info["Version"] == project["version"] == manifest["version"]
     assert set(info.get_all("Project-URL", [])) == {f"{k}, {v}" for k, v in project["urls"].items()}

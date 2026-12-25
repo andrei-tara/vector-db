@@ -46,7 +46,9 @@ def wheel(output, libraries, *, prefer_extension=True):
             extension = candidate
     abi = "cp311-abi3" if extension else "py3-none"
     tag = f"{abi}-{'.'.join(platform_tags)}"
-    requires = ">=3.11" if extension else project["requires-python"]
+    # PyPI uses the first upload's Requires-Python for the entire release.
+    # The cp311-abi3 tag already excludes the extension on Python 3.10.
+    requires = project["requires-python"]
     metadata = (
         f"Metadata-Version: 2.4\nName: {name}\nVersion: {version}\n"
         f"Summary: {project['description']}\nRequires-Python: {requires}\n"
