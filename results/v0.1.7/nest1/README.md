@@ -1,6 +1,6 @@
 # Vector DB 0.1.7 on nest1
 
-24 December 2026 · Baseline `e3809b3327cfe0b9afe233b791f52a9462cba2a3` (v0.1.6) · Candidate `7ca16189a6e6551ed841072a7819ba6f529380cb` · Faiss CPU 1.16.1
+24–25 December 2026 · Baseline `e3809b3327cfe0b9afe233b791f52a9462cba2a3` (v0.1.6) · Candidate `7ca16189a6e6551ed841072a7819ba6f529380cb` · Faiss CPU 1.16.1
 
 [Raw-data report](report.md) · [Regression checks](checks.md) · [Reproduction steps](../../../docs/paired-soak.md#reproduce-the-v017-comparison-on-linux-x64) · [Original fixture hashes](fixture.sha256) · [Held-out hashes](heldout-fixture.log)
 
@@ -59,7 +59,18 @@ For this tag, exact search was the fastest option that filled all three slots. T
 
 ## Endurance
 
-The [interrupted comparison](endurance/interrupted/README.md) completed six hours of checkpoints on 24 December before the services stopped. Both stores reopened with 224,736 rows and no partial bytes. The fresh comparison started at 22:10 UTC in separate containers for each pair. The preliminary build was stopped before either run. Both preliminary stores reopened with 56,488 complete rows and zero trailing bytes. The final trial counts only uninterrupted time on the measured candidate.
+Both versions completed a [continuous 12-hour run](endurance/state.json) from 22:10 UTC on 24 December 2026 to 10:10 UTC on 25 December. The two workers shared a 4 GiB memory limit with swap disabled and used separate physical cores in a private core scheduling group. Their container exited successfully with no restart. A separate group ran the [historical v0.1.4 versus v0.1.6 comparison](../../v0.1.6/nest1-endurance/README.md).
+
+| Build | CPU | Elapsed seconds | Final rows | Searches | Highest checkpoint peak RSS (KiB) | Partial bytes after restart |
+|---|---:|---:|---:|---:|---:|---:|
+| [v0.1.6](endurance/baseline.log) | 29 | 43,201.98 | 395,440 | 11,054,080 | 328,668 | [0](endurance/baseline-inspect.json) |
+| [v0.1.7](endurance/candidate.log) | 30 | 43,201.98 | 395,440 | 11,054,080 | 321,144 | [0](endurance/candidate-inspect.json) |
+
+Each version appended 345,440 distant vectors via two writers. Both workers reported five file descriptors at all 47 intermediate checkpoints. With the initial and final checks included, the 49 audits per target all returned 95.107% and 99.019% recall@10, with identical ranked ID digests across versions. At ef 34 both digests changed after the first refresh and then stayed stable. At ef 96 the digest stayed constant. The test also checked recovery from abrupt process exit with a partial next frame at startup and each intermediate checkpoint.
+
+Independent processes reopened both databases, checked frame integrity and confirmed every ID, tag and appended vector. The first 50,000 rows and header matched the starting file byte for byte. For an order-independent comparison of the concurrent writes, we hashed that prefix followed by the raw appended 400-byte frames sorted by ID. Both SHA-256 digests were `601e004f5c81a5acda8e4a1b6caa753fdb18dd4a11e9006ff1e9d305b6b1704b`.
+
+The [interrupted comparison](endurance/interrupted/README.md) completed six hours of checkpoints before the host services stopped. Both stores reopened with 224,736 rows and no partial bytes. The earlier preliminary stores reopened with 56,488 complete rows and zero trailing bytes. Neither earlier trial contributed any time to the final result. This test covers process interruption and recovery. Physical power loss remains untested.
 
 ## Isolation and interpretation
 

@@ -6,6 +6,7 @@ The [nest1 comparison against v0.1.6 and Faiss](../results/v0.1.7/nest1/README.m
 includes original and held-out queries, 240-pair write and latency controls,
 concurrent writes and refreshed near neighbors. Mixed Python QPS changed
 +0.31% and +2.49% at the two recall targets. The first interval includes zero.
+Both builds also passed the [12-hour recovery checks](../results/v0.1.7/nest1/README.md#endurance).
 See the [reproduction procedure](paired-soak.md#reproduce-the-v017-comparison-on-linux-x64).
 
 
@@ -15,6 +16,9 @@ the persisted graph after validating the database log. The measurements below
 separate process startup from query latency.
 
 ## v0.1.6 isolated Linux comparison
+
+The [endurance comparison against published v0.1.4](../results/v0.1.6/nest1-endurance/README.md)
+ran separately from these timed development trials.
 
 The [nest1 rerun](../results/v0.1.6/nest1-mixed/README.md) compares
 v0.1.6 (`90acbbd`) with v0.1.5 and Faiss 1.16.1 on 50,000 DEEP vectors.
