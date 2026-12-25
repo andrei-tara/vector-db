@@ -1,6 +1,6 @@
 # Performance roadmap
 
-## v0.1.7 candidate
+## v0.1.7 isolated Linux comparison
 
 The [nest1 comparison against v0.1.6 and Faiss](../results/v0.1.7/nest1/README.md)
 includes original and held-out queries, 240-pair write and latency controls,

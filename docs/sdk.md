@@ -12,30 +12,30 @@ Check [delivery status](package-delivery.md) before choosing an archive, or [bui
 
 | Client | Installation |
 | --- | --- |
-| Python 3.11+ | `python -m pip install vector-db-py==0.1.6` |
-| Node.js 18+ | `npm install @andrei-tara/vector-db@0.1.6` |
-| Java 17+ | `implementation("io.github.andrei-tara:vector-db:0.1.6")` with `mavenCentral()` |
+| Python 3.11+ | `python -m pip install vector-db-py==0.1.7` |
+| Node.js 18+ | `npm install @andrei-tara/vector-db@0.1.7` |
+| Java 17+ | `implementation("io.github.andrei-tara:vector-db:0.1.7")` with `mavenCentral()` |
 
 **Migrating from v0.1.3.** Update Python imports to `from vector_db import VectorDB`
 and Node.js imports to `require("@andrei-tara/vector-db")`. Replace the Java dependency
 in your build file and keep the existing `io.github.andrei_tara.vectordb` imports.
 The CLI command stays `vector-db`.
 
-On compatible CPython 3.11+ installations, pip prefers the native extension. The platform-specific `py3-none` wheels also support Python 3.10 through ctypes. They still require a supported native OS and architecture.
+On compatible CPython 3.11+ installations, pip prefers the native extension. The PyPI index lists 3.11+ for all wheels. On Python 3.10, [install the matching platform-specific `py3-none` wheel locally](quickstart.md#offline-python-installation) to use ctypes.
 The Java dependency includes the native engines and resolves JNA transitively.
-See the [Maven XML and Gradle examples](https://github.com/andrei-tara/vector-db/blob/v0.1.6/bindings/java/README.md#install-from-maven-central).
+See the [Maven XML and Gradle examples](https://github.com/andrei-tara/vector-db/blob/v0.1.7/bindings/java/README.md#install-from-maven-central).
 
 ## Install SDK archives offline
 
 Install the universal Python wheel or Node.js tarball to use the same archive across Windows x64, macOS, Linux x64, and Linux ARM64. See the [offline Python](quickstart.md#offline-python-installation) and [offline Node.js](quickstart.md#offline-nodejs-installation) instructions. For a platform-specific Node.js build, append its target to the import name, for example `require("@andrei-tara/vector-db-macos-universal")`. Both package formats contain the C engine and Blink-8M.
 
-For Java, use the [standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.6) or [build a local Maven package](../bindings/java/README.md).
+For Java, use the [standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.7) or [build a local Maven package](../bindings/java/README.md).
 
 See the [API reference links](README.md#api-reference) for Python, TypeScript, and C signatures.
 
 ## Changes in 0.1.7
 
-Build this checkout to try the following additions. The registry examples above install v0.1.6. The file format and ABI version are unchanged.
+Upgrade the binding and its bundled library together. The file format and ABI version are unchanged.
 
 ### Search with selective tags
 
@@ -416,8 +416,8 @@ For a smaller SDK archive, pass a single target and its CMake install prefix.
 cmake --install build --config Release --prefix build/staged-sdk
 python3 tools/package_sdks.py macos-universal build/staged-sdk build/sdk-packages
 python3 tools/verify_sdk_packages.py \
-  build/sdk-packages/vector_db_py-0.1.6-cp311-abi3-macosx_11_0_universal2.whl \
-  build/sdk-packages/andrei-tara-vector-db-macos-universal-0.1.6.tgz
+  build/sdk-packages/vector_db_py-0.1.7-cp311-abi3-macosx_11_0_universal2.whl \
+  build/sdk-packages/andrei-tara-vector-db-macos-universal-0.1.7.tgz
 ```
 
 The archive builder uses Python 3.11 or newer and npm. The verification
@@ -431,7 +431,7 @@ Follow the [release checklist](package-delivery.md#release-checklist) before pub
 ```sh
 python3 tools/package_sdks.py registry build/sdk-installs build/registry
 python3 -m twine check --strict build/registry/*.whl
-npm publish --dry-run --access public build/registry/andrei-tara-vector-db-0.1.6.tgz
+npm publish --dry-run --access public build/registry/andrei-tara-vector-db-0.1.7.tgz
 ```
 
 The registry build produces one portable wheel per platform, an additional stable ABI wheel for each platform built with the extension, and one universal npm package. pip prefers the stable ABI wheel on supported interpreters. Run the verification script on each supported platform with its matching wheel and the universal tarball. The commands below are for maintainers preparing a new version. Publish each registry independently. Never upload an already published version. Replace the tarball version with the new version before running npm.

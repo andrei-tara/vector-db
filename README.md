@@ -4,20 +4,20 @@ Vector DB is an embedded database for vector and document search. Use the CLI to
 
 [Python](docs/quickstart.md#python) · [Node.js and TypeScript](docs/quickstart.md#nodejs-and-typescript) · [Java](docs/quickstart.md#java) · [CLI](docs/quickstart.md#cli) · [C](docs/sdk.md#sessions-and-c-integration) · [Benchmarks](#performance)
 
-**Development version 0.1.7** adds durable publication of new files on POSIX, independent collection locking and [optional fallback for rare tags](docs/sdk.md#changes-in-017). See the [release checklist](docs/v0.1.7.md). The registry commands below still install the published release.
+**Version 0.1.7** adds durable publication of new files on POSIX, independent collection locking and [optional exact fallback for rare tags](docs/sdk.md#changes-in-017). The file format and C ABI are unchanged. See the [release checks](docs/v0.1.7.md) and [complete examples](examples/full/README.md).
 
-In **v0.1.6**, use `DocumentCollection.open(path)` for text or `VectorDB.open(path)` for an existing vector file. Supply dimensions to create a vector file. See the [binding reference](docs/sdk.md#changes-in-016) and [complete examples](examples/full/README.md) in Python, Node.js, TypeScript, Java or C. Each covers document editing, vector batches, filtered search, snapshot refresh and HNSW.
+Use `DocumentCollection.open(path)` for text or `VectorDB.open(path)` for an existing vector file. Supply dimensions to create a vector file. The [SDK guide](docs/sdk.md) covers filtered search, vector batches, snapshot refresh and HNSW.
 
 ## Quickstart
 
-The commands below target **v0.1.6**. Check [package availability](docs/package-delivery.md) or [build the SDKs locally](docs/sdk.md#build-release-archives).
+The commands below target **v0.1.7**. Check [package availability](docs/package-delivery.md) or [build the SDKs locally](docs/sdk.md#build-release-archives).
 
 | Client | Package | Get started |
 | --- | --- | --- |
-| Python 3.11+ | [PyPI 0.1.6](https://pypi.org/project/vector-db-py/) | `python -m pip install vector-db-py==0.1.6`, then `from vector_db import VectorDB` |
-| Java 17+ | [Maven Central 0.1.6](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.6/) | [Add the Maven or Gradle dependency](docs/quickstart.md#java) |
-| Node.js 18+ and TypeScript | [npm 0.1.6](https://www.npmjs.com/package/@andrei-tara/vector-db) | `npm install @andrei-tara/vector-db@0.1.6` |
-| CLI | [GitHub archives v0.1.6](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.6) | [Choose a platform and verify the checksum](docs/quickstart.md#download-vector-db) |
+| Python 3.11+ | [PyPI 0.1.7](https://pypi.org/project/vector-db-py/0.1.7/) | `python -m pip install vector-db-py==0.1.7`, then `from vector_db import VectorDB` |
+| Java 17+ | [Maven Central 0.1.7](https://central.sonatype.com/artifact/io.github.andrei-tara/vector-db/0.1.7) | `io.github.andrei-tara:vector-db:0.1.7` · [Maven or Gradle](docs/quickstart.md#java) |
+| Node.js 18+ and TypeScript | [npm 0.1.7](https://www.npmjs.com/package/@andrei-tara/vector-db/v/0.1.7) | `npm install @andrei-tara/vector-db@0.1.7` |
+| CLI | [GitHub archives v0.1.7](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.7) | [Choose a platform and verify the checksum](docs/quickstart.md#download-vector-db) |
 
 [Delivery status and supported platforms](docs/package-delivery.md) · [Migrating from v0.1.3](docs/sdk.md#registry-installation)
 
@@ -33,7 +33,7 @@ In PowerShell, start the command with `.\vector-db.exe`. The result includes the
 
 ## Performance
 
-### v0.1.7 candidate
+### v0.1.7 compared with v0.1.6 and Faiss
 
 See the [isolated v0.1.6 and Faiss comparison](results/v0.1.7/nest1/README.md) for both recall targets, including a separate held-out query set and a durable read/write workload.
 

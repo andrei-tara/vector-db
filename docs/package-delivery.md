@@ -1,13 +1,13 @@
 # Install Vector DB and verify a release
 
-This guide covers [Vector DB 0.1.6](sdk.md#changes-in-016). Each channel publishes independently. Check the version on the linked registry before installing. For the previous version, see the [0.1.4 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md).
+This guide covers [Vector DB 0.1.7](sdk.md#changes-in-017). Each channel publishes independently. Check the version on the linked registry before installing. For the previous version, see the [0.1.6 quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.6/docs/quickstart.md).
 
 | What you need | Where to get it | How to use it |
 | --- | --- | --- |
-| Python 3.11+ | [PyPI 0.1.6](https://pypi.org/project/vector-db-py/0.1.6/) | `python -m pip install vector-db-py==0.1.6` then [import `vector_db`](quickstart.md#python) |
-| Java 17+ | [Maven Central 0.1.6](https://repo.maven.apache.org/maven2/io/github/andrei-tara/vector-db/0.1.6/) | [Maven or Gradle](https://github.com/andrei-tara/vector-db/blob/v0.1.6/bindings/java/README.md#install-from-maven-central) resolves `io.github.andrei-tara:vector-db:0.1.6` and JNA |
-| Node.js 18+ and TypeScript | [npm 0.1.6](https://www.npmjs.com/package/@andrei-tara/vector-db) | `npm install @andrei-tara/vector-db@0.1.6` |
-| Command line | [GitHub v0.1.6](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.6) | Extract the ZIP or tar.gz for your platform and [run a local query](quickstart.md#cli) |
+| Python 3.11+ | [PyPI 0.1.7](https://pypi.org/project/vector-db-py/0.1.7/) | `python -m pip install vector-db-py==0.1.7` then [import `vector_db`](quickstart.md#python) |
+| Java 17+ | [Maven Central 0.1.7](https://central.sonatype.com/artifact/io.github.andrei-tara/vector-db/0.1.7) | [Maven or Gradle](https://github.com/andrei-tara/vector-db/blob/v0.1.7/bindings/java/README.md#install-from-maven-central) resolves `io.github.andrei-tara:vector-db:0.1.7` and JNA |
+| Node.js 18+ and TypeScript | [npm 0.1.7](https://www.npmjs.com/package/@andrei-tara/vector-db/v/0.1.7) | `npm install @andrei-tara/vector-db@0.1.7` |
+| Command line | [GitHub v0.1.7](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.7) | Extract the ZIP or tar.gz for your platform and [run a local query](quickstart.md#cli) |
 | C library and header | [Source build](sdk.md#build) | Link the [C SDK](sdk.md#sessions-and-c-integration) from your install prefix |
 
 **Node.js.** Import with `require("@andrei-tara/vector-db")`. Follow the [quickstart](quickstart.md#nodejs-and-typescript) for an example or [transfer the npm tarball](quickstart.md#offline-nodejs-installation) for offline installation.
@@ -16,8 +16,8 @@ This guide covers [Vector DB 0.1.6](sdk.md#changes-in-016). Each channel publish
 
 Use Windows x64, macOS 11+ on Intel or Apple Silicon, or Linux x64/ARM64 with glibc 2.28+. The prebuilt Linux packages target glibc. For Alpine or an unsupported CPU, start with the [build instructions](sdk.md#build).
 
-- **Python.** pip chooses among eight platform wheels. Compatible CPython builds use the `cp311-abi3` extension. The `py3-none` adapter still needs a compatible native platform. The native extension requires CPython 3.11 or later. Python 3.10 can use a compatible platform-specific `py3-none` wheel through ctypes or [run the adapter from a checkout](sdk.md#use-the-bindings-from-a-checkout). The [offline instructions](quickstart.md#offline-python-installation) cover disconnected hosts.
-- **Java.** Use the ordinary JAR through a dependency manager. JNA loads the library for your CPU from the JAR. To run without a dependency manager, [download the standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.6), which includes JNA.
+- **Python.** On compatible CPython 3.11+ installations, pip prefers the native `cp311-abi3` extension. The public index lists 3.11+ for all eight files. On Python 3.10, [install the matching `py3-none` wheel locally](quickstart.md#offline-python-installation) for ctypes support or [run the adapter from a checkout](sdk.md#use-the-bindings-from-a-checkout).
+- **Java.** Use the ordinary JAR through a dependency manager. JNA loads the library for your CPU from the JAR. To run without a dependency manager, [download the standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.7), which includes JNA.
 - **GitHub.** A universal SDK archive includes every listed platform. Smaller platform-specific files target one OS and CPU combination, except macOS universal binaries, which contain both architectures. Choose a release asset instead of GitHub's automatically generated source ZIP if you need a compiled program.
 
 Verify the SHA-256 **before renaming or extracting** a file. Use [the matching manifest and local hash command](quickstart.md#download-vector-db). Maven Central provides adjacent checksums and detached signatures. PyPI shows the hash under each file's details.
