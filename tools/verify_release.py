@@ -13,7 +13,7 @@ import tomllib
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from package_sdks import PLATFORMS, ROOT
+from package_sdks import PLATFORMS, ROOT, release_versions
 from verify_sdk_packages import verify
 
 
@@ -27,7 +27,7 @@ def check_package_docs(wrapper, metadata):
     python = ROOT / "bindings/python"
     manifest = json.loads((wrapper / "package.json").read_text(encoding="utf-8"))
     source = json.loads((node / "package.json").read_text(encoding="utf-8"))
-    for field in ("publishConfig", "homepage", "bugs", "repository", "keywords", "types", "license"):
+    for field in ("version", "publishConfig", "homepage", "bugs", "repository", "keywords", "types", "license"):
         assert manifest[field] == source[field], field
     assert (wrapper / manifest["types"]).is_file()
     assert (wrapper / "README.md").read_text(encoding="utf-8") == (node / "README.md").read_text(encoding="utf-8")
@@ -36,29 +36,29 @@ def check_package_docs(wrapper, metadata):
     info = BytesParser().parsebytes((metadata / "METADATA").read_bytes())
     assert info.get_all("Requires-Python") == [project["requires-python"]], metadata
     assert info["Description-Content-Type"] == "text/markdown"
-    assert info["Version"] == project["version"] == manifest["version"]
+    assert info["Version"] == project["version"]
     assert set(info.get_all("Project-URL", [])) == {f"{k}, {v}" for k, v in project["urls"].items()}
     assert info.get_payload(decode=True).decode("utf-8") == (python / project["readme"]).read_text(encoding="utf-8")
     return info
 
 
-def expected_assets(version):
+def expected_assets(version, python_version):
     """Derive the complete release inventory independently of the files present."""
     sdk, cli = set(), set()
     for target, (tag, *_) in PLATFORMS.items():
         ext = 'zip' if target == 'windows-x64' else 'tar.gz'
         cli.add(f"vector-db-v{version}-{target.removesuffix('-gnu')}-blink-8m.{ext}")
         sdk.add(f"andrei-tara-vector-db-{target}-{version}.tgz")
-        sdk.update(f"vector_db_py-{version}-{abi}-{tag}.whl" for abi in ("py3-none", "cp311-abi3"))
+        sdk.update(f"vector_db_py-{python_version}-{abi}-{tag}.whl" for abi in ("py3-none", "cp311-abi3"))
     tags = ".".join(sorted(info[0] for info in PLATFORMS.values()))
     return {"SHA256SUMS": cli, "SDK-SHA256SUMS": sdk,
             "JAVA-SDK-SHA256SUMS": {f"vector-db-{version}-standalone.jar"},
-            "UNIVERSAL-SDK-SHA256SUMS": {f"vector_db_py-{version}-py3-none-{tags}.whl",
+            "UNIVERSAL-SDK-SHA256SUMS": {f"vector_db_py-{python_version}-py3-none-{tags}.whl",
                                          f"andrei-tara-vector-db-{version}.tgz"}}
 
 
-def verify_manifests(dist, version):
-    expected = expected_assets(version)
+def verify_manifests(dist, version, python_version):
+    expected = expected_assets(version, python_version)
     inventory = set(expected).union(*expected.values())
     actual = {p.name for p in dist.iterdir()}
     if inventory != actual:
@@ -79,8 +79,7 @@ def verify_manifests(dist, version):
 
 def main():
     dist = ROOT / "dist"
-    version = json.loads((ROOT / "bindings/node/package.json").read_text())["version"]
-    verify_manifests(dist, version)
+    verify_manifests(dist, *release_versions())
     if sys.argv[1:] == ["--manifests-only"]:
         return
     if not __debug__:

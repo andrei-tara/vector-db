@@ -12,7 +12,7 @@ Check [delivery status](package-delivery.md) before choosing an archive, or [bui
 
 | Client | Installation |
 | --- | --- |
-| Python 3.11+ | `python -m pip install vector-db-py==0.1.7` |
+| Python 3.10+ | `python -m pip install vector-db-py==0.1.7.post1` |
 | Node.js 18+ | `npm install @andrei-tara/vector-db@0.1.7` |
 | Java 17+ | `implementation("io.github.andrei-tara:vector-db:0.1.7")` with `mavenCentral()` |
 
@@ -21,7 +21,7 @@ and Node.js imports to `require("@andrei-tara/vector-db")`. Replace the Java dep
 in your build file and keep the existing `io.github.andrei_tara.vectordb` imports.
 The CLI command stays `vector-db`.
 
-On compatible CPython 3.11+ installations, pip prefers the native extension. On Python 3.10, [install the matching ctypes wheel with pip](quickstart.md#python) using the PyPI release page. The index lists 3.11+ for all 0.1.7 wheels.
+Python 3.10 uses the ctypes adapter. On compatible CPython 3.11+ installations, pip selects the native extension. Both ship the same 0.1.7 engine. See the [Python quickstart](quickstart.md#python) for an unpinned installation.
 The Java dependency includes the native engines and resolves JNA transitively.
 See the [Maven XML and Gradle examples](https://github.com/andrei-tara/vector-db/blob/v0.1.7/bindings/java/README.md#install-from-maven-central).
 
@@ -416,7 +416,7 @@ For a smaller SDK archive, pass a single target and its CMake install prefix.
 cmake --install build --config Release --prefix build/staged-sdk
 python3 tools/package_sdks.py macos-universal build/staged-sdk build/sdk-packages
 python3 tools/verify_sdk_packages.py \
-  build/sdk-packages/vector_db_py-0.1.7-cp311-abi3-macosx_11_0_universal2.whl \
+  build/sdk-packages/vector_db_py-0.1.7.post1-cp311-abi3-macosx_11_0_universal2.whl \
   build/sdk-packages/andrei-tara-vector-db-macos-universal-0.1.7.tgz
 ```
 

@@ -7,12 +7,13 @@ For 0.1.4, see the [earlier quickstart](https://github.com/andrei-tara/vector-db
 
 | Language | Source | Run from the directory containing the file |
 |---|---|---|
-| Python 3.11+ | [full_api.py](full_api.py) | `python full_api.py` |
+| Python 3.10+ | [full_api.py](full_api.py) | `python full_api.py` |
 | Node.js 18+ | [full-api.cjs](full-api.cjs) | `node full-api.cjs` |
 | TypeScript | [full-api.cts](full-api.cts) | Compile and run as shown below |
 | Java 17+ | [FullApi.java](FullApi.java) | `java --class-path vector-db-0.1.7-standalone.jar FullApi.java` |
 | C | [full_api.c](full_api.c) | Build and run as shown below |
 
+For Python, [install the corrected 0.1.7.post1 package](../../docs/quickstart.md#python) with `python -m pip install vector-db-py`.
 For npm, place the example in the project where you installed
 `@andrei-tara/vector-db`. For Maven or Gradle, put `FullApi.java` in
 `src/main/java` and run `FullApi.main` with the [Java dependency](../../bindings/java/README.md#install-from-maven-central).

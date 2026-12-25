@@ -6,11 +6,28 @@ from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
-from package_sdks import PLATFORMS, wheel
+from package_sdks import PLATFORMS, release_versions, wheel
 from verify_release import expected_assets, verify_manifests
 
 
 class WheelMetadataTest(unittest.TestCase):
+    def test_only_post_releases_of_the_same_version_are_allowed(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            node = root / "bindings/node/package.json"
+            python = root / "bindings/python/pyproject.toml"
+            node.parent.mkdir(parents=True)
+            python.parent.mkdir(parents=True)
+            node.write_text('{"version": "0.1.7"}')
+            for version in ("0.1.7", "0.1.7.post1", "0.1.7.post10"):
+                python.write_text(f'[project]\nversion = "{version}"\n')
+                self.assertEqual(release_versions(root), ("0.1.7", version))
+            for invalid in ("0.1.8", "0.1.6.post1", "0.1.7rc1", "0.1.7.post", "0.1.7.post1.dev1"):
+                with self.subTest(version=invalid):
+                    python.write_text(f'[project]\nversion = "{invalid}"\n')
+                    with self.assertRaises(ValueError):
+                        release_versions(root)
+
     def test_python_minimum_is_independent_of_upload_order(self):
         with TemporaryDirectory() as directory:
             out = Path(directory)
@@ -38,7 +55,8 @@ class ReleaseTest(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
         self.version = "0.1.7"
-        self.groups = expected_assets(self.version)
+        self.python_version = "0.1.7.post1"
+        self.groups = expected_assets(self.version, self.python_version)
         for manifest, names in self.groups.items():
             lines = []
             for name in sorted(names):
@@ -48,7 +66,16 @@ class ReleaseTest(unittest.TestCase):
             (self.root / manifest).write_text("".join(lines))
 
     def check(self):
-        verify_manifests(self.root, self.version)
+        verify_manifests(self.root, self.version, self.python_version)
+
+    def test_post_release_affects_only_wheel_filenames(self):
+        base = expected_assets(self.version, self.version)
+        for manifest, names in self.groups.items():
+            expected = {name.replace("0.1.7-", "0.1.7.post1-") if name.endswith(".whl") else name
+                        for name in base[manifest]}
+            self.assertEqual(names, expected)
+        with self.assertRaises(ValueError):
+            verify_manifests(self.root, self.version, self.version)
 
     def test_require_complete_release(self):
         self.assertEqual(len(list(self.root.iterdir())), 23)

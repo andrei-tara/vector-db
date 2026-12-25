@@ -6,7 +6,7 @@ Check [delivery status](package-delivery.md) for versions and supported platform
 
 Build a searchable help center with two documents. Ask how to restore a database and get back the backup instructions. Vector DB embeds the text locally with Blink-8M and saves it in a collection file. You can disconnect after installation.
 
-These instructions and the [complete API examples](../examples/full/README.md) use 0.1.7. For version 0.1.6, see the [previous quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.6/docs/quickstart.md).
+These instructions and the [complete API examples](../examples/full/README.md) use Vector DB 0.1.7 with the Python packaging correction in 0.1.7.post1. For version 0.1.6, see the [previous quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.6/docs/quickstart.md).
 
 The [new filter fallback](sdk.md#search-with-selective-tags) is optional. Python 3.10 uses the ctypes adapter. The native Python extension requires CPython 3.11 or newer.
 
@@ -22,22 +22,19 @@ To search existing files, use the [CLI](#cli). For an offline machine, [download
 
 ### 1. Install with pip
 
-In a virtual environment on **Python 3.11 or newer**, run the following command.
-On compatible CPython builds, pip selects the native extension.
+In a virtual environment with **Python 3.10 or newer**, run the following command.
 
 ```sh
-python -m pip install vector-db-py==0.1.7
+python -m pip install vector-db-py
 ```
 
-On **Python 3.10**, use the PyPI release page for 0.1.7. The index lists
-3.11+ for every file, but the `py3-none` wheels support 3.10. This command
-lets pip select the correct platform wheel and check its own metadata.
+To upgrade from 0.1.7 or pin the [corrected PyPI release](https://pypi.org/project/vector-db-py/0.1.7.post1/), run the following command.
 
 ```sh
-python -m pip install --no-index --find-links https://pypi.org/project/vector-db-py/0.1.7/ vector-db-py==0.1.7
+python -m pip install vector-db-py==0.1.7.post1
 ```
 
-If your network blocks the release page, [install the wheel locally](#offline-python-installation).
+For disconnected machines, see [offline Python installation](#offline-python-installation).
 
 ### 2. Save as `search_docs.py`
 
@@ -194,7 +191,7 @@ The second query returns the planner passage. Replace the examples with your own
 ## Download Vector DB
 
 Choose the [v0.1.7 release assets](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.7)
-for the CLI and offline SDKs. For Node.js 0.1.7, [use npm](#nodejs-and-typescript). For Python 0.1.7, [download the matching PyPI wheel](https://pypi.org/project/vector-db-py/0.1.7/#files).
+for the CLI and offline SDKs. For Node.js 0.1.7, [use npm](#nodejs-and-typescript). For Python, [download the matching 0.1.7.post1 wheel from PyPI](https://pypi.org/project/vector-db-py/0.1.7.post1/#files).
 For Java 0.1.7, [use Maven Central](#java). The [standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.7) includes JNA.
 
 | Platform | CLI | Python wheel platform | Node.js tarball |
@@ -213,15 +210,16 @@ Run `shasum -a 256 FILE` on macOS, `sha256sum FILE` on Linux or
 
 ### Offline Python installation
 
-For Python 3.11 or newer, use a connected machine with the same OS, architecture and Python version. Run
-`python -m pip download --only-binary=:all: --no-deps vector-db-py==0.1.7`.
+Use a connected machine with the same OS, architecture and Python version as the target. Download the wheel and verify its SHA-256 against the [PyPI files](https://pypi.org/project/vector-db-py/0.1.7.post1/#files).
 
-For Python 3.10, pip skips version 0.1.7 during index resolution because the index lists Python 3.11 as the minimum. Download the matching platform-specific `py3-none` wheel from the [release files](https://pypi.org/project/vector-db-py/0.1.7/#files) and verify its SHA-256. The wheel itself supports Python 3.10 via ctypes. Choose the file for your operating system and CPU from the platform table above.
+```sh
+python -m pip download --only-binary=:all: --no-deps vector-db-py==0.1.7.post1
+```
 
 Put the verified wheel in an empty directory on the target machine. From that directory, run the following command.
 
 ```sh
-python -m pip install --no-index --no-deps --find-links=. vector-db-py==0.1.7
+python -m pip install --no-index --no-deps --find-links=. vector-db-py==0.1.7.post1
 ```
 
 ### Offline Node.js installation

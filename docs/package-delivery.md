@@ -4,7 +4,7 @@ This guide covers [Vector DB 0.1.7](sdk.md#changes-in-017). Each channel publish
 
 | What you need | Where to get it | How to use it |
 | --- | --- | --- |
-| Python 3.11+ | [PyPI 0.1.7](https://pypi.org/project/vector-db-py/0.1.7/) | `python -m pip install vector-db-py==0.1.7` then [import `vector_db`](quickstart.md#python) |
+| Python 3.10+ | [PyPI 0.1.7.post1](https://pypi.org/project/vector-db-py/0.1.7.post1/) | `python -m pip install vector-db-py==0.1.7.post1` then [import `vector_db`](quickstart.md#python) |
 | Java 17+ | [Maven Central 0.1.7](https://central.sonatype.com/artifact/io.github.andrei-tara/vector-db/0.1.7) | [Maven or Gradle](https://github.com/andrei-tara/vector-db/blob/v0.1.7/bindings/java/README.md#install-from-maven-central) resolves `io.github.andrei-tara:vector-db:0.1.7` and JNA |
 | Node.js 18+ and TypeScript | [npm 0.1.7](https://www.npmjs.com/package/@andrei-tara/vector-db/v/0.1.7) | `npm install @andrei-tara/vector-db@0.1.7` |
 | Command line | [GitHub v0.1.7](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.7) | Extract the ZIP or tar.gz for your platform and [run a local query](quickstart.md#cli) |
@@ -16,7 +16,7 @@ This guide covers [Vector DB 0.1.7](sdk.md#changes-in-017). Each channel publish
 
 Use Windows x64, macOS 11+ on Intel or Apple Silicon, or Linux x64/ARM64 with glibc 2.28+. The prebuilt Linux packages target glibc. For Alpine or an unsupported CPU, start with the [build instructions](sdk.md#build).
 
-- **Python.** On compatible CPython 3.11+ installations, pip prefers the native `cp311-abi3` extension. On Python 3.10, [point pip at the PyPI release page](quickstart.md#python) to install the matching `py3-none` wheel for ctypes support. The public index lists 3.11+ for all eight 0.1.7 files.
+- **Python.** Version 0.1.7.post1 fixes the PyPI minimum Python version. Run `python -m pip install vector-db-py` in a fresh environment. Python 3.10 selects the `py3-none` ctypes wheel. Compatible CPython 3.11+ installations prefer the `cp311-abi3` extension. Both use the original 0.1.7 engine.
 - **Java.** Use the ordinary JAR through a dependency manager. JNA loads the library for your CPU from the JAR. To run without a dependency manager, [download the standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.7), which includes JNA.
 - **GitHub.** A universal SDK archive includes every listed platform. Smaller platform-specific files target one OS and CPU combination, except macOS universal binaries, which contain both architectures. Choose a release asset instead of GitHub's automatically generated source ZIP if you need a compiled program.
 
@@ -39,7 +39,7 @@ For support, include the package version, installation command, OS, architecture
 
 For maintainers preparing the **next version**. An edit to a repository README does not change a previously uploaded wheel, tarball or Maven artifact.
 
-1. **Match the source and versions.** Record the source commit. Check the Python project version, npm version and Gradle version together. Check that the POM's SCM tag or commit exists. Compare registry listings before uploading. Keep previous versions intact.
+1. **Match the source and versions.** Record the source commit. Compare the Python project version, npm version and Gradle version. A Python packaging correction can add a `.postN` suffix to the same base version. Check that the POM's SCM tag or commit exists. Compare registry listings before uploading. Keep previous versions intact.
 2. **Prepare the listing content.** Update the files below. Use public, absolute links for package pages. Check the actual PyPI description, npm README, Maven POM and Javadoc after publication. Check each registry independently because the release files may differ from the checkout. Run examples in an empty project twice to check creation and reopening.
 3. **Build and verify.** Run the [archive workflow](../.github/workflows/release.yml) in build-only mode. Check all four native builds, assembly and all five verification runners. Use the [packaging commands](sdk.md#prepare-packages-for-pypi-and-npm) for local checks. Verify that each checksum manifest covers the intended files.
 4. **Publish each channel separately.** Use the authorized publishing environment. Restrict credentials to the intended registry. Verify upstream status after a timeout before retrying. Never put tokens or signing keys in release files or logs.

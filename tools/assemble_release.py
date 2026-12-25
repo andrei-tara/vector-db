@@ -1,12 +1,11 @@
 """Assemble GitHub assets from the native prefixes and Gradle standalone JAR."""
 
 import hashlib
-import json
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 
-from package_sdks import PLATFORMS, ROOT, BLINK_LICENSE, wheel, npm_package
+from package_sdks import PLATFORMS, ROOT, BLINK_LICENSE, wheel, npm_package, release_versions
 
 
 def cli_archive(out, target, prefix, version):
@@ -43,7 +42,7 @@ def checksums(out, name, paths):
 
 
 def main():
-    version = json.loads((ROOT / "bindings/node/package.json").read_text())["version"]
+    version, python_version = release_versions()
     out = ROOT / "dist"
     out.mkdir()
     libraries = {}
@@ -53,7 +52,7 @@ def main():
         library = prefix / relative
         libraries[target] = library
         optimized = wheel(out, {target: library})
-        if f"-{version}-cp311-abi3-" not in optimized.name:
+        if f"-{python_version}-cp311-abi3-" not in optimized.name:
             raise ValueError(f"Missing CPython extension or version mismatch for {target}")
         sdk.extend([optimized, wheel(out, {target: library}, prefer_extension=False),
                     npm_package(out, {target: library})])

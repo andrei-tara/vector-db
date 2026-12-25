@@ -10,16 +10,16 @@ Use `DocumentCollection.open(path)` for text or `VectorDB.open(path)` for an exi
 
 ## Quickstart
 
-The commands below target **v0.1.7**. Check [package availability](docs/package-delivery.md) or [build the SDKs locally](docs/sdk.md#build-release-archives).
+These packages use **Vector DB v0.1.7**. For a reproducible Python install, use `python -m pip install vector-db-py==0.1.7.post1`. This packaging update enables pip installation on Python 3.10.
 
 | Client | Package | Get started |
 | --- | --- | --- |
-| Python 3.11+ | [PyPI 0.1.7](https://pypi.org/project/vector-db-py/0.1.7/) | `python -m pip install vector-db-py==0.1.7`, then `from vector_db import VectorDB` |
+| Python 3.10+ | [PyPI 0.1.7.post1](https://pypi.org/project/vector-db-py/0.1.7.post1/) | `python -m pip install vector-db-py`, then `from vector_db import VectorDB` |
 | Java 17+ | [Maven Central 0.1.7](https://central.sonatype.com/artifact/io.github.andrei-tara/vector-db/0.1.7) | `io.github.andrei-tara:vector-db:0.1.7` · [Maven or Gradle](docs/quickstart.md#java) |
 | Node.js 18+ and TypeScript | [npm 0.1.7](https://www.npmjs.com/package/@andrei-tara/vector-db/v/0.1.7) | `npm install @andrei-tara/vector-db@0.1.7` |
 | CLI | [GitHub archives v0.1.7](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.7) | [Choose a platform and verify the checksum](docs/quickstart.md#download-vector-db) |
 
-[Delivery status and supported platforms](docs/package-delivery.md) · [Migrating from v0.1.3](docs/sdk.md#registry-installation)
+[Delivery status and supported platforms](docs/package-delivery.md) · [Build the SDKs locally](docs/sdk.md#build-release-archives) · [Migrating from v0.1.3](docs/sdk.md#registry-installation)
 
 [Build a searchable help center](docs/quickstart.md) in Python, Node.js, or Java. Add two documents, search by meaning, then reopen the collection from disk. The model runs locally without an API key or server.
 

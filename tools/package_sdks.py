@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -24,6 +25,16 @@ PLATFORMS = {
     "linux-x64-gnu": ("manylinux_2_28_x86_64", "linux", ["x64"], "lib/libvector_db.so.1"),
     "linux-arm64-gnu": ("manylinux_2_28_aarch64", "linux", ["arm64"], "lib/libvector_db.so.1"),
 }
+
+
+def release_versions(root=ROOT):
+    """A Python packaging correction may add a post-release to the same engine version."""
+    version = json.loads((root / "bindings/node/package.json").read_text(encoding="utf-8"))["version"]
+    project = tomllib.loads((root / "bindings/python/pyproject.toml").read_text(encoding="utf-8"))["project"]
+    python_version = project["version"]
+    if not re.fullmatch(re.escape(version) + r"(?:\.post(?:0|[1-9][0-9]*))?", python_version):
+        raise ValueError(f"Python version {python_version} does not match release {version}")
+    return version, python_version
 
 
 def wheel(output, libraries, *, prefer_extension=True):
