@@ -1,5 +1,14 @@
 # Performance roadmap
 
+## v0.1.8 development baseline
+
+The [nest1 scale and recovery tests](../results/v0.1.8/nest1/README.md)
+compare the unchanged engine with v0.1.7 and Faiss at 95% and 99% recall@10
+on 1M and 10M DEEP vectors. The [tables](../results/v0.1.8/nest1/report.md)
+show throughput and tail latency with one, four and eight Python readers.
+The fault tests cover disk exhaustion and abrupt guest power loss on ext4.
+See the [reproduction steps](scale-validation.md).
+
 ## v0.1.7 isolated Linux comparison
 
 The [nest1 comparison against v0.1.6 and Faiss](../results/v0.1.7/nest1/README.md)
