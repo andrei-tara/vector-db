@@ -31,8 +31,8 @@ ARTICLES = {
     102: Article("Configure backup retention",
                  "Configure backup retention to control how long automatic backups are kept.",
                  STORAGE),
-    201: Article("Reset your password",
-                 "Reset your password using the link sent to your account email address.",
+    201: Article("Update your billing address",
+                 "Update your billing address in account settings.",
                  ACCOUNT),
     202: Article("Set up two-factor authentication",
                  "Enable two-factor authentication on your account using an authenticator app.",
@@ -70,7 +70,7 @@ def main() -> None:
             for hit in hits:
                 print(f"  [{hit.id}] {ARTICLES[hit.id].title}")
 
-        question = "How do I reset my password?"
+        question = "How do I update my billing address?"
         hits = db.search(embed(question, vocabulary), k=1, tag=ACCOUNT)
         context = "\n".join(f"[{hit.id}] {ARTICLES[hit.id].passage}" for hit in hits)
         print(f"\nRAG context\nQuestion: {question}\nSource passages:\n{context}")

@@ -9,7 +9,7 @@ function documents(path) {
   try {
     docs.setAutoCompaction(1024 * 1024);
     docs.upsert(101n, "Old backup instructions.", { tag: 7 });
-    docs.upsert(102n, "Reset your password.", { tag: 8 });
+    docs.upsert(102n, "Update your billing address.", { tag: 8 });
     docs.upsert(101n, "Restore the database from a backup.", { tag: 7 });
     docs.delete(102n);
     const stats = docs.compact();
@@ -23,7 +23,7 @@ function documents(path) {
     const [hit] = saved.search("restore", { k: 1, tag: 7 });
     console.log("Document:", hit.id, hit.passage);
     assert.equal(hit.id, 101n);
-    assert.deepEqual(saved.search("password", { tag: 8 }), []);
+    assert.deepEqual(saved.search("billing", { tag: 8 }), []);
   } finally {
     saved.close();
   }

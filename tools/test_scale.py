@@ -16,8 +16,9 @@ else:
 
 def samples():
     rows = [dict(event="start", size=1, cpus=list(range(8)), siblings=[str(i) for i in range(8)],
-                 cookie=3, limits={"memory.min": str(8 << 30), "memory.max": str(64 << 30),
-                                   "memory.swap.max": "0"})]
+                 private_core_group=True,
+                 limits={"memory.min": str(8 << 30), "memory.max": str(64 << 30),
+                         "memory.swap.max": "0"})]
     for arm in ARMS:
         settings = {}
         scores = {}
@@ -89,14 +90,25 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(report(directory, optimized=optimized),
                          (directory / "report.md").read_text(encoding="utf-8"))
 
+    def test_core_isolation_evidence(self):
+        rows = samples()
+        rows[0]["private_core_group"] = False
+        with self.assertRaisesRegex(ValueError, "CPU group"):
+            self.read(rows)
+        del rows[0]["private_core_group"]
+        with self.assertRaisesRegex(ValueError, "CPU group"):
+            self.read(rows)
+        rows[0]["cookie"] = 3
+        self.read(rows)
+
     def test_saved_evidence(self):
         root = Path(__file__).resolve().parents[1] / "results/v0.1.8"
-        self.check_evidence(root / "nest1", False)
-        self.check_evidence(root / "nest1-search", True)
+        self.check_evidence(root / "linux-x64", False)
+        self.check_evidence(root / "linux-x64-search", True)
         for size in (1, 10):
-            baseline = read_runs(root / "nest1", size)[0]
-            libs = engine_hashes(root / "nest1-search")
-            optimized = read_runs(root / "nest1-search", size, libraries=libs)[0]
+            baseline = read_runs(root / "linux-x64", size)[0]
+            libs = engine_hashes(root / "linux-x64-search")
+            optimized = read_runs(root / "linux-x64-search", size, libraries=libs)[0]
             self.assertEqual(baseline[0], optimized[0])
             self.assertEqual(baseline[2], optimized[2])
 

@@ -37,7 +37,7 @@ See the [API reference links](README.md#api-reference) for Python, TypeScript, a
 
 HNSW readers use a smaller visit array above 65,536 rows. At ten million rows the array uses 2.5 MB per reader, down from 40 MB. On SIMD builds with 32-bit row indices, 96-dimensional search can reuse a sorted list for up to 1,536 candidates. You can keep your current search settings and reopen existing files without migration.
 
-See the [release notes](v0.1.8.md) and [measured throughput and latency](../results/v0.1.8/nest1-search/README.md).
+See the [release notes](v0.1.8.md) and [measured throughput and latency](../results/v0.1.8/linux-x64-search/README.md).
 
 ## Changes in 0.1.7
 
@@ -54,7 +54,7 @@ An HNSW reader traverses all tags and filters its retained candidates. It can re
 | Java | `db.readSession(96, false, true)` |
 | C | `vdb_sdk_open(path, 96, VDB_FILTER_FALLBACK, &reader)` |
 
-The fallback can cost a full scan. If the tag is very rare, starting with exact search can be faster. See [selective tag timings](../results/v0.1.7/nest1/README.md#selective-tag-latency). It guarantees up to `k` eligible hits when available. When HNSW fills `k` slots the ranking remains approximate. For exact ranking every time, use `ef=0` with both flags off. In C, combine `VDB_REORDER_GRAPH` and `VDB_FILTER_FALLBACK` with bitwise OR to enable both.
+The fallback can cost a full scan. If the tag is very rare, starting with exact search can be faster. See [selective tag timings](../results/v0.1.7/linux-x64/README.md#selective-tag-latency). It guarantees up to `k` eligible hits when available. When HNSW fills `k` slots the ranking remains approximate. For exact ranking every time, use `ef=0` with both flags off. In C, combine `VDB_REORDER_GRAPH` and `VDB_FILTER_FALLBACK` with bitwise OR to enable both.
 
 ### Durable publication and recovery
 
@@ -106,7 +106,7 @@ from vector_db import DocumentCollection
 
 with DocumentCollection.create("help.vdbcol", chunk_tokens=128) as help_center:
     help_center.upsert(101, "Restore the database from a scheduled backup.", tag=7)
-    help_center.upsert(102, "Reset your password using the account recovery email.", tag=8)
+    help_center.upsert(102, "Update your billing address in account settings.", tag=8)
 ```
 
 Open the file in Node.js, search within one tag, then update and delete documents.
@@ -134,7 +134,7 @@ from vector_db import DocumentCollection
 with DocumentCollection("help.vdbcol") as help_center:
     hit, = help_center.search("Restore the snapshot to a staging database first.", tag=7)
     assert hit.id == 101
-    assert help_center.search("password recovery", tag=8) == []
+    assert help_center.search("billing address", tag=8) == []
 ```
 
 The same exchange is available as runnable [Python](../examples/editable_collection.py)

@@ -9,7 +9,7 @@ from vector_db import DocumentCollection
 def create(path: Path) -> None:
     with DocumentCollection.create(path) as help_center:
         help_center.upsert(101, "Restore the database from a scheduled backup.", tag=7)
-        help_center.upsert(102, "Reset your password using the account recovery email.", tag=8)
+        help_center.upsert(102, "Update your billing address in account settings.", tag=8)
         hit, = help_center.search("How do I restore a database backup?", k=1, tag=7)
         print(f"Created {path}\n[{hit.id}] {hit.passage}")
 
@@ -17,7 +17,7 @@ def create(path: Path) -> None:
 def verify(path: Path) -> None:
     with DocumentCollection(path) as help_center:
         hit, = help_center.search("Restore the snapshot to a staging database first.", k=1, tag=7)
-        if hit.id != 101 or hit.squared_distance != 0 or help_center.search("password recovery", tag=8):
+        if hit.id != 101 or hit.squared_distance != 0 or help_center.search("billing address", tag=8):
             raise RuntimeError("The TypeScript update and delete did not persist")
         print(f"Reopened {path}\n[{hit.id}] {hit.passage}")
 

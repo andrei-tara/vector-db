@@ -172,7 +172,7 @@ public class FullApi {
         try (var docs = DocumentCollection.open(path, 128)) {
             docs.setAutoCompaction(1024 * 1024);
             docs.upsert(101, "Old backup instructions.", 7);
-            docs.upsert(102, "Reset your password.", 8);
+            docs.upsert(102, "Update your billing address.", 8);
             docs.upsert(101, "Restore the database from a backup.", 7);
             docs.delete(102);
             var stats = docs.compact();
@@ -182,7 +182,7 @@ public class FullApi {
         try (var saved = DocumentCollection.open(path)) {
             var hit = saved.search("restore", 1, 7).get(0);
             System.out.println("Document: " + hit.id() + " " + hit.passage());
-            if (hit.id() != 101 || !saved.search("password", 1, 8).isEmpty()) {
+            if (hit.id() != 101 || !saved.search("billing", 1, 8).isEmpty()) {
                 throw new IllegalStateException("Unexpected document after compaction");
             }
         }

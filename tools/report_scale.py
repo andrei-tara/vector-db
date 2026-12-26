@@ -55,7 +55,9 @@ def read_runs(directory, size, *, control=False, libraries=None, repeat=False):
     begin, end = data[0], data[-1]
     check(begin["event"] == "start" and end["event"] == "complete", "incomplete run")
     check(begin["size"] == end["size"] == size, "wrong scale")
-    check(len(begin["siblings"]) == len(begin["cpus"]) == 8 and begin["cookie"], "CPU group")
+    # Older recordings include a numeric scheduling cookie. New ones retain only the check result.
+    isolated = begin.get("private_core_group", bool(begin.get("cookie")))
+    check(len(begin["siblings"]) == len(begin["cpus"]) == 8 and isolated is True, "CPU group")
     occupied = set()
     for cpu, siblings in zip(begin["cpus"], begin["siblings"], strict=True):
         group = set()

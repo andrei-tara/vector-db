@@ -139,7 +139,7 @@ def main():
     started = time.monotonic()
     checkpoint = started + args.checkpoint
     crash_probe(args.out/'probe.vdb')
-    emit(event="started", seconds=args.seconds, pid=os.getpid(), batch=hasattr(db, "add_batch"))
+    emit(event="started", seconds=args.seconds, batch=hasattr(db, "add_batch"))
 
     def write(which, first):
         ids = list(range(first, first+8, 2))

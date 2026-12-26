@@ -2,30 +2,30 @@
 
 ## v0.1.8 search optimization
 
-On [nest1](../results/v0.1.8/nest1-search/README.md), eight Python readers
+In the [Linux x86-64 comparison](../results/v0.1.8/linux-x64-search/README.md), eight Python readers
 on 1M DEEP vectors at 99.39% recall achieved 12,847 queries/s. Relative
 to v0.1.7, paired throughput improved 35.69%, p95 fell 25.45% and p99 fell
 22.80%. At 10M and 99.49% recall the corresponding changes were +38.63%,
 −28.64% and −28.22%. Both builds returned identical ranked IDs at the same
-search breadth. See the [full tables and uncertainty intervals](../results/v0.1.8/nest1-search/report.md)
+search breadth. See the [full tables and uncertainty intervals](../results/v0.1.8/linux-x64-search/report.md)
 and [reproduction steps](scale-validation.md#reproduce-the-optimized-search-comparison).
 
 ## v0.1.8 development baseline
 
-The [nest1 scale and recovery tests](../results/v0.1.8/nest1/README.md)
+The [scale and recovery tests](../results/v0.1.8/linux-x64/README.md)
 compare the unchanged engine with v0.1.7 and Faiss at 95% and 99% recall@10
-on 1M and 10M DEEP vectors. The [tables](../results/v0.1.8/nest1/report.md)
+on 1M and 10M DEEP vectors. The [tables](../results/v0.1.8/linux-x64/report.md)
 show throughput and tail latency with one, four and eight Python readers.
 The fault tests cover disk exhaustion and abrupt guest power loss on ext4.
 See the [reproduction steps](scale-validation.md).
 
 ## v0.1.7 isolated Linux comparison
 
-The [nest1 comparison against v0.1.6 and Faiss](../results/v0.1.7/nest1/README.md)
+The [comparison against v0.1.6 and Faiss](../results/v0.1.7/linux-x64/README.md)
 includes original and held-out queries, 240-pair write and latency controls,
 concurrent writes and refreshed near neighbors. Mixed Python QPS changed
 +0.31% and +2.49% at the two recall targets. The first interval includes zero.
-Both builds also passed the [12-hour recovery checks](../results/v0.1.7/nest1/README.md#endurance).
+Both builds also passed the [12-hour recovery checks](../results/v0.1.7/linux-x64/README.md#endurance).
 See the [reproduction procedure](paired-soak.md#reproduce-the-v017-comparison-on-linux-x64).
 
 
@@ -36,10 +36,10 @@ separate process startup from query latency.
 
 ## v0.1.6 isolated Linux comparison
 
-The [endurance comparison against published v0.1.4](../results/v0.1.6/nest1-endurance/README.md)
+The [endurance comparison against published v0.1.4](../results/v0.1.6/linux-x64-endurance/README.md)
 ran separately from these timed development trials.
 
-The [nest1 rerun](../results/v0.1.6/nest1-mixed/README.md) compares
+The [follow-up run](../results/v0.1.6/linux-x64-mixed/README.md) compares
 v0.1.6 (`90acbbd`) with v0.1.5 and Faiss 1.16.1 on 50,000 DEEP vectors.
 While the HNSW reader scores one row, it prefetches the graph links and
 metadata for the next likely row. A closer match can still take priority.
@@ -57,13 +57,13 @@ Eight exact readers used 87.4% less incremental resident memory and
 reordered refresh took 33.11% less time after 100 inserts.
 
 [Reproduction guide](paired-soak.md#reproduce-the-v016-comparison-on-linux-x64) ·
-[Previous binding results](../results/v0.1.6/nest1-bindings/README.md) ·
-[Original comparison](../results/v0.1.6/nest1/README.md)
+[Previous binding results](../results/v0.1.6/linux-x64-bindings/README.md) ·
+[Original comparison](../results/v0.1.6/linux-x64/README.md)
 
 ## v0.1.5 isolated Linux comparison
 
 On December 21, 2026, the development build improved median search throughput
-at both recall settings against v0.1.4 (`575da59`) on nest1. Each SDK returned
+at both recall settings against v0.1.4 (`575da59`) on Linux x86-64. Each SDK returned
 identical ranked IDs and distances on 2,048 queries over 50,000 DEEP vectors.
 We kept ef at 34 and 96 and measured recall@10 of 95.107% and 99.019%.
 
@@ -86,16 +86,16 @@ The two runs used CPU 27 with private core scheduling, a 2 GiB cgroup
 minimum and limit and no swap. The rest of the host and storage were shared.
 These results cover one x86-64 CPU and 96-dimensional vectors. The sustained
 windows lasted at least five seconds each. Both builds later completed a separate
-[12-hour endurance comparison](../results/v0.1.5/nest1/endurance/README.md).
+[12-hour endurance comparison](../results/v0.1.5/linux-x64/endurance/README.md).
 Physical power interruption remains untested.
 
-[Full paired results, tail latencies and raw samples](../results/v0.1.5/nest1/README.md) ·
+[Full paired results, tail latencies and raw samples](../results/v0.1.5/linux-x64/README.md) ·
 [Reproduction guide](paired-soak.md#reproduce-the-v015-comparison-on-linux-x64)
 
 ## v0.1.4 isolated Linux comparison
 
 On December 19, 2026, we compared the v0.1.3 source (`f1c9cf1`) with
-v0.1.4 development commit `723edae` on nest1. **Batch writes took less time
+v0.1.4 development commit `723edae` on Linux x86-64. **Batch writes took less time
 in all three input formats.** Search returned the same ranked top ten IDs
 and distances on 2,048 queries over 50,000 DEEP vectors. All six throughput
 intervals include zero, so the run cannot rule out small gains or losses.
@@ -133,9 +133,9 @@ The tables show separate medians per build. Paired changes use the median
 of within-pair ratios, which can differ in direction from the ratio of the
 medians. Intervals use 10,000 percentile bootstrap resamples of pairs.
 
-[Write and refresh times](../results/v0.1.4/nest1/batch.json) ·
-[Warm and mixed trials](../results/v0.1.4/nest1/mixed.jsonl) ·
-[Sustained trials](../results/v0.1.4/nest1/sustained.jsonl) ·
+[Write and refresh times](../results/v0.1.4/linux-x64/batch.json) ·
+[Warm and mixed trials](../results/v0.1.4/linux-x64/mixed.jsonl) ·
+[Sustained trials](../results/v0.1.4/linux-x64/sustained.jsonl) ·
 [Reproduction guide](paired-soak.md)
 
 ### Automated performance checks
@@ -175,7 +175,7 @@ equivalence. The Faiss comparison is reported separately.
 
 The Actions summary lists changes and counts of slower pairs. To replay
 the timing checks on the stored short trials, run
-`python tools/check_performance.py results/v0.1.4/nest1 48` from the repo root.
+`python tools/check_performance.py results/v0.1.4/linux-x64 48` from the repo root.
 The short-trial command omits sustained trials. The endurance supervisor checks the long runs separately.
 
 ## v0.1.4 shared Apple Silicon comparison

@@ -35,11 +35,11 @@ In PowerShell, start the command with `.\vector-db.exe`. The result includes the
 
 ### v0.1.8 compared with v0.1.7 and Faiss
 
-With eight readers at the 99% recall target on nest1, v0.1.8 served 35.69% more queries per second on DEEP1M and 38.63% more on DEEP10M than v0.1.7. The paired p99 latency fell by 22.80% and 28.22%, respectively. See the [95% and 99% recall results, Faiss comparison and recovery tests](results/v0.1.8/nest1-search/README.md).
+With eight readers at the 99% recall target on Linux x86-64, v0.1.8 served 35.69% more queries per second on DEEP1M and 38.63% more on DEEP10M than v0.1.7. The paired p99 latency fell by 22.80% and 28.22%, respectively. See the [95% and 99% recall results, Faiss comparison and recovery tests](results/v0.1.8/linux-x64-search/README.md).
 
 ### v0.1.7 compared with v0.1.6 and Faiss
 
-See the [isolated v0.1.6 and Faiss comparison](results/v0.1.7/nest1/README.md) for both recall targets, including a separate held-out query set and a durable read/write workload.
+See the [isolated v0.1.6 and Faiss comparison](results/v0.1.7/linux-x64/README.md) for both recall targets, including a separate held-out query set and a durable read/write workload.
 
 ### v0.1.6 compared with v0.1.5 and Faiss
 
@@ -59,7 +59,7 @@ rounds on one Linux CPU using the Python APIs. Both SDKs reached 95.107%
 and 99.019% recall with identical rankings on 50,000 DEEP vectors. Faiss
 reached 95.142% and 99.004% on the same queries.
 
-[Full results and raw samples](results/v0.1.6/nest1-mixed/README.md) ·
+[Full results and raw samples](results/v0.1.6/linux-x64-mixed/README.md) ·
 [Reproduce the comparison](docs/paired-soak.md#reproduce-the-v016-comparison-on-linux-x64)
 
 ### v0.1.5 compared with v0.1.4
@@ -84,7 +84,7 @@ Each batch used the same row inputs and one sync. The two builds produced byte-i
 
 These measurements used a pinned CPU, a 2 GiB memory limit and no swap on one Linux x64 host. They cover warm read sessions and short write trials. In v0.1.5, direct `db.search()` calls loaded a fresh snapshot. Long-running endurance tests are separate.
 
-[Full results and confidence intervals](results/v0.1.5/nest1/README.md) · [Reproduce the comparison](docs/paired-soak.md#reproduce-the-v015-comparison-on-linux-x64) · [Earlier benchmarks](docs/performance.md#v014-isolated-linux-comparison) · [Batch recovery](docs/sdk.md#durable-batch-writes)
+[Full results and confidence intervals](results/v0.1.5/linux-x64/README.md) · [Reproduce the comparison](docs/paired-soak.md#reproduce-the-v015-comparison-on-linux-x64) · [Earlier benchmarks](docs/performance.md#v014-isolated-linux-comparison) · [Batch recovery](docs/sdk.md#durable-batch-writes)
 
 ### Earlier SDK comparison with Faiss on 50,000 vectors
 

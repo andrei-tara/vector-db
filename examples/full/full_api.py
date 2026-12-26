@@ -9,7 +9,7 @@ def documents(path: Path) -> None:
     with DocumentCollection.open(path, chunk_tokens=128) as docs:
         docs.set_auto_compaction(1024 * 1024)
         docs.upsert(101, "Old backup instructions.", tag=7)
-        docs.upsert(102, "Reset your password.", tag=8)
+        docs.upsert(102, "Update your billing address.", tag=8)
         docs.upsert(101, "Restore the database from a backup.", tag=7)
         docs.delete(102)
         stats = docs.compact()
@@ -19,7 +19,7 @@ def documents(path: Path) -> None:
         hit = docs.search("restore", k=1, tag=7)[0]
         print("Document:", hit.id, hit.passage)
         assert hit.id == 101 and hit.tag == 7
-        assert not docs.search("password", tag=8)
+        assert not docs.search("billing", tag=8)
 
 
 def vectors(path: Path) -> None:

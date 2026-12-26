@@ -1,0 +1,9 @@
+Benchmark environment
+
+Platform       Linux x86-64
+Processor      Intel Core i9-10980XE, 18 physical cores, 2 threads per core
+Compiler       GCC 15.2.0
+Build system   CMake 3.31.6
+Runtime        Python 3.12.12, NumPy 2.5.5
+Search         Faiss CPU 1.16.1 with AVX2 and AVX-512
+Recovery       QEMU 10.2.1, KVM, Linux guest, ext4

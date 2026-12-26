@@ -36,7 +36,7 @@ class PerformanceTest(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name)
-        src = Path(__file__).resolve().parents[1] / 'results/v0.1.4/nest1'
+        src = Path(__file__).resolve().parents[1] / 'results/v0.1.4/linux-x64'
         self.batch = json.loads((src / 'batch.json').read_text())
         self.audit, *self.rows = map(json.loads, (src / 'mixed.jsonl').read_text().splitlines())
 
@@ -97,7 +97,7 @@ class PerformanceTest(unittest.TestCase):
         self.assertTrue(self.failed())
 
     def test_extended_profiles(self):
-        src = Path(__file__).resolve().parents[1] / 'results/v0.1.6/nest1-mixed'
+        src = Path(__file__).resolve().parents[1] / 'results/v0.1.6/linux-x64-mixed'
         with redirect_stdout(io.StringIO()):
             self.assertFalse(check(src, 96, "historical"))
         self.failed()
@@ -122,7 +122,7 @@ class PerformanceTest(unittest.TestCase):
 
     def test_release_requires_extended_controls(self):
         from shutil import copyfile
-        src = Path(__file__).resolve().parents[1] / 'results/v0.1.7/nest1'
+        src = Path(__file__).resolve().parents[1] / 'results/v0.1.7/linux-x64'
         (self.path / 'extended').mkdir()
         for file in ('batch.json', 'mixed.jsonl', 'sustained.jsonl', 'extended/java.jsonl'):
             copyfile(src / file, self.path / file)

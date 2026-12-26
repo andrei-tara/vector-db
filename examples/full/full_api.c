@@ -24,7 +24,7 @@ static int documents(void) {
     CHECK(vdb_collection_open(path, 128, &docs));
     CHECK(vdb_collection_set_auto_compaction(docs, 1024 * 1024));
     CHECK(vdb_collection_upsert(docs, 101, 7, "Old backup instructions."));
-    CHECK(vdb_collection_upsert(docs, 102, 8, "Reset your password."));
+    CHECK(vdb_collection_upsert(docs, 102, 8, "Update your billing address."));
     CHECK(vdb_collection_upsert(docs, 101, 7, "Restore the database from a backup."));
     CHECK(vdb_collection_delete(docs, 102));
     CHECK(vdb_collection_compact(docs, &stats));

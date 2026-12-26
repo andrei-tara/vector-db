@@ -11,7 +11,7 @@ function documents(path: string): void {
   try {
     docs.setAutoCompaction(1024 * 1024);
     docs.upsert(101n, "Old backup instructions.", { tag: 7 });
-    docs.upsert(102n, "Reset your password.", { tag: 8 });
+    docs.upsert(102n, "Update your billing address.", { tag: 8 });
     docs.upsert(101n, "Restore the database from a backup.", { tag: 7 });
     docs.delete(102n);
     const stats: CompactionStats = docs.compact();
@@ -26,7 +26,7 @@ function documents(path: string): void {
     const hit = hits[0];
     assert(hit && hit.id === 101n);
     console.log("Document:", hit.id, hit.passage);
-    assert.deepEqual(saved.search("password", { tag: 8 }), []);
+    assert.deepEqual(saved.search("billing", { tag: 8 }), []);
   } finally {
     saved.close();
   }

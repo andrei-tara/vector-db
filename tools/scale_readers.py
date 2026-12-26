@@ -198,11 +198,12 @@ def run(size):
                 for i in CPUS]
     check(len(set(siblings)) == 8, "SMT overlap")
     check(LIBC.prctl(62, 1, 0, 0, 0) == 0, "cannot create private core group")
-    os.environ["CORE_KEY"] = str(cookie())
+    core_group = cookie()
+    os.environ["CORE_KEY"] = str(core_group)
     limits = {f: (CG / f).read_text().strip() for f in ("memory.min","memory.max","memory.swap.max")}
     check(limits == {"memory.min": str(8 << 30), "memory.max": str(64 << 30), "memory.swap.max": "0"}, limits)
-    send(event="start", size=size, cpus=CPUS, siblings=siblings, cookie=cookie(), limits=limits,
-         snapshot=snapshot(), cgroup=str(CG))
+    send(event="start", size=size, cpus=CPUS, siblings=siblings, private_core_group=bool(core_group),
+         limits=limits, snapshot=snapshot())
     children = {}
     try:
         for arm in ARMS:

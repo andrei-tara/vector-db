@@ -46,7 +46,7 @@ path = Path("help.vdbcol")
 collection = DocumentCollection(path) if path.exists() else DocumentCollection.create(path)
 with collection as docs:
     docs.upsert(101, "Restore the database from a scheduled backup.", tag=7)
-    docs.upsert(102, "Reset your password using your recovery email.", tag=8)
+    docs.upsert(102, "Update your billing address in account settings.", tag=8)
 
 with DocumentCollection(path) as docs:
     hit = docs.search("How do I restore a database backup?", k=1)[0]
@@ -86,7 +86,7 @@ const docs = require("node:fs").existsSync(path)
   : DocumentCollection.create(path);
 try {
   docs.upsert(101n, "Restore the database from a scheduled backup.", { tag: 7 });
-  docs.upsert(102n, "Reset your password using your recovery email.", { tag: 8 });
+  docs.upsert(102n, "Update your billing address in account settings.", { tag: 8 });
   const [hit] = docs.search("How do I restore a database backup?", { k: 1 });
   console.log(hit.id, hit.passage);
   // 101n Restore the database from a scheduled backup.
@@ -128,7 +128,7 @@ public class SearchDocs {
         Path path = Path.of("help-java.vdbcol");
         try (var docs = Files.exists(path) ? new DocumentCollection(path) : DocumentCollection.create(path)) {
             docs.upsert(101, "Restore the database from a scheduled backup.", 7);
-            docs.upsert(102, "Reset your password using your recovery email.", 8);
+            docs.upsert(102, "Update your billing address in account settings.", 8);
         }
         try (var docs = new DocumentCollection(path)) {
             var hit = docs.search("How do I restore a database backup?", 1).get(0);
@@ -153,9 +153,9 @@ gradle run
 101 Restore the database from a scheduled backup.
 ```
 
-Node.js prints `101n` because IDs are BigInts. The ID identifies the document you added. The passage is the part that best matches your question. The search asks for one result, so the password instructions stay out of the output.
+Node.js prints `101n` because IDs are BigInts. The ID identifies the document you added. The passage is the part that best matches your question. The search asks for one result, so the billing instructions stay out of the output.
 
-**Try a different question.** Replace the query with `How do I reset my password?` and rerun the same command. Expect document `102`.
+**Try a different question.** Replace the query with `How do I update my billing address?` and rerun the same command. Expect document `102`.
 
 **Keep your data.** Each example reopens its `.vdbcol` file on later runs. An upsert replaces the text and tag for an existing ID, so repeating the example keeps two documents. Remove the two upserts to query the saved data without rewriting it.
 
