@@ -32,9 +32,25 @@ def paired(a, b):
     return f"{median(changes):+.2f}% [{draws[249]:+.2f}, {draws[9749]:+.2f}]"
 
 
-def read_runs(directory, size, *, control=False):
+def engine_hashes(directory):
+    files = {}
+    for line in (directory / "build.sha256").read_text().splitlines():
+        digest, filename = line.split()
+        check(filename not in files and re.fullmatch("[0-9a-f]{64}", digest), "build manifest")
+        files[filename] = digest
+    libraries = [files[f"{arm}/libvector_db.so"] for arm in ARMS[:2]]
+    check(libraries[0] != libraries[1], "optimization requires different binaries")
+    for arm, digest in zip(ARMS[:2], libraries):
+        check(files[f"{arm}/python/vector_db/libvector_db.so.1"] == digest, "wrong packaged engine")
+    return libraries
+
+
+def read_runs(directory, size, *, control=False, libraries=None, repeat=False):
     targets = (95,) if control else TARGETS
-    data = load(directory / ("control10.jsonl" if control else f"{size}m.jsonl"))
+    readers = (8,) if repeat else READERS
+    trials = 36 if repeat else TRIALS
+    name = "control10" if control else "repeat1" if repeat else f"{size}m"
+    data = load(directory / f"{name}.jsonl")
     check(len(data) >= 5, "missing run or calibration records")
     begin, end = data[0], data[-1]
     check(begin["event"] == "start" and end["event"] == "complete", "incomplete run")
@@ -54,7 +70,11 @@ def read_runs(directory, size, *, control=False):
     checks = data[1:4]
     check([c["arm"] for c in checks] == list(ARMS), "missing calibration")
     check(checks[0]["settings"] == checks[1]["settings"], "inconsistent rankings")
-    check(checks[0]["version"] == checks[1]["version"], "different engines in baseline experiment")
+    if libraries is None:
+        check(checks[0]["version"] == checks[1]["version"], "different engines in baseline experiment")
+    else:
+        check([c["version"] for c in checks[:2]] == libraries, "unexpected engine hashes")
+        check(checks[0]["scores"] == checks[1]["scores"], "different calibration curve")
     for c in checks:
         check(c["event"] == "calibrated" and c["size"] == size, "calibration metadata")
         check(set(c["settings"]) == {str(t) for t in targets}, "missing or extra recall level")
@@ -67,8 +87,8 @@ def read_runs(directory, size, *, control=False):
             check(all(c["scores"][str(setting["ef"]-i)] == setting[key]
                       for i, key in enumerate(("train", "previous"))), "calibration evidence")
     orders = list(itertools.permutations(ARMS))
-    expected = [(n, t, trial, arm) for n in READERS for t in targets
-                for trial in range(-2, TRIALS) for arm in orders[trial % 6]]
+    expected = [(n, t, trial, arm) for n in readers for t in targets
+                for trial in range(-2, trials) for arm in orders[trial % 6]]
     windows = data[4:-1]
     for row, key in zip(windows, expected, strict=True):
         check(row["event"] == "window" and row["size"] == size, "window metadata")
@@ -125,8 +145,34 @@ def verify_recovery(data):
     return len(data)
 
 
-def report(directory):
-    runs = {size: read_runs(directory, size) for size in SIZES}
+def latency_changes(groups):
+    return " | ".join(paired([r[key] for r in groups[1]], [r[key] for r in groups[0]])
+                      for key in ("p95_us", "p99_us"))
+
+
+def search_repeat(directory, libraries, reference):
+    checks, windows, snap = read_runs(directory, 1, libraries=libraries, repeat=True)
+    check(checks == reference, "control engine or ranking changed")
+    lines = ["", "## Additional 1M run with eight readers", "",
+             "A separate run used 36 balanced rounds per target with the same queries. "
+             "Each cell shows median QPS / p95 µs / p99 µs.", "",
+             "| Target | v0.1.7 | Development | Faiss |", "|---|---:|---:|---:|"]
+    ratios = []
+    for target in TARGETS:
+        groups = [[r for r in windows if r["target"] == target and r["arm"] == a] for a in ARMS]
+        cells = [" / ".join(f"{median(r[k] for r in g):,.0f}" for k in ("qps", "p95_us", "p99_us"))
+                 for g in groups]
+        lines.append(f"| {target}% | " + " | ".join(cells) + " |")
+        qps = paired([r["qps"] for r in groups[1]], [r["qps"] for r in groups[0]])
+        ratios.append(f"| {target}% | {qps} | {latency_changes(groups)} |")
+    lines += ["", "Paired changes versus v0.1.7 in this repeat", "",
+              "| Target | QPS | p95 | p99 |", "|---|---:|---:|---:|", *ratios]
+    return lines, windows, snap
+
+
+def report(directory, *, optimized=False):
+    libraries = engine_hashes(directory) if optimized else None
+    runs = {size: read_runs(directory, size, libraries=libraries) for size in SIZES}
     check([c["version"] for c in runs[1][0]] == [c["version"] for c in runs[10][0]],
           "changed engine between scales")
     lines = ["# Scale comparison", "",
@@ -147,7 +193,7 @@ def report(directory):
               "on the development build for that scale and target.", "",
               "| Rows | Target | Readers | v0.1.7 | Development | Faiss | Speedup |",
               "|---|---|---:|---:|---:|---:|---:|"]
-    ratios = []
+    ratios, latency = [], []
     for size, (_, windows, _) in runs.items():
         for t in TARGETS:
             for n in READERS:
@@ -161,36 +207,50 @@ def report(directory):
                 speedup = median(qps[1])/single
                 key = f"| {size}M | {t}% | {n} |"
                 lines.append(f"{key} {' | '.join(fields)} | {speedup:.2f}× |")
+                if optimized:
+                    latency.append(f"{key} {latency_changes(groups)} |")
                 ratios.append(f"{key} {paired(qps[1], qps[0])} | {paired(qps[1], qps[2])} |")
     lines += ["", "## Paired QPS changes", "",
               "The point estimate is the median of within-round percentage changes. Brackets show "
               "descriptive 95% percentile intervals from 10,000 paired bootstrap draws. Shared host load "
               "and serial dependence limit inference from these intervals.", "",
               "| Rows | Target | Readers | Development vs v0.1.7 | Development vs Faiss |",
-              "|---|---|---:|---:|---:|", *ratios, "", "## Resource checks", ""]
+              "|---|---|---:|---:|---:|", *ratios]
+    if optimized:
+        lines += ["", "## Paired latency changes versus v0.1.7", "",
+                  "Negative values mean lower latency. The same pairing and bootstrap apply.", "",
+                  "| Rows | Target | Readers | p95 | p99 |", "|---|---|---:|---:|---:|", *latency]
+    lines += ["", "## Resource checks", ""]
     for size, (_, windows, snap) in runs.items():
         pressure = [r["pressure"] for r in windows]
         lines.append(f"- {size}M recorded {len(windows)} timed windows. Median full CPU pressure was "
                      f"{median(pressure):.2%}, maximum {max(pressure):.2%}. The cgroup memory peak was "
                      f"{snap['peak']/(1<<30):.2f} GiB.")
-    control, windows, snap = read_runs(directory, 10, control=True)
-    for c, original in zip(control, runs[10][0], strict=True):
-        check(c["version"] == original["version"] and c["settings"]["95"] == original["settings"]["95"],
-              "control engine or ranking changed")
-    lines += ["", "## Separate 10M control at 95%", "",
-              "The 1M index build finished on another core near the first single-reader windows. "
-              "This repeat followed all fixture preparation and fault tests. The main results above "
-              "retain every original window. Each cell shows median QPS / p95 µs / p99 µs.", "",
-              "| Readers | v0.1.7 | Development | Faiss |", "|---:|---:|---:|---:|"]
-    for n in READERS:
-        cells = [" / ".join(f"{median(r[k] for r in windows if r['readers'] == n and r['arm'] == a):,.0f}"
-                            for k in ("qps", "p95_us", "p99_us")) for a in ARMS]
-        lines.append(f"| {n} | " + " | ".join(cells) + " |")
+    if optimized:
+        repeat_lines, windows, snap = search_repeat(directory, libraries, runs[1][0])
+        lines.extend(repeat_lines)
+    else:
+        control, windows, snap = read_runs(directory, 10, control=True)
+        for c, original in zip(control, runs[10][0], strict=True):
+            check(c["version"] == original["version"] and c["settings"]["95"] == original["settings"]["95"],
+                  "control engine or ranking changed")
+        lines += ["", "## Separate 10M control at 95%", "",
+                  "The 1M index build finished on another core near the first single-reader windows. "
+                  "This repeat followed all fixture preparation and fault tests. The main results above "
+                  "retain every original window. Each cell shows median QPS / p95 µs / p99 µs.", "",
+                  "| Readers | v0.1.7 | Development | Faiss |", "|---:|---:|---:|---:|"]
+        for n in READERS:
+            cells = [" / ".join(f"{median(r[k] for r in windows if r['readers'] == n and r['arm'] == a):,.0f}"
+                                for k in ("qps", "p95_us", "p99_us")) for a in ARMS]
+            lines.append(f"| {n} | " + " | ".join(cells) + " |")
     lines += ["", f"The repeat recorded {len(windows)} timed windows. Median full CPU pressure was "
               f"{median(r['pressure'] for r in windows):.2%}, maximum {max(r['pressure'] for r in windows):.2%}. "
               f"The cgroup memory peak was {snap['peak']/(1<<30):.2f} GiB.", "",
-              "All three runs ended with zero swap usage, memory-limit hits and CPU quota throttles. "
-              "The cgroup peak includes charged memory only. Already cached shared pages can be charged elsewhere.",
+              ("All three runs ended with zero swap usage and memory-limit hits. "
+               "See the [run notes](README.md#what-was-measured) for CPU quota accounting. "
+               if optimized else
+               "All three runs ended with zero swap usage, memory-limit hits and CPU quota throttles. ")
+              + "The cgroup peak includes charged memory only. Already cached shared pages can be charged elsewhere.",
               "", "## Recovery", ""]
     count = verify_recovery(load(directory / "recovery.jsonl"))
     lines.append(f"All {count} fault cases passed. See [the test design and limits](README.md#recovery).")
@@ -200,4 +260,7 @@ def report(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
-    print(report(parser.parse_args().directory), end="")
+    parser.add_argument("--optimized", action="store_true",
+                        help="verify distinct engine hashes, paired latency and the eight-reader repeat")
+    args = parser.parse_args()
+    print(report(args.directory, optimized=args.optimized), end="")

@@ -7,9 +7,11 @@ import tempfile
 import unittest
 
 if __package__:
-    from .report_scale import ARMS, READERS, TARGETS, TRIALS, paired, read_runs, report, verify_recovery
+    from .report_scale import (ARMS, READERS, TARGETS, TRIALS, engine_hashes, paired,
+                               read_runs, report, verify_recovery)
 else:
-    from report_scale import ARMS, READERS, TARGETS, TRIALS, paired, read_runs, report, verify_recovery
+    from report_scale import (ARMS, READERS, TARGETS, TRIALS, engine_hashes, paired,
+                              read_runs, report, verify_recovery)
 
 
 def samples():
@@ -68,23 +70,58 @@ def cases():
 
 
 class ReportTest(unittest.TestCase):
-    def read(self, rows):
+    def read(self, rows, **options):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / "1m.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
-            return read_runs(path, 1)
+            return read_runs(path, 1, **options)
 
-    def test_saved_evidence(self):
-        directory = Path(__file__).resolve().parents[1] / "results/v0.1.8/nest1"
+    def check_evidence(self, directory, optimized):
         files = {}
         for line in (directory / "evidence.sha256").read_text().splitlines():
             digest, filename = line.split()
             files[filename] = digest
-        self.assertEqual(set(files), {"1m.jsonl", "10m.jsonl", "control10.jsonl", "recovery.jsonl"})
+        control = "repeat1.jsonl" if optimized else "control10.jsonl"
+        self.assertEqual(set(files), {"1m.jsonl", "10m.jsonl", control, "recovery.jsonl"})
         for filename, digest in files.items():
             data = (directory / filename).read_bytes().replace(b"\r\n", b"\n")
             self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
-        self.assertEqual(report(directory), (directory / "report.md").read_text(encoding="utf-8"))
+        self.assertEqual(report(directory, optimized=optimized),
+                         (directory / "report.md").read_text(encoding="utf-8"))
+
+    def test_saved_evidence(self):
+        root = Path(__file__).resolve().parents[1] / "results/v0.1.8"
+        self.check_evidence(root / "nest1", False)
+        self.check_evidence(root / "nest1-search", True)
+        for size in (1, 10):
+            baseline = read_runs(root / "nest1", size)[0]
+            libs = engine_hashes(root / "nest1-search")
+            optimized = read_runs(root / "nest1-search", size, libraries=libs)[0]
+            self.assertEqual(baseline[0], optimized[0])
+            self.assertEqual(baseline[2], optimized[2])
+
+    def test_candidate_must_match_build_and_calibration(self):
+        rows = samples()
+        rows[2]["version"] = "candidate"
+        libs = ["baseline", "candidate"]
+        self.read(rows, libraries=libs)
+        with self.assertRaises(ValueError):
+            self.read(rows)
+        with self.assertRaises(ValueError):
+            self.read(rows, libraries=libs[::-1])
+        rows[2]["scores"]["500"] = .999
+        with self.assertRaises(ValueError):
+            self.read(rows, libraries=libs)
+
+    def test_candidate_must_use_distinct_packaged_libraries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            for new, packaged in (("a", "a"), ("b", "a")):
+                (path / "build.sha256").write_text(
+                    f"{'a'*64}  old/libvector_db.so\n{'a'*64}  old/python/vector_db/libvector_db.so.1\n"
+                    f"{new*64}  new/libvector_db.so\n{packaged*64}  new/python/vector_db/libvector_db.so.1\n")
+                with self.assertRaises(ValueError):
+                    engine_hashes(path)
 
     def test_reject_overlapping_physical_cores(self):
         rows = samples()

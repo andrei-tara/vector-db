@@ -30,10 +30,10 @@ py=$(command -v python3)
 export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
 for pair in base/old work/new; do
     cmake -S "${pair%/*}" -B "${pair#*/}" -DCMAKE_BUILD_TYPE=Release \
-        -DVDB_BUILD_PYTHON=ON -DPython3_EXECUTABLE="$py" -DVDB_BUILTIN_BLINK=ON
+        -DBUILD_TESTING=ON -DVDB_BUILD_PYTHON=ON -DPython3_EXECUTABLE="$py" -DVDB_BUILTIN_BLINK=ON
     cmake --build "${pair#*/}" --parallel 4
 done
-ctest --test-dir new --output-on-failure
+ctest --test-dir new --no-tests=error --output-on-failure
 sha256sum old/libvector_db.so new/libvector_db.so
 ```
 
@@ -118,4 +118,64 @@ python3 -B tools/test_scale.py
 d=results/v0.1.8/nest1
 (cd "$d" && sha256sum -c evidence.sha256)
 python3 -B tools/report_scale.py "$d" | diff -u "$d/report.md" -
+```
+
+## Reproduce the optimized search comparison
+
+The [reader optimization](../results/v0.1.8/nest1-search/README.md) changes only the
+search implementation in the engine. Use the procedure above with the following
+changes.
+
+1. Export `2d8b8f04bf04cdb4bff28c481fde9217b9d2e6dd` into `work` in place of
+   `4fb1d67`. It already contains the four scale and recovery tools. Skip the
+   copy step, restore the three trailing blank lines for exact script hashes,
+   and use the same data, indexes and reference files. Enable
+   `-DVDB_BUILD_NODE=ON` for the additional SDK checks.
+2. Save the library hashes with the command below. Run the 1M comparison
+   first, followed by 10M. Use the same `run_readers` function. Let all other
+   jobs in this experiment finish before each timing run.
+3. Run the same 24 guest cases. Replace the separate 10M control with the
+   36-round, eight-reader 1M repeat shown below. It changes only the reader
+   counts and number of rounds. Both recall targets and all engines stay enabled.
+
+```bash
+sha256sum work/src/hnsw.c base/src/hnsw.c {old,new}/libvector_db.so \
+    {old,new}/python/vector_db/{__init__.py,_native.abi3.so,libvector_db.so.1} \
+    work/tools/{scale_readers.py,vm_recovery.py,guest_recovery.c} > evidence/build.sha256
+run_readers work/tools/scale_readers.py 1 > evidence/1m.jsonl
+run_readers work/tools/scale_readers.py 10 > evidence/10m.jsonl
+taskset -c 18-19 /usr/bin/python3 -Bu work/tools/vm_recovery.py 3 > evidence/recovery.jsonl
+sed -e 's/^ROUNDS = 12$/ROUNDS = 36/' -e 's/for concurrency in (1,4,8):/for concurrency in (8,):/' \
+    work/tools/scale_readers.py > repeat1.py
+run_readers repeat1.py 1 > evidence/repeat1.jsonl
+"$py" -B "$repo/tools/report_scale.py" --optimized evidence > evidence/report.md
+```
+
+The extra [50K SDK checks](../results/v0.1.8/nest1-search/sdk/checks.md)
+use a separate comparison directory with the same builds and the
+[small fixture, Java and Node dependencies](paired-soak.md). Pin the process
+tree to one CPU with a private core scheduling cookie, a cgroup minimum and
+maximum of 2 GiB, and no swap. Run the following from that directory.
+
+```bash
+python3 work/tools/bench_batch.py . > batch.json
+python3 work/tools/bench_batch.py . --equal-inputs > equal.json
+python3 work/tools/bench_mixed.py data --baseline old/python --candidate new/python \
+    --rounds 48 > mixed.jsonl
+python3 work/tools/bench_mixed.py data --baseline old/python --candidate new/python \
+    --rounds 4 --seconds 2 --mixed-only > sustained.jsonl
+python3 work/tools/clients/compare.py --language java --rounds 16 > java.jsonl
+python3 work/tools/clients/compare.py --language node --rounds 48 > node.jsonl
+python3 work/tools/check_performance.py . 48 --ci > checks.md
+python3 work/tools/clients/compare.py --language java --rounds 240 > java240.jsonl
+```
+
+To verify the optimized evidence offline, run from the repository root.
+
+```bash
+d=results/v0.1.8/nest1-search
+(cd "$d" && sha256sum -c evidence.sha256)
+(cd "$d/sdk" && sha256sum -c sdk.sha256)
+python3 -B tools/report_scale.py --optimized "$d" | diff -u "$d/report.md" -
+python3 -B tools/check_performance.py "$d/sdk" 48 --ci | diff -u "$d/sdk/checks.md" -
 ```

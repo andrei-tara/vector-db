@@ -1,0 +1,4 @@
+394 [('search_layer', 965), ('score_avx512', 214), ('push_query_neighbor', 203), ('vdb_distance', 73), ('score_query_hits', 19), ('greedy_descent', 3), ('resolve_distance_order.isra.0', 2), ('vdb_graph_search_with_workspace', 1)]
+[('0x1b5a6', 200), ('0x1af52', 85), ('0x1b550', 80), ('0x1b61a', 69), ('0x1b604', 68), ('0x1b612', 68), ('0x1b60c', 64), ('0x1b620', 61), ('0x15e1c', 50), ('0x1b544', 45), ('0x1190a', 34), ('0x15e22', 32), ('0x15e30', 28), ('0x1b6be', 27), ('0x15e14', 25), ('0x15e38', 24), ('0x1b6cc', 10), ('0x11906', 9)]
+95 [('search_shortlist', 513), ('score_avx512', 134), ('vdb_distance', 10), ('greedy_descent', 6), ('vdb_sdk_search_batch', 1)]
+[('0x1a20c', 117), ('0x1a194', 61), ('0x1a2a8', 60), ('0x1a2a0', 52), ('0x1a2ae', 35), ('0x1a29a', 32), ('0x1a2b6', 32), ('0x15e1c', 29), ('0x15e22', 25), ('0x15e14', 13), ('0x15e30', 11), ('0x19c9e', 10), ('0x15e38', 9), ('0x15e80', 9), ('0x19c7e', 9), ('0x1a184', 7), ('0x1a1ce', 6), ('0x1a3a8', 6)]

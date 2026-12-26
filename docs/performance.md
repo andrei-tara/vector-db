@@ -1,5 +1,15 @@
 # Performance roadmap
 
+## v0.1.8 search optimization
+
+On [nest1](../results/v0.1.8/nest1-search/README.md), eight Python readers
+on 1M DEEP vectors at 99.39% recall achieved 12,847 queries/s. Relative
+to v0.1.7, paired throughput improved 35.69%, p95 fell 25.45% and p99 fell
+22.80%. At 10M and 99.49% recall the corresponding changes were +38.63%,
+−28.64% and −28.22%. Both builds returned identical ranked IDs at the same
+search breadth. See the [full tables and uncertainty intervals](../results/v0.1.8/nest1-search/report.md)
+and [reproduction steps](scale-validation.md#reproduce-the-optimized-search-comparison).
+
 ## v0.1.8 development baseline
 
 The [nest1 scale and recovery tests](../results/v0.1.8/nest1/README.md)
@@ -1212,11 +1222,12 @@ uv run --python 3.12 --script tools/plot_engine_comparison.py \
 ## HNSW workspaces on DEEP10M
 
 Read sessions and batch searches keep a workspace for each open HNSW
-snapshot. It holds the visit markers and both heaps. Each query advances
-the visit generation and resets the heap lengths. The 32-bit markers
-require 40 MB for 10 million rows. The workspace belongs to one search
-worker. Refresh creates a workspace for the replacement snapshot, and a
-failed refresh leaves the current session usable.
+snapshot. It holds the visit markers and reuses candidate buffers.
+The original workspace comparison below used a 32-bit marker per row,
+or 40 MB at 10M. The [v0.1.8 visit flags](architecture.md#hnsw-distance-scoring)
+use 2.5 MB at that size. Each workspace belongs to one search worker.
+Refresh creates a workspace for the replacement snapshot, and a failed
+refresh leaves the current session usable.
 
 The paired benchmark opens the existing graph once and alternates the
 previous engine and the workspace path on the same held-out queries. It
