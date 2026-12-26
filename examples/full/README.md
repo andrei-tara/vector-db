@@ -3,7 +3,7 @@
 Choose one program. Each runs independently and uses the same data. The examples
 target **Vector DB 0.1.7**. Check [package availability](../../docs/package-delivery.md)
 or [build the matching SDK locally](../../docs/sdk.md#build-release-archives).
-For 0.1.4, see the [earlier quickstart](https://github.com/andrei-tara/vector-db/blob/v0.1.4/docs/quickstart.md).
+For 0.1.4, see the [earlier quickstart](../../docs/quickstart-0.1.4.md).
 
 | Language | Source | Run from the directory containing the file |
 |---|---|---|
