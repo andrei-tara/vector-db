@@ -161,7 +161,9 @@ elseif(VDB_BUILTIN_BLINK)
     message(FATAL_ERROR "Embedded Blink-8M builds are supported on Windows, macOS and Linux")
 endif()
 
-add_library(vdb-benchmark SHARED EXCLUDE_FROM_ALL ${engine_sources})
+# The shared-graph comparison imports Faiss edges only in the benchmark library.
+add_library(vdb-benchmark SHARED EXCLUDE_FROM_ALL ${engine_sources} tools/benchmark_faiss_graph.c)
+target_include_directories(vdb-benchmark PRIVATE src)
 set_target_properties(vdb-benchmark PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 vdb_configure(vdb-benchmark)
 target_link_libraries(vdb-benchmark PRIVATE Threads::Threads)
