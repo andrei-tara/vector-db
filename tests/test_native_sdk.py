@@ -496,7 +496,7 @@ with open(sys.argv[1], 'rb+') as f:
             with VectorDB.open(self.path.with_suffix(f".{dimensions}"), dimensions=dimensions) as db:
                 db.add_batch(ids, vectors[:300], tags=tags)
                 for reorder in (False, True):
-                    for ef in (1, 3, 34, 64, 96, 256):
+                    for ef in (1, 3, 34, 64, 96, 256, 257, 288):
                         with db.read_session(ef=ef, reorder_graph=reorder) as reader:
                             for query in vectors[300:]:
                                 hits.append(reader.search(query, k=ef))

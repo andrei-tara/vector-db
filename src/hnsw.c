@@ -59,6 +59,9 @@ struct VdbSearchWorkspace {
     uint32_t generation;
     Heap frontier;
     Heap nearest;
+#if VDB_HNSW_SIMD
+    struct ShortCandidate *shortlist;
+#endif
 };
 
 static bool closer(Candidate a, Candidate b)
@@ -184,10 +187,18 @@ HEAP_INLINE Candidate heap_pop(Heap *heap, const DistanceOrder *order,
     return first;
 }
 
-/* Small indexes can keep the visit marks close to the CPU. Bound a byte
- * generation reset to 64 KiB. Larger indexes keep their 32-bit generation
- * so a long-running reader avoids frequent full-index clears. */
-enum { BYTE_MARK_LIMIT = 65536 };
+/* Keep byte generations for small indexes. Above 64 Ki rows, one word
+ * covers 32 neighboring rows. Its high half identifies the search and its
+ * low half records visits. A stale word is reset on first touch, avoiding
+ * both random writes to a generation per row and a full clear per query. */
+enum { BYTE_MARK_LIMIT = 65536, VISITS_PER_WORD = 32 };
+
+static size_t visit_bytes(size_t count)
+{
+    if (count <= BYTE_MARK_LIMIT) return count;
+    size_t words = (count - 1) / VISITS_PER_WORD + 1;
+    return words * sizeof(uint64_t);
+}
 
 HEAP_INLINE bool visit(VdbSearchWorkspace *search, size_t row)
 {
@@ -197,17 +208,20 @@ HEAP_INLINE bool visit(VdbSearchWorkspace *search, size_t row)
         marks[row] = (uint8_t)search->generation;
         return fresh;
     }
-    uint32_t *marks = search->visited;
-    bool fresh = marks[row] != search->generation;
-    marks[row] = search->generation;
-    return fresh;
+    uint64_t *words = search->visited;
+    size_t index = row / VISITS_PER_WORD;
+    uint64_t word = words[index];
+    uint32_t bits = (word >> 32) == search->generation ? (uint32_t)word : 0;
+    uint32_t mask = UINT32_C(1) << (row % VISITS_PER_WORD);
+    words[index] = ((uint64_t)search->generation << 32) | (bits | mask);
+    return (bits & mask) == 0;
 }
 
 static void advance_visited(VdbSearchWorkspace *search)
 {
     bool small = search->capacity <= BYTE_MARK_LIMIT;
     if (++search->generation == 0 || (small && search->generation > UINT8_MAX)) {
-        memset(search->visited, 0, search->capacity * (small ? 1 : sizeof(uint32_t)));
+        memset(search->visited, 0, visit_bytes(search->capacity));
         search->generation = 1;
     }
 }
@@ -215,9 +229,7 @@ static void advance_visited(VdbSearchWorkspace *search)
 static bool search_init(VdbSearchWorkspace *search, size_t count)
 {
     *search = (VdbSearchWorkspace){.capacity = count};
-    size_t width = count <= BYTE_MARK_LIMIT ? 1 : sizeof(uint32_t);
-    if (count > SIZE_MAX / width) return false;
-    if (count != 0) search->visited = calloc(count, width);
+    if (count != 0) search->visited = calloc(1, visit_bytes(count));
     return count == 0 || search->visited != NULL;
 }
 
@@ -226,6 +238,9 @@ static void search_free(VdbSearchWorkspace *search)
     free(search->visited);
     free(search->frontier.items);
     free(search->nearest.items);
+#if VDB_HNSW_SIMD
+    free(search->shortlist);
+#endif
 }
 
 VdbSearchWorkspace *vdb_search_workspace_create(size_t capacity)
@@ -369,16 +384,16 @@ static size_t greedy_descent(
 }
 
 #if VDB_HNSW_SIMD
-enum { SHORTLIST_LIMIT = 64, NARROW_SHORTLIST_LIMIT = 256 };
+enum { SHORTLIST_LIMIT = 64, LOCAL_SHORTLIST = 256, NARROW_SHORTLIST_LIMIT = 1536 };
 
-typedef struct {
+typedef struct ShortCandidate {
     uint32_t row;
     DistanceBounds bounds;
     bool expanded;
 } ShortCandidate;
 
 typedef struct {
-    ShortCandidate items[NARROW_SHORTLIST_LIMIT];
+    ShortCandidate *items;
     size_t count;
     size_t next;
 } Shortlist;
@@ -550,10 +565,19 @@ static size_t search_shortlist(const VdbGraph *graph, VdbSearchWorkspace *search
     const float *query = order->query;
     size_t dimensions = graph->data->dimensions;
     Candidate initial = query_candidate(graph, query, entry, order);
-    Shortlist list;
+    /* Keep the common case on the existing stack budget. Larger searches
+     * reuse one bounded allocation per reader, even when ef changes. */
+    ShortCandidate local[LOCAL_SHORTLIST];
+    Shortlist list = {.items = local};
+    if (ef > LOCAL_SHORTLIST) {
+        if (search->shortlist == NULL) {
+            search->shortlist = malloc(NARROW_SHORTLIST_LIMIT * sizeof(*search->shortlist));
+            if (search->shortlist == NULL) return SIZE_MAX;
+        }
+        list.items = search->shortlist;
+    }
     list.items[0] = (ShortCandidate){.row = (uint32_t)entry, .bounds = initial.bounds};
     list.count = 1;
-    list.next = 0;
     visit(search, entry);
     while (list.next < list.count) {
         ShortCandidate *current = &list.items[list.next++];
