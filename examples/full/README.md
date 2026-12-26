@@ -1,7 +1,7 @@
 # Full API examples
 
 Choose one program. Each runs independently and uses the same data. The examples
-target **Vector DB 0.1.7**. Check [package availability](../../docs/package-delivery.md)
+target **Vector DB 0.1.8**. Check [package availability](../../docs/package-delivery.md)
 or [build the matching SDK locally](../../docs/sdk.md#build-release-archives).
 For 0.1.4, see the [earlier quickstart](../../docs/quickstart-0.1.4.md).
 
@@ -10,10 +10,10 @@ For 0.1.4, see the [earlier quickstart](../../docs/quickstart-0.1.4.md).
 | Python 3.10+ | [full_api.py](full_api.py) | `python full_api.py` |
 | Node.js 18+ | [full-api.cjs](full-api.cjs) | `node full-api.cjs` |
 | TypeScript | [full-api.cts](full-api.cts) | Compile and run as shown below |
-| Java 17+ | [FullApi.java](FullApi.java) | `java --class-path vector-db-0.1.7-standalone.jar FullApi.java` |
+| Java 17+ | [FullApi.java](FullApi.java) | `java --class-path vector-db-0.1.8-standalone.jar FullApi.java` |
 | C | [full_api.c](full_api.c) | Build and run as shown below |
 
-For Python, [install the corrected 0.1.7.post1 package](../../docs/quickstart.md#python) with `python -m pip install vector-db-py`.
+For Python, [install the 0.1.8 package](../../docs/quickstart.md#python) with `python -m pip install vector-db-py`.
 For npm, place the example in the project where you installed
 `@andrei-tara/vector-db`. For Maven or Gradle, put `FullApi.java` in
 `src/main/java` and run `FullApi.main` with the [Java dependency](../../bindings/java/README.md#install-from-maven-central).
