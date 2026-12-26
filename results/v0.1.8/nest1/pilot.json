@@ -1,0 +1,28 @@
+{
+  "size": 10,
+  "windows": 0,
+  "failures": [
+    {
+      "arm": "new",
+      "target": 99,
+      "ef": 821,
+      "floor": 0.9925,
+      "previous": 0.99248046875,
+      "train": 0.992578125,
+      "recall": 0.989794921875,
+      "strict": 0.98935546875,
+      "digest": "a7d85f07ad60fbab4fd9ea373e5f318c0bd5f59d40cf0e0b7c235026e16eb309"
+    },
+    {
+      "arm": "old",
+      "target": 99,
+      "ef": 821,
+      "floor": 0.9925,
+      "previous": 0.99248046875,
+      "train": 0.992578125,
+      "recall": 0.989794921875,
+      "strict": 0.98935546875,
+      "digest": "a7d85f07ad60fbab4fd9ea373e5f318c0bd5f59d40cf0e0b7c235026e16eb309"
+    }
+  ]
+}

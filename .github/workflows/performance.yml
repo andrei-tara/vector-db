@@ -28,6 +28,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: python tools/test_performance.py
+      - run: python tools/test_scale.py
       - name: Build pinned baseline and branch with the same toolchain
         shell: bash
         run: |

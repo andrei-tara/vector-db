@@ -1,0 +1,28 @@
+Sat Dec 26 04:10:36 PM UTC 2026
+Linux 7.0.0-48-generic x86_64
+Architecture:                            x86_64
+CPU(s):                                  36
+Model name:                              Intel(R) Core(TM) i9-10980XE CPU @ 3.00GHz
+Thread(s) per core:                      2
+Core(s) per socket:                      18
+Socket(s):                               1
+L3 cache:                                24.8 MiB (1 instance)
+NUMA node(s):                            1
+gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+cmake version 3.31.6
+3.12.12 (main, Dec  9 2025, 19:02:36) [Clang 21.1.4 ]
+NumPy 2.5.5
+Faiss 1.16.1 OPTIMIZE DD AVX2 AVX512
+QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)
+libaio1t64	0.3.113-8build1
+libdaxctl1	81-1ubuntu1
+libfdt1	1.7.2-2ubuntu1
+libndctl6	81-1ubuntu1
+libpmem1	1.13.1-1.1ubuntu4
+librdmacm1t64	61.0-2ubuntu3
+libslirp0	4.9.1-1ubuntu1.1
+linux-image-7.0.0-48-generic	7.0.0-48.48
+qemu-system-common	1:10.2.1+ds-1ubuntu3.4
+qemu-system-data	1:10.2.1+ds-1ubuntu3.4
+qemu-system-x86	1:10.2.1+ds-1ubuntu3.4
+seabios	1.17.0-1ubuntu1

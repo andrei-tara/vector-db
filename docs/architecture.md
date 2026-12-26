@@ -89,9 +89,19 @@ The vectorized paths use float32 estimates to order candidates whose
 distance bounds are disjoint. Overlapping bounds and overflow trigger
 the ordered double-precision calculation. The engine also recomputes
 each returned distance in double precision. For graphs with 32-bit row
-indices, a sorted shortlist handles search widths up to 256 for 96
-dimensions and up to 64 for 256 dimensions. Larger searches use heaps.
-These choices do not change the on-disk graph or the search API.
+indices, a sorted shortlist handles search widths up to 1,536 for 96
+dimensions and up to 64 for 256 dimensions. The first 256 slots fit in
+a local buffer. For a wider shortlist the reader allocates one reusable
+24 KiB buffer on first use. Searches beyond the shortlist limits use heaps.
+
+Each search workspace tracks which rows the current query has visited.
+Up to 65,536 rows, it uses a byte per row and clears the marks after 255
+generations. Larger graphs share one 64-bit word among 32 consecutive
+rows. Its high 32 bits identify the generation. Each bit in the low half
+marks one visited row. A search treats stale bits as zero on first access.
+Only a 32-bit generation rollover requires clearing the full array.
+At 1M rows the marks take 250,000 bytes per reader, down from 4,000,000.
+These changes leave the on-disk graph and the search API unchanged.
 
 ## Persistent HNSW graph
 

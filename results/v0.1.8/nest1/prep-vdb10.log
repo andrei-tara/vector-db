@@ -1,0 +1,7 @@
+Sat Dec 26 17:46:19 2026 verified data/base.first-10m.fbin
+Sat Dec 26 17:46:19 2026 create data/deep-10m.vdb
+Sat Dec 26 17:46:50 2026 verified data/deep-10m.vdb
+Sat Dec 26 17:46:52 2026 verified data/deep-10m.vdb.hnsw
+Sat Dec 26 17:46:52 2026 Warm index data/deep-10m.vdb
+ready	96	10000000
+Sat Dec 26 17:47:22 2026 Done vdb10

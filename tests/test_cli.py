@@ -466,7 +466,7 @@ class VectorDatabaseCLI(unittest.TestCase):
                 # Exercise odd insertion spans and a full list with only one gap.
                 breadths = (5, 7, 8, 31, 64)
                 if dimensions == 96:
-                    # Keep more than 257 rows so both sides of the shortlist
+                    # Keep more than 257 rows so both sides of the local buffer
                     # limit exercise the requested breadth.
                     breadths += (256, 257)
                     with self.database.open("ab") as output:

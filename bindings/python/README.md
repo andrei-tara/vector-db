@@ -2,7 +2,7 @@
 
 Search text or numeric vectors in a local file from Python. The wheel includes the native database and Blink-8M model, so text search works offline without a server or API key.
 
-**0.1.7.post1** corrects the Python version requirement on PyPI so Python 3.10 can install the package directly. The Python code and native libraries are identical to those in [Vector DB 0.1.7](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.7).
+[Vector DB 0.1.8](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.8) supports Python 3.10 and newer. Pip selects the ctypes adapter on Python 3.10 and prefers the native extension on compatible CPython 3.11+ installations.
 
 `open` creates a missing file or reuses the data already on disk. Use `DocumentCollection` for text and `VectorDB` for vectors you already have. Store them in separate files.
 
@@ -25,7 +25,7 @@ Python 3.10 uses the ctypes adapter. On compatible CPython 3.11+ installations, 
 To upgrade an existing installation or pin this release, run the following command.
 
 ```sh
-python -m pip install vector-db-py==0.1.7.post1
+python -m pip install vector-db-py==0.1.8
 ```
 
 To check the installed version, run `python -m pip show vector-db-py` in the same environment.
@@ -125,7 +125,7 @@ Run this example as often as you like. It uses temporary files and cleans them u
 Save as `full_api.py` and run `python full_api.py`.
 
 ```python
-"""Run with Python 3.10+ and vector-db-py 0.1.7.post1."""
+"""Run with Python 3.10+ and vector-db-py 0.1.8."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -188,8 +188,8 @@ if __name__ == "__main__":
 On a connected machine with the same Python version, OS and CPU, download the wheel. Copy the `wheels` directory to the offline machine and run the second command there.
 
 ```sh
-python -m pip download --only-binary=:all: --dest wheels vector-db-py==0.1.7.post1
-python -m pip install --no-index --find-links wheels vector-db-py==0.1.7.post1
+python -m pip download --only-binary=:all: --dest wheels vector-db-py==0.1.8
+python -m pip install --no-index --find-links wheels vector-db-py==0.1.8
 ```
 
 ## Compatibility

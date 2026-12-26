@@ -1,7 +1,7 @@
 {
   "name": "@andrei-tara/vector-db",
   "publishConfig": { "access": "public" },
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Embedded vector database for Node.js with offline text search, HNSW, Blink-8M embeddings and TypeScript declarations",
   "license": "Apache-2.0",
   "repository": "github:andrei-tara/vector-db",
