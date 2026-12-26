@@ -129,13 +129,28 @@ python -m pip install --no-index --no-deps --find-links=. vector-db-py==0.1.4
 
 ### Node.js tarball
 
-Run `npm pack @andrei-tara/vector-db@0.1.4` on a connected machine. Copy the tarball into the offline project and keep it there for reinstalls. Other dependencies in an existing project must already be cached.
+On a connected machine, download the tarball and save the integrity value from npm.
+
+```sh
+npm pack @andrei-tara/vector-db@0.1.4
+npm view @andrei-tara/vector-db@0.1.4 dist.integrity
+```
+
+Copy the tarball into the offline project. Run the following command there and check that the entire `sha512-` value matches the one from npm.
+
+```sh
+node -e "const data = require('node:fs').readFileSync('andrei-tara-vector-db-0.1.4.tgz'); console.log('sha512-' + require('node:crypto').createHash('sha512').update(data).digest('base64'))"
+```
+
+If the values match, install the tarball and keep it in the project for reinstalls. Other dependencies in an existing project must already be cached.
 
 ```sh
 npm install --offline --ignore-scripts --no-audit --no-fund ./andrei-tara-vector-db-0.1.4.tgz
 ```
 
 ## Verify downloads
+
+Use the checksums below only for files downloaded from GitHub. PyPI and npm can serve different builds with the same filenames. For [registry downloads](#offline-installation), use the SHA-256 from PyPI or the integrity value from npm.
 
 The 0.1.4 builds support Windows x64, macOS 11+ on Intel and Apple silicon, and Linux x64 and ARM64 with glibc 2.28+. The [GitHub release](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.4) provides these checksums.
 
