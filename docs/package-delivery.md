@@ -35,9 +35,47 @@ Verify the SHA-256 **before renaming or extracting** a file. Use [the matching m
 
 For support, include the package version, installation command, OS, architecture, runtime version and a minimal reproducer. Remove private documents, registry credentials and internal paths from logs.
 
+## Check files before sharing
+
+Run these offline checks with Python 3.11 or later from the repository root.
+Check staged changes before committing. GitHub Actions starts after a push,
+so a failed workflow cannot keep a pushed commit out of public history.
+
+```sh
+python3 tools/check_publication.py --staged
+python3 tools/check_publication.py --tracked
+```
+
+The first command reads the Git index, even if you changed the files again
+after staging. You can run it in a local pre-commit hook. The second checks
+the working copies of tracked files. To
+check untracked logs, draft release notes or packages, pass their paths
+directly. For example, after building the registry archives, run
+`python3 tools/check_publication.py build/registry`.
+
+The checker looks for internal hostnames and addresses, private paths,
+process identifiers, embedded credentials and private keys. It inspects
+filenames, text, printable strings in binaries and nested ZIP, wheel, JAR,
+tar and gzip contents. It reports the rule and a location without printing
+the matching text. Use platform names for benchmark folders and record
+whether isolation checks passed. Keep original machine logs outside the
+repository. If a check fails, remove the private detail at its source,
+regenerate affected reports and checksums, and rebuild the package.
+
+Review unfamiliar host aliases, images and opaque binary data manually.
+Pattern checks can miss sensitive values. If a real credential was already
+exposed, revoke or rotate it and review where it was used.
+
 ## Release checklist
 
 For maintainers preparing the **next version**. An edit to a repository README does not change a previously uploaded wheel, tarball or Maven artifact.
+
+The [publication checks](#check-files-before-sharing) run before the release
+workflow uploads native builds or assembled packages, and again before a
+draft is created. The SDK packaging command checks its output directory.
+The Maven `centralBundle` task checks the finished ZIP with `python3`.
+Set `-PpublicationPython=python` if needed. Check manual edits to draft
+notes and any repacked files before uploading them.
 
 1. **Match the source and versions.** Record the source commit. Compare the Python project version, npm version and Gradle version. A Python packaging correction can add a `.postN` suffix to the same base version. Check that the POM's SCM tag or commit exists. Compare registry listings before uploading. Keep previous versions intact.
 2. **Prepare the listing content.** Update the files below. Use public, absolute links for package pages. Check the actual PyPI description, npm README, Maven POM and Javadoc after publication. Check each registry independently because the release files may differ from the checkout. Run examples in an empty project twice to check creation and reopening.

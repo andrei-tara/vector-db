@@ -2,11 +2,11 @@
 from email.parser import BytesParser
 import hashlib
 from pathlib import Path
-import re
 from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
+from check_publication import check_paths
 from package_sdks import PLATFORMS, release_versions, wheel
 from verify_release import expected_assets, verify_manifests
 
@@ -14,21 +14,9 @@ from verify_release import expected_assets, verify_manifests
 class PublicDocumentationTest(unittest.TestCase):
     def test_public_files_omit_local_identifiers_and_credentials(self):
         root = Path(__file__).resolve().parents[1]
-        files = [root / "README.md", *root.glob("bindings/*/README.md")]
-        for folder in ("docs", "examples", "models"):
-            files.extend((root / folder).rglob("*.md"))
-        files.extend(p for p in (root / "results").rglob("*")
-                     if p.suffix in {".md", ".log", ".txt", ".json", ".jsonl", ".csv", ".sha256"})
-        private = re.compile(
-            r'/((home|Users|private/var/folders)/[\w.-]+|sys/fs/cgroup/user\.slice)'
-            r'|[A-Z]:[\\/]+Users[\\/]+|user@\d+\.service'
-            r'|"(pid|cookie|cgroup)"\s*:\s*["\d]'
-            r'|https?://[^\s/:@]+:[^\s/@]+@'
-            r'|-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY(?: BLOCK)?-----', re.I)
-        for path in files:
-            # Keep any matching content out of the CI log.
-            if private.search(path.read_text(encoding="utf-8")):
-                self.fail(f"Review private metadata in {path.relative_to(root)}")
+        check_paths([root / "README.md", root / "docs", root / "results",
+                     *root.glob("bindings/*/README.md"), *(root / "models").rglob("*.md"),
+                     *(root / "examples").rglob("*.md")])
 
 
 class WheelMetadataTest(unittest.TestCase):

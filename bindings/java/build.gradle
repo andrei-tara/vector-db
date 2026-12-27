@@ -97,6 +97,12 @@ tasks.register('standalone', Jar) {
     from sourceSets.main.output
     from({ configurations.runtimeClasspath.collect { zipTree(it) } }) {
         exclude 'META-INF/MANIFEST.MF'
+        // Other JNA targets carry third-party build paths and cannot load this SDK.
+        def supported = ['darwin-aarch64', 'darwin-x86-64', 'linux-aarch64',
+                         'linux-x86-64', 'win32-x86-64']
+        exclude { entry ->
+            entry.name.contains('jnidispatch.') && !(entry.relativePath.parent.lastName in supported)
+        }
         rename 'LICENSE', 'JNA-LICENSE'
     }
 }
@@ -123,12 +129,15 @@ if (providers.gradleProperty('centralBundle').isPresent()) {
 
     tasks.register('centralBundle', Zip) {
         dependsOn 'publishSdkPublicationToBuildRepoRepository'
+        def python = providers.gradleProperty('publicationPython').getOrElse('python3')
+        def checker = file('../../tools/check_publication.py')
         def path = "${project.group.replace('.', '/')}/${project.name}/${project.version}"
         def source = layout.buildDirectory.dir("repo/$path")
         def base = "${project.name}-${project.version}"
         def required = ['.jar', '-sources.jar', '-javadoc.jar', '.pom'].collect { base + it }
         archiveFileName = "${base}-central.zip"
         destinationDirectory = layout.buildDirectory.dir('distributions')
+        outputs.upToDateWhen { false }
         into(path) {
             from(source)
             required.each { artifact ->
@@ -142,6 +151,16 @@ if (providers.gradleProperty('centralBundle').isPresent()) {
                     def file = source.get().file(artifact + suffix).asFile
                     if (!file.isFile()) throw new GradleException("Missing Central file: $file")
                 }
+            }
+        }
+        doLast {
+            def bundle = archiveFile.get().asFile
+            def inspection = providers.exec {
+                commandLine python, checker, bundle
+                ignoreExitValue = true
+            }
+            if (inspection.result.get().exitValue != 0) {
+                throw new GradleException(inspection.standardError.asText.get().trim())
             }
         }
     }

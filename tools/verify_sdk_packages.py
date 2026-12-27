@@ -126,6 +126,8 @@ def verify_installed(python_install, node_app, node, name, collection):
 
 
 if __name__ == "__main__":
+    from check_publication import check_paths
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wheel", type=Path)
     parser.add_argument("tarball", type=Path)
@@ -133,6 +135,7 @@ if __name__ == "__main__":
     parser.add_argument("--npm-cli", type=Path, help="npm-cli.js for the selected Node executable")
     parser.add_argument("--scratch", type=Path, help="Writable parent directory for fresh installations")
     args = parser.parse_args()
+    check_paths([args.wheel, args.tarball])
     with TemporaryDirectory(prefix="vector-db-install-", dir=args.scratch) as directory:
         verify(args.wheel.resolve(), args.tarball.resolve(), args.node,
                args.npm_cli.resolve() if args.npm_cli else None, Path(directory))

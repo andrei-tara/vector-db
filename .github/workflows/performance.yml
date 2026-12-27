@@ -27,6 +27,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - run: python tools/check_publication.py --tracked
       - run: python tools/test_performance.py
       - run: python tools/test_scale.py
       - name: Build pinned baseline and branch with the same toolchain
@@ -57,4 +58,9 @@ jobs:
           curl -fsSLo jna.jar https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.14.0/jna-5.14.0.jar
           echo "34ed1e1f27fa896bca50dbc4e99cf3732967cec387a7a0d5e3486c09673fe8c6  jna.jar" | sha256sum -c -
           python work/tools/clients/compare.py --language java --rounds 16 > java.jsonl
-          python work/tools/check_performance.py . 16 --ci | tee -a "$GITHUB_STEP_SUMMARY"
+          python work/tools/check_publication.py batch.json mixed.jsonl sustained.jsonl java.jsonl
+          result=0
+          python work/tools/check_performance.py . 16 --ci > comparison.md || result=$?
+          python work/tools/check_publication.py comparison.md
+          tee -a "$GITHUB_STEP_SUMMARY" < comparison.md
+          exit "$result"

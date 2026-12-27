@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 
+from check_publication import check_paths
 from package_sdks import PLATFORMS, ROOT, BLINK_LICENSE, wheel, npm_package, release_versions
 
 
@@ -63,6 +64,7 @@ def main():
     checksums(out, "SDK-SHA256SUMS", sdk)
     checksums(out, "UNIVERSAL-SDK-SHA256SUMS", [wheel(out, libraries), npm_package(out, libraries)])
     checksums(out, "SHA256SUMS", cli)
+    check_paths([out])
 
 
 if __name__ == "__main__":

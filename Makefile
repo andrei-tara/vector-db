@@ -31,6 +31,7 @@ test: $(BIN) $(BUILD)/test-document-search
 
 # Use a separate tree so the CLI make rules cannot overwrite CMake outputs.
 test-full:
+	python3 -B tools/test_publication.py
 	cmake -S . -B $(BUILD)/full -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
 		-DVDB_BUILTIN_BLINK=ON -DVDB_BUILD_PYTHON=ON -DVDB_BUILD_NODE=ON \
 		-DPython3_EXECUTABLE="$$(command -v python3)"

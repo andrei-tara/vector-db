@@ -27,6 +27,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
+      - name: Check public sources before building
+        run: python tools/check_publication.py --tracked
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.14.0'
@@ -43,6 +45,8 @@ jobs:
           else
             python tools/build_release.py
           fi
+      - name: Inspect installed files before uploading the native build
+        run: python tools/check_publication.py stage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
@@ -65,7 +69,9 @@ jobs:
           curl -fsSL --retry 3 https://services.gradle.org/distributions/gradle-8.13-bin.zip -o gradle.zip
           echo '20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78  gradle.zip' | sha256sum -c -
           unzip -q gradle.zip
-          JAVA_HOME="$JAVA_HOME_17_X64" gradle-8.13/bin/gradle -p bindings/java -PsdkInstalls="$PWD/prefixes" --no-daemon check
+          JAVA_HOME="$JAVA_HOME_17_X64" gradle-8.13/bin/gradle -p bindings/java -PsdkInstalls="$PWD/prefixes" \
+            --no-daemon check jar sourcesJar javadocJar generatePomFileForSdkPublication
+          python3 tools/check_publication.py bindings/java/build/libs bindings/java/build/publications/sdk/pom-default.xml
           python3 tools/assemble_release.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -123,21 +129,17 @@ jobs:
           name: archives
           path: dist
       - run: python3 tools/verify_release.py --manifests-only
-      - name: Verify checksums and optionally create a draft
+      - name: Verify checksums and inspect the draft notes
         env:
-          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           cd dist
           sha256sum -c *SHA256SUMS
-          if [[ "${{ inputs.build_only }}" == "true" ]]; then
-            echo "Verified release files are available in the archives artifact."
-            exit 0
-          fi
           jar=(vector-db-*-standalone.jar)
           version=${jar[0]#vector-db-}
           version=${version%-standalone.jar}
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
           guide="https://github.com/$GH_REPO/blob/$GITHUB_SHA/docs"
           notes=$(cat <<EOF
           ## Install Vector DB
@@ -153,4 +155,15 @@ jobs:
           Check the original filename and SHA-256 before extracting. Source archives require compilation.
           EOF
           )
-          gh release create "v$version" --draft --target "$GITHUB_SHA" --title "Vector DB v$version" --notes "$notes" ./*
+          printf '%s\n' "$notes" > "$RUNNER_TEMP/release-notes.md"
+          python3 ../tools/check_publication.py "$RUNNER_TEMP/release-notes.md"
+      - name: Create a verified draft
+        if: ${{ !inputs.build_only }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          version="$RELEASE_VERSION"
+          gh release create "v$version" --draft --target "$GITHUB_SHA" --title "Vector DB v$version" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" ./*

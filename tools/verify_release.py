@@ -13,6 +13,7 @@ import tomllib
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+from check_publication import check_paths
 from package_sdks import PLATFORMS, ROOT, release_versions
 from verify_sdk_packages import verify
 
@@ -79,7 +80,16 @@ def verify_manifests(dist, version, python_version):
 
 def main():
     dist = ROOT / "dist"
+    # Check even the final manifests-only pass, before logging any file names.
+    check_paths([dist])
     verify_manifests(dist, *release_versions())
+    # A passing smoke test on one machine cannot verify the other native loaders.
+    with ZipFile(next(dist.glob("*-standalone.jar"))) as jar:
+        platforms = {name.split("/")[-2] for name in jar.namelist()
+                     if name.startswith("com/sun/jna/") and "jnidispatch." in name}
+        if platforms != {"linux-aarch64", "linux-x86-64", "darwin-aarch64",
+                         "darwin-x86-64", "win32-x86-64"}:
+            raise ValueError("Unexpected set of JNA platforms in standalone JAR")
     if sys.argv[1:] == ["--manifests-only"]:
         return
     if not __debug__:

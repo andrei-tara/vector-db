@@ -139,6 +139,8 @@ def npm_package(output, libraries):
 
 
 def main():
+    from check_publication import check_paths
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=[*PLATFORMS, "universal", "registry"])
     parser.add_argument("install", type=Path,
@@ -157,17 +159,21 @@ def main():
         libraries[target] = library
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
+    packages = []
     if args.target == "registry":
         # pip selects one wheel by platform. npm uses a single package name.
         for target, library in libraries.items():
             platform_wheel = wheel(output, {target: library})
-            print(platform_wheel, flush=True)
+            packages.append(platform_wheel)
             if "-cp311-abi3-" in platform_wheel.name:
                 # Keep Python 3.10 and non-CPython installations supported.
-                print(wheel(output, {target: library}, prefer_extension=False), flush=True)
+                packages.append(wheel(output, {target: library}, prefer_extension=False))
     else:
-        print(wheel(output, libraries), flush=True)
-    print(npm_package(output, libraries))
+        packages.append(wheel(output, libraries))
+    packages.append(npm_package(output, libraries))
+    check_paths([output])
+    for package in packages:
+        print(package.name)
 
 
 if __name__ == "__main__":

@@ -456,8 +456,9 @@ npm install @andrei-tara/vector-db@VERSION
 
 ### Prepare the Maven Central bundle
 
-Use JDK 17, Gradle 8.13, the same four SDK prefixes and the publisher's configured
-GPG signing key. The POM declares [Apache-2.0](../LICENSE) for Vector DB.
+Use JDK 17, Gradle 8.13, Python 3.11+ for the [publication checks](package-delivery.md#check-files-before-sharing),
+the same four SDK prefixes and the publisher's configured GPG signing key.
+The POM declares [Apache-2.0](../LICENSE) for Vector DB.
 The library JAR also includes the [Blink-8M MIT license](../models/blink-8m.LICENSE).
 
 ```sh
