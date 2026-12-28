@@ -7,10 +7,12 @@ import tempfile
 import unittest
 
 if __package__:
+    from . import report_live as live
     from . import report_mixed as mixed
     from .report_scale import (ARMS, READERS, TARGETS, TRIALS, engine_hashes, paired,
                                read_runs, report, verify_recovery)
 else:
+    import report_live as live
     import report_mixed as mixed
     from report_scale import (ARMS, READERS, TARGETS, TRIALS, engine_hashes, paired,
                               read_runs, report, verify_recovery)
@@ -268,6 +270,51 @@ class MixedEvidenceTest(unittest.TestCase):
                         dict(rows=1000000), dict(ef=1), dict(truth="0"*64)):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 mixed.rescore(1, ready, [{**scores[0], **changes}, *scores[1:]])
+
+
+class LiveEvidenceTest(unittest.TestCase):
+    directory = Path(__file__).resolve().parents[1] / "results/v0.1.9/linux-x64-live"
+
+    def setUp(self):
+        self.rows = live.load(self.directory / "1m.jsonl")
+        self.libraries = engine_hashes(self.directory)
+
+    def test_live_replay(self):
+        manifest = (self.directory / "evidence.sha256").read_text().splitlines()
+        expected = {"1m.jsonl", "10m.jsonl", "reopen.jsonl", "build.sha256"}
+        expected |= {f"aligned/{name}" for name in expected}
+        expected.update(f"{prefix}-{i}.jsonl" for i in range(6) for prefix in ("repeat", "initial"))
+        for line in manifest:
+            digest, name = line.split()
+            expected.remove(name)
+            self.assertEqual(hashlib.sha256((self.directory / name).read_bytes()).hexdigest(), digest)
+        self.assertFalse(expected)
+        self.assertEqual(live.report(self.directory) + "\n", (self.directory / "report.md").read_text())
+
+    def test_live_timing_and_limits(self):
+        first = next(i for i, r in enumerate(self.rows) if r["event"] == "live")
+        steady = next(i for i, r in enumerate(self.rows) if r["event"] == "steady")
+        with self.assertRaises(ValueError):
+            live.audit(1, self.rows[:-1], self.libraries)
+        for idx, changes in [(first, dict(offset_ms=0)), (first, dict(offset_ms=100000)),
+                             (first, dict(ack_before_visible=not self.rows[first]["ack_before_visible"])),
+                             (first, dict(probe_visible_ms=0.01)), (first, dict(writer_ms=float("inf"))),
+                             (first+1, dict(added=0)), (steady, dict(trial=4)), (steady, dict(queries=1)),
+                             (steady, dict(qps=float("nan"))), (2, dict(native=self.libraries[0])),
+                             (-1, dict(swap=1)), (-2, dict(log_sha256="0"*64))]:
+            with self.subTest(idx=idx, changes=changes), self.assertRaises(ValueError):
+                rows = list(self.rows)
+                rows[idx] = {**rows[idx], **changes}
+                live.audit(1, rows, self.libraries)
+
+    def test_post_refresh_ranking(self):
+        index = next(i for i, r in enumerate(self.rows) if r["event"] == "audit" and r["arm"] == "new")
+        row = self.rows[index]
+        for changes in (dict(ef=1), dict(strict=.949), dict(digest="0"*64)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                bad = list(self.rows)
+                bad[index] = {**row, "audit": {"95": {**row["audit"]["95"], **changes}}}
+                live.audit(1, bad, self.libraries)
 
 
 if __name__ == "__main__":

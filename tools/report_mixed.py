@@ -23,13 +23,10 @@ def valid_hash(value):
     return bool(re.fullmatch("[0-9a-f]{64}", value))
 
 
-def audit(size, records, *, repeat=False):
-    cells, rounds = ([(8, 95)], 72) if repeat else (CELLS, 12)
-    check(len(records) == 17 + 3*len(cells)*(rounds+1), "incomplete or unexpected record count")
-    start, *middle, end = records
+def verify_environment(size, start, end, ready, cpu_count):
     check(start["event"] == "start" and end["event"] == "complete"
           and start["size"] == end["size"] == size, "invalid run boundaries")
-    check(start["core_group"] is True and len(start["cpus"]) == len(start["siblings"]) == 9,
+    check(start["core_group"] is True and len(start["cpus"]) == len(start["siblings"]) == cpu_count,
           "reader and writer isolation")
     seen = set()
     for cpu, siblings in zip(start["cpus"], start["siblings"]):
@@ -45,11 +42,10 @@ def audit(size, records, *, repeat=False):
     observed = start["quota_observed"]
     check(any(observed) and all(isinstance(x, bool) for x in observed)
           and end["throttle_delta"] == [0 if x else None for x in observed], "quota accounting")
-    ready = middle[:3]
+
     reference = load(ROOT / "results/v0.1.8/linux-x64-search" / f"{size}m.jsonl")[1:4]
-    for r, arm in zip(ready, ARMS):
-        check((r["event"], r["arm"]) == ("ready", arm) and valid_hash(r["native"])
-              and 0 < r["prime_ms"] < float("inf"), "engine readiness")
+    for r, arm in zip(ready, ARMS, strict=True):
+        check((r["event"], r["arm"]) == ("ready", arm) and valid_hash(r["native"]), "engine readiness")
         check(r["faiss"] == ("1.16.1" if arm == "faiss" else None), "Faiss version")
         ref = reference[2 if arm == "faiss" else 1]
         for t in (95, 99):
@@ -57,6 +53,15 @@ def audit(size, records, *, repeat=False):
             check(cfg["ef"] == prior["ef"] and cfg["digest"] == prior["digest"]
                   and cfg["strict"] == prior["strict"] and t/100 <= cfg["strict"] <= 1,
                   "changed snapshot or missed recall")
+
+
+def audit(size, records, *, repeat=False):
+    cells, rounds = ([(8, 95)], 72) if repeat else (CELLS, 12)
+    check(len(records) == 17 + 3*len(cells)*(rounds+1), "incomplete or unexpected record count")
+    start, *middle, end = records
+    ready = middle[:3]
+    verify_environment(size, start, end, ready, 9)
+    check(all(0 < r["prime_ms"] < float("inf") for r in ready), "invalid priming time")
     check(len({r["native"] for r in ready}) == 1, "this control requires byte-identical engines")
     rows = iter(middle[3:])
     windows, refresh = [], []

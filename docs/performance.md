@@ -1,5 +1,14 @@
 # Performance roadmap
 
+## v0.1.9 live refresh
+
+In the [live comparison](../results/v0.1.9/linux-x64-live/README.md),
+median write latency during incremental refresh fell from 917 ms to
+86 ms on 1M and from 14.48 s to 740 ms on 10M. The new reader
+generation matched the ranked IDs of v0.1.8. The [full results](../results/v0.1.9/linux-x64-live/report.md)
+separate searches during refresh from fixed-work rounds after adoption.
+Large updates and cold starts can still require index maintenance.
+
 ## v0.1.9 mixed workload baseline
 
 The [1M and 10M comparison](../results/v0.1.9/linux-x64-mixed/README.md)
@@ -7,9 +16,9 @@ tests 1, 4 and 8 readers at 95% and 99% recall with a synced writer.
 The candidate and v0.1.8 have identical engine binaries. At 10M, the
 first lookup after refreshing one additional row took 13.37 seconds at
 2,048 cumulative additions and 29.39 seconds at 2,049. Each boundary
-was sampled once. Profile the refresh path and its memory use before
-tuning it. Keep the synced append contract and verify every added row
-after a fresh reopen. See [how to replay the evidence](mixed-validation.md).
+was sampled once. See [how to replay the baseline](mixed-validation.md)
+and the [live refresh follow-up](../results/v0.1.9/linux-x64-live/README.md)
+for a comparison with concurrent queries and a racing writer.
 
 ## v0.1.8 search optimization
 

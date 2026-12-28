@@ -2,6 +2,8 @@
 
 [Recorded baseline](../results/v0.1.9/linux-x64-mixed/README.md) · [Tables](../results/v0.1.9/linux-x64-mixed/report.md)
 
+For overlapping refreshes, use the separate [live refresh experiment](live-validation.md).
+
 ## Verify the saved evidence
 
 Use Python 3.11 or newer from the repository root. This replay uses only the

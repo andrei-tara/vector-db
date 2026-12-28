@@ -2,6 +2,7 @@
 
 | Experiment | What it measures |
 | --- | --- |
+| [Live refresh during DEEP search](../results/v0.1.9/linux-x64-live/README.md) | Time to see a synced write, overlapping writer latency and search before and after reader adoption on 1M and 10M |
 | [Mixed DEEP search and synced writes](../results/v0.1.9/linux-x64-mixed/README.md) | 1M and 10M with 1, 4 and 8 readers, durable batches, refresh and verification after reopen |
 | [Filter-aware query planner](#filter-aware-query-planner) | Exact search, fixed HNSW, and adaptive routing over the same eligible sets |
 | [SDK search on 50,000 DEEP vectors](performance.md#sdk-search-on-50000-deep-vectors) | Python, Node.js and Java against Faiss and hnswlib, with CPU and elapsed p95 at 95% and 99% recall@10 |
