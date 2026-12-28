@@ -234,7 +234,8 @@ def run(size):
         check(audits["old"] == audits["new"], "initial ranking disagreement")
         orders = list(itertools.permutations(ARMS))
         for case in range(len(CASES)):
-            for trial in range(-1, ROUNDS):
+            rounds = 36 if size == 10 and CASES[case][0] == 8 else ROUNDS
+            for trial in range(-1, rounds):
                 for arm in orders[(case+trial+1) % len(orders)]:
                     print(case, trial, file=children[arm].stdin, flush=True)
                     if trial < 0:

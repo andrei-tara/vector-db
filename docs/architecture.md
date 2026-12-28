@@ -73,6 +73,9 @@ It inserts the new rows in log order. Earlier rows keep their physical
 positions and the original graph entry point. Deterministic level sampling
 continues at the old row count. Owned rows whose width is a multiple of
 64 bytes have the same cache-line alignment as a mapped layout.
+On Linux, the builder requests transparent huge pages for whole pages
+inside private vector prefixes of at least 64 MiB. The kernel can ignore
+this hint. The copy proceeds with ordinary pages when unavailable.
 
 A refresh sees the generation captured by the locked read. An append
 during graph construction can finish before refresh returns and belongs

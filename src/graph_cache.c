@@ -1,3 +1,11 @@
+#if defined(__linux__) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE
+#endif
+#if defined(__linux__)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+
 #include "encoding.h"
 #include "hnsw_internal.h"
 #include "log_hash.h"
@@ -249,6 +257,26 @@ static bool save_graph(const char *path, const char *cache_path, const VdbStore 
     return saved;
 }
 
+/* Large private copies lose the locality of an mmap-backed layout.
+ * Advise only full pages inside this vector allocation. This is optional,
+ * never changes the file mapping and runs outside the database guard. */
+static void prepare_vector_copy(float *vectors, size_t bytes)
+{
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+    if (bytes < (size_t)64 * 1024 * 1024) return;
+    long size = sysconf(_SC_PAGESIZE);
+    if (size <= 0) return;
+    size_t page = (size_t)size;
+    size_t skip = (page - (uintptr_t)vectors % page) % page;
+    if (skip >= bytes || bytes - skip < page) return;
+    size_t length = (bytes - skip) / page * page;
+    (void)madvise((unsigned char *)vectors + skip, length, MADV_HUGEPAGE);
+#else
+    (void)vectors;
+    (void)bytes;
+#endif
+}
+
 /* A row permutation changes neither the level stream for later insertions
  * nor the number of upper links in the prefix. Keep all old row numbers,
  * including the entry point. Never publish this order as a canonical cache. */
@@ -269,7 +297,9 @@ VdbGraph *vdb_graph_extend_copy(const VdbStore *snapshot, const VdbGraph *old)
     }
     memcpy(data->ids, prefix->ids, n * sizeof(*data->ids));
     memcpy(data->tags, prefix->tags, n * sizeof(*data->tags));
-    memcpy(data->vectors, prefix->vectors, n * data->dimensions * sizeof(*data->vectors));
+    size_t bytes = n * data->dimensions * sizeof(*data->vectors);
+    prepare_vector_copy(data->vectors, bytes);
+    memcpy(data->vectors, prefix->vectors, bytes);
     memcpy(g->nodes, old->nodes, n * sizeof(*g->nodes));
     memcpy(g->base_links, old->base_links, n * BASE_DEGREE * sizeof(*g->base_links));
     if (upper) memcpy(g->upper_links, old->upper_links, (size_t)upper * sizeof(*g->upper_links));
