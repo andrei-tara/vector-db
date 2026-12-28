@@ -7,9 +7,11 @@ import tempfile
 import unittest
 
 if __package__:
+    from . import report_mixed as mixed
     from .report_scale import (ARMS, READERS, TARGETS, TRIALS, engine_hashes, paired,
                                read_runs, report, verify_recovery)
 else:
+    import report_mixed as mixed
     from report_scale import (ARMS, READERS, TARGETS, TRIALS, engine_hashes, paired,
                               read_runs, report, verify_recovery)
 
@@ -217,6 +219,55 @@ class ReportTest(unittest.TestCase):
         data[3]["repair"]["events"][1] = "VERIFIED rows=266 tail=0"
         with self.assertRaises(ValueError):
             verify_recovery(data)
+
+
+class MixedEvidenceTest(unittest.TestCase):
+    directory = Path(__file__).resolve().parents[1] / "results/v0.1.9/linux-x64-mixed"
+
+    def setUp(self):
+        self.rows = mixed.load(self.directory / "1m.jsonl")
+
+    def test_full_replay(self):
+        manifest = (self.directory / "evidence.sha256").read_text().splitlines()
+        expected = {line.split()[1]: line.split()[0] for line in manifest}
+        self.assertEqual(set(expected), {"1m.jsonl", "10m.jsonl", "repeat10.jsonl", "reopen.jsonl",
+                                         "build.sha256", "wide.md", "sdk/sdk.sha256"})
+        self.assertEqual(len(manifest), len(expected))
+        for line in (self.directory / "sdk/sdk.sha256").read_text().splitlines():
+            digest, name = line.split()
+            self.assertEqual(hashlib.sha256((self.directory / "sdk" / name).read_bytes()).hexdigest(), digest)
+        for name, digest in expected.items():
+            self.assertEqual(hashlib.sha256((self.directory / name).read_bytes()).hexdigest(), digest)
+        self.assertEqual(mixed.report(self.directory) + "\n", (self.directory / "report.md").read_text())
+
+    def test_incomplete_or_invalid_trial(self):
+        first = next(i for i, row in enumerate(self.rows) if row["event"] == "window")
+        with self.assertRaises(ValueError):
+            mixed.audit(1, self.rows[:-1])
+        for changes in (dict(sync_us=[10]*6), dict(overlap=0), dict(added=0), dict(trial=11),
+                        dict(qps=float("nan")), dict(queries=2047), dict(p99_us=0), dict(rows_s=1)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                bad = list(self.rows)
+                bad[first] = {**bad[first], **changes}
+                mixed.audit(1, bad)
+
+    def test_isolation_and_recovery(self):
+        for i, changes in [(0, dict(core_group=False)), (0, dict(quota_observed=[False])),
+                           (-1, dict(swap=1)), (-1, dict(memory_hits=1)), (-1, dict(throttle_delta=[1])),
+                           (-2, dict(log_sha256="1"*64)), (-3, dict(rows=1002048)),
+                           (-5, dict(added=2048)), (1, dict(native="0"*64))]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                bad = list(self.rows)
+                bad[i] = {**bad[i], **changes}
+                mixed.audit(1, bad)
+
+    def test_reopened_quality(self):
+        ready = mixed.audit(1, self.rows)[0]
+        scores = mixed.load(self.directory / "reopen.jsonl")[:6]
+        for changes in (dict(strict=.94), dict(new_hits=0), dict(ranked="1"*64),
+                        dict(rows=1000000), dict(ef=1), dict(truth="0"*64)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                mixed.rescore(1, ready, [{**scores[0], **changes}, *scores[1:]])
 
 
 if __name__ == "__main__":

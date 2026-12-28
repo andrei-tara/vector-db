@@ -39,6 +39,7 @@ Use Vector DB to search UTF-8 documents or precomputed vectors on the local file
 
 ## Development and benchmarks
 
+- [v0.1.9 development baseline](../results/v0.1.9/linux-x64-mixed/README.md) and [mixed benchmark replay](mixed-validation.md)
 - [Current v0.1.8 changes and release checklist](v0.1.8.md)
 - [v0.1.7 changes and release checklist](v0.1.7.md)
 - [Archived v0.1.5 development plan](v0.1.5-plan.md)

@@ -120,6 +120,38 @@ class NativeSDKTests(unittest.TestCase):
                 with self.db.read_session(ef=64, reorder_graph=True) as reopened:
                     self.assertEqual(reopened.search([30, 31]), reader.search([30, 31]))
 
+    def test_refresh_across_deferred_graph_limit(self):
+        # One reader advances through the deferred sidecar limit. Its peer
+        # must keep the original graph until it explicitly refreshes.
+        base = 64
+        self.db.add_batch(range(base), [[i, i % 11] for i in range(base)])
+        with self.db.read_session(ef=96, reorder_graph=True) as peer, \
+                self.db.read_session(ef=394, reorder_graph=True) as reader:
+            original = peer.search([63, 8])
+            start = base
+            for added in (2047, 2048, 2049):
+                stop = base + added
+                ids = range(start, stop)
+                self.db.add_batch(ids, [[i, i % 11] for i in ids])
+                key = stop - 1
+                point = [key, key % 11]
+                self.assertEqual(reader.info.records, start)
+                self.assertLess(reader.search(point, k=1)[0].id, start)
+                self.assertEqual(reader.refresh().records, stop)
+                self.assertEqual(reader.search(point, k=1), [SearchHit(key, 0)])
+                self.assertEqual(peer.info.records, base)
+                self.assertEqual(peer.search([63, 8]), original)
+                start = stop
+            self.assertEqual(peer.refresh().records, stop)
+            self.assertEqual(peer.search(point, k=1), [SearchHit(key, 0)])
+        self.db.close_writer()
+        with VectorDB.open(self.path) as reopened:
+            self.assertEqual(reopened.info.records, stop)
+            self.assertEqual(reopened.search(point, k=1), [SearchHit(key, 0)])
+            with self.assertRaises(VectorDBError):
+                reopened.add(key, point)
+            self.assertEqual(reopened.info.records, stop)
+
     def test_batch_validation_recovery_and_refresh(self):
         vector = [1, 2]
         high = 2**64 - 1
