@@ -2,12 +2,14 @@
 from email.parser import BytesParser
 import hashlib
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from zipfile import ZipFile
 
 from check_publication import check_paths
-from package_sdks import PLATFORMS, release_versions, wheel
+from package_sdks import PLATFORMS, check_registry_wheels, release_versions, wheel
 from verify_release import expected_assets, verify_manifests
 
 
@@ -56,6 +58,52 @@ class WheelMetadataTest(unittest.TestCase):
                             info = BytesParser().parsebytes(archive.read(metadata))
                             self.assertEqual(info.get_all("Requires-Python"), [">=3.10"])
                             self.assertEqual(f"vector_db/{extension}" in archive.namelist(), native)
+
+    def test_registry_failure_modes(self):
+        _, py = release_versions()
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            out = root / "dist"
+            out.mkdir()
+            for target, (_, _, _, relative) in PLATFORMS.items():
+                lib = root / target / relative
+                lib.parent.mkdir(parents=True)
+                lib.write_bytes(b"library")
+                lib.with_name("vector-db.node").write_bytes(b"addon")
+                ext = lib.with_name("_native.pyd" if target == "windows-x64" else "_native.abi3.so")
+                ext.write_bytes(b"extension")
+                wheel(out, {target: lib}, prefer_extension=False)
+                last = wheel(out, {target: lib})
+            check_registry_wheels(out, py)
+            stale = out / "stale.whl"
+            stale.touch()
+            with self.assertRaises(ValueError):
+                check_registry_wheels(out, py)
+            stale.unlink()
+            with ZipFile(last) as archive:
+                contents = [(n, archive.read(n)) for n in archive.namelist()]
+            for remove in (False, True):
+                with ZipFile(last, "w") as archive:
+                    for name, data in contents:
+                        if remove and "_native" in name:
+                            continue
+                        if not remove and name.endswith("METADATA"):
+                            data = data.replace(b">=3.10", b">=3.11")
+                        archive.writestr(name, data)
+                with self.assertRaises(ValueError):
+                    check_registry_wheels(out, py)
+            last.unlink()
+            with self.assertRaises(ValueError):
+                check_registry_wheels(out, py)
+
+            def rejected(message):
+                result = subprocess.run([sys.executable, Path(__file__).with_name("package_sdks.py"),
+                                         "registry", root, out], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+            rejected("empty output")
+            ext.unlink()
+            rejected("Missing CPython extension")
 
 
 class ReleaseTest(unittest.TestCase):

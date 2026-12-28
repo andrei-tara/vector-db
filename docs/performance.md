@@ -142,9 +142,15 @@ medians. Intervals use 10,000 percentile bootstrap resamples of pairs.
 
 On pull requests, manual dispatch, and pushes to `main`, `perf/**` and `packaging/**`,
 [Paired performance](../.github/workflows/performance.yml) builds the candidate
-and published v0.1.6 (`e3809b3`) on one Ubuntu runner. The previous v0.1.6
-comparison used the unpublished v0.1.5 development commit (`c54e834`).
-CI compares 48 batches per format and 16 refresh pairs. It also runs
+and two pinned releases on one Ubuntu runner. The v0.1.8 comparison
+uses [70,000 rows and ef 394](../tools/bench_wide.py), crossing the 65,536-row
+visit-table threshold and the 256-entry local shortlist limit. It checks
+matching top-ten IDs and at least 99% recall against exact search for 1,536
+queries. After two warm-up pairs, 12 pairs alternate which build runs first.
+The throughput and tail latency thresholds below apply to those paired results.
+
+Both the v0.1.8 and historical v0.1.6 comparisons include 48 batches per format
+and 16 refresh pairs. Each also runs
 16 short Python warm and mixed pairs, four sustained mixed pairs and 16 Java pairs
 per setting. It uses a seeded 50,000-row synthetic fixture with eight
 coordinates repeated to 96 dimensions. Recall can approach 100% at both

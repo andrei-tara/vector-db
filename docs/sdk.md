@@ -440,7 +440,19 @@ python3 -m twine check --strict build/registry/*.whl
 npm publish --dry-run --access public build/registry/andrei-tara-vector-db-0.1.8.tgz
 ```
 
-The registry build produces one portable wheel per platform, an additional stable ABI wheel for each platform built with the extension, and one universal npm package. pip prefers the stable ABI wheel on supported interpreters. Run the verification script on each supported platform with its matching wheel and the universal tarball. The commands below are for maintainers preparing a new version. Publish each registry independently. Never upload an already published version. Replace the tarball version with the new version before running npm.
+The registry command requires all four CPython extensions and an empty output directory.
+It checks eight wheels (portable and stable ABI per platform) and one universal
+npm package. It rejects missing extensions, mismatched wheel tags and inconsistent
+Python requirements. For a portable-only local build, use an individual platform target.
+
+Run `python tools/verify_pip.py build/registry` on Python 3.10, 3.11 and 3.12
+before uploading. The release workflow does this for each supported platform.
+The check uses a clean environment and asks pip for the package by name from
+the staged wheels. It verifies the installed version, backend and a write/reopen
+round trip. Python 3.10 selects ctypes. Supported CPython 3.11 and 3.12
+environments select the stable ABI extension.
+
+Run the verification script on each supported platform with its matching wheel and the universal tarball. The commands below are for maintainers preparing a new version. Publish each registry independently. Never upload an already published version. Replace the tarball version with the new version before running npm.
 
 ```sh
 python3 -m twine upload build/registry/*.whl

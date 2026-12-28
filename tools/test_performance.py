@@ -8,9 +8,11 @@ import unittest
 
 if __package__:
     from .benchmark_sdk import sdk_name
+    from .bench_wide import assess, PAIRS
     from .check_performance import check, regression
 else:
     from benchmark_sdk import sdk_name
+    from bench_wide import assess, PAIRS
     from check_performance import check, regression
 
 
@@ -29,6 +31,20 @@ class BenchmarkSdkTest(unittest.TestCase):
             current.mkdir()
             (current / '__init__.py').touch()
             self.assertEqual(sdk_name(root), current.name)
+
+
+class WideTest(unittest.TestCase):
+    def test_paired_search(self):
+        audit = ["0"*64, .995]
+        rows = [([100, 5, 8], [100, 5, 8])] * PAIRS
+        with redirect_stdout(io.StringIO()):
+            self.assertFalse(assess([audit, audit], rows))
+            for metric in ([75, 5, 8], [100, 6, 8], [100, 5, 11]):
+                self.assertTrue(assess([audit, audit], [([100, 5, 8], metric)] * PAIRS))
+            for audits, data in (([audit, ["f"*64, .995]], rows), ([["0"*64, .98]]*2, rows),
+                                 ([audit, audit], rows[:-1])):
+                with self.assertRaises(ValueError):
+                    assess(audits, data)
 
 
 class PerformanceTest(unittest.TestCase):

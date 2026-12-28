@@ -108,11 +108,18 @@ jobs:
           java-version: '17'
       - name: Check all packages on the oldest supported CPython ABI
         run: python tools/verify_release.py
+      - run: python tools/verify_pip.py
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Check the same native wheel on CPython 3.12
         run: python tools/verify_release.py --native-only
+      - run: python tools/verify_pip.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.10'
+      - name: Verify pip selects the portable wheel on Python 3.10
+        run: python tools/verify_pip.py
 
   finalize:
     if: github.ref == 'refs/heads/main'

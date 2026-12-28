@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from check_publication import check_paths
-from package_sdks import PLATFORMS, ROOT, release_versions
+from package_sdks import PLATFORMS, ROOT, check_registry_wheels, release_versions
 from verify_sdk_packages import verify
 
 
@@ -82,7 +82,9 @@ def main():
     dist = ROOT / "dist"
     # Check even the final manifests-only pass, before logging any file names.
     check_paths([dist])
-    verify_manifests(dist, *release_versions())
+    version, python_version = release_versions()
+    verify_manifests(dist, version, python_version)
+    check_registry_wheels(dist, python_version, assembled=True)
     # A passing smoke test on one machine cannot verify the other native loaders.
     with ZipFile(next(dist.glob("*-standalone.jar"))) as jar:
         platforms = {name.split("/")[-2] for name in jar.namelist()

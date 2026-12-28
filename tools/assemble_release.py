@@ -6,7 +6,8 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from check_publication import check_paths
-from package_sdks import PLATFORMS, ROOT, BLINK_LICENSE, wheel, npm_package, release_versions
+from package_sdks import (BLINK_LICENSE, PLATFORMS, ROOT, check_registry_wheels,
+                          npm_package, release_versions, wheel)
 
 
 def cli_archive(out, target, prefix, version):
@@ -65,6 +66,7 @@ def main():
     checksums(out, "UNIVERSAL-SDK-SHA256SUMS", [wheel(out, libraries), npm_package(out, libraries)])
     checksums(out, "SHA256SUMS", cli)
     check_paths([out])
+    check_registry_wheels(out, python_version, assembled=True)
 
 
 if __name__ == "__main__":

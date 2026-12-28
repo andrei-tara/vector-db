@@ -3,6 +3,7 @@
 import argparse
 import base64
 import csv
+from email.parser import BytesParser
 import hashlib
 import io
 import json
@@ -138,6 +139,46 @@ def npm_package(output, libraries):
     return output / json.loads(result.stdout)[0]["filename"]
 
 
+def registry_wheels(version):
+    return {f"vector_db_py-{version}-{abi}-{platform}.whl": (target, abi, platform)
+            for target, (platform, *_) in PLATFORMS.items()
+            for abi in ("py3-none", "cp311-abi3")}
+
+
+def check_registry_wheels(directory, python_version, *, assembled=False):
+    """Check actual payloads and metadata, including the Python 3.10 fallback."""
+    expected = registry_wheels(python_version)
+    actual = {p.name for p in directory.glob("*.whl")}
+    if assembled:
+        # Only the GitHub download set contains the combined platform wheel.
+        tags = ".".join(sorted(info[0] for info in PLATFORMS.values()))
+        actual.discard(f"vector_db_py-{python_version}-py3-none-{tags}.whl")
+    if actual != set(expected):
+        raise ValueError("Expected exactly the four portable and four native registry wheels")
+    dist = f"vector_db_py-{python_version}.dist-info"
+    for name, (target, abi, platform) in expected.items():
+        library = Path(PLATFORMS[target][3]).name
+        native = abi == "cp311-abi3"
+        if not native:
+            library = library.replace(".so.1", ".so").replace(".1.dylib", ".dylib")
+        with ZipFile(directory / name) as z:
+            names = z.namelist()
+            modules = {n for n in names if n.startswith("vector_db/_native")}
+            extension = "vector_db/_native" + (".pyd" if target == "windows-x64" else ".abi3.so")
+            if len(names) != len(set(names)) or modules != ({extension} if native else set()):
+                raise ValueError("Wrong extension payload or duplicate wheel member")
+            for member in [f"vector_db/{library}", *modules]:
+                if z.getinfo(member).file_size == 0:
+                    raise ValueError("Empty SDK binary")
+            info = BytesParser().parsebytes(z.read(f"{dist}/METADATA"))
+            wheel_info = BytesParser().parsebytes(z.read(f"{dist}/WHEEL"))
+            if (info.get_all("Name") != ["vector-db-py"] or
+                    info.get_all("Version") != [python_version] or
+                    info.get_all("Requires-Python") != [">=3.10"] or
+                    wheel_info.get_all("Tag") != [f"{abi}-{platform}"]):
+                raise ValueError("Registry wheel metadata does not match the supported matrix")
+
+
 def main():
     from check_publication import check_paths
 
@@ -156,22 +197,31 @@ def main():
         for path in (library, library.with_name("vector-db.node")):
             if not path.is_file():
                 parser.error(f"Missing installed binary at {path}")
+        if args.target == "registry":
+            extension = library.with_name("_native.pyd" if target == "windows-x64" else "_native.abi3.so")
+            if not extension.is_file() or not extension.stat().st_size:
+                parser.error(f"Missing CPython extension for {target}")
         libraries[target] = library
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     packages = []
     if args.target == "registry":
         # pip selects one wheel by platform. npm uses a single package name.
+        version, python_version = release_versions()
+        if any(output.iterdir()):
+            parser.error("Use an empty output directory for registry packages")
         for target, library in libraries.items():
-            platform_wheel = wheel(output, {target: library})
-            packages.append(platform_wheel)
-            if "-cp311-abi3-" in platform_wheel.name:
-                # Keep Python 3.10 and non-CPython installations supported.
-                packages.append(wheel(output, {target: library}, prefer_extension=False))
+            packages.append(wheel(output, {target: library}))
+            packages.append(wheel(output, {target: library}, prefer_extension=False))
     else:
         packages.append(wheel(output, libraries))
     packages.append(npm_package(output, libraries))
     check_paths([output])
+    if args.target == "registry":
+        check_registry_wheels(output, python_version)
+        expected = set(registry_wheels(python_version)) | {f"andrei-tara-vector-db-{version}.tgz"}
+        if {p.name for p in output.iterdir()} != expected:
+            parser.error("Unexpected registry contents")
     for package in packages:
         print(package.name)
 
