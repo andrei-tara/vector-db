@@ -197,7 +197,8 @@ if(BUILD_TESTING)
         target_include_directories(test-ntfs-writer PRIVATE src)
         vdb_configure(test-ntfs-writer)
     else()
-        add_executable(test-writer-sync tests/test_writer_sync.c src/sdk.c src/collection.c
+        # The refresh test includes sdk.c to inject an append at the graph-copy boundary.
+        add_executable(test-writer-sync tests/test_writer_sync.c tests/test_refresh_cut.c src/collection.c
             src/embed.c src/blink_text.c ${engine_sources})
         target_include_directories(test-writer-sync PRIVATE src include)
         target_link_libraries(test-writer-sync PRIVATE Threads::Threads)
@@ -208,6 +209,7 @@ if(BUILD_TESTING)
         target_compile_definitions(test-writer-sync PRIVATE fsync=test_fsync VDB_VERIFY_WRITER_LOG=1)
         vdb_configure(test-writer-sync)
         add_test(NAME writer-sync COMMAND test-writer-sync)
+        set_tests_properties(writer-sync PROPERTIES TIMEOUT 60)
     endif()
     add_test(NAME integration
         COMMAND "${CMAKE_COMMAND}" -E env "VECTOR_DB_BIN=$<TARGET_FILE:vector-db>" ${sdk_test_env}

@@ -64,14 +64,31 @@ data. A read session pins its snapshot until a successful refresh. Each
 direct search automatically checks for a newer generation. A batch checks
 once and uses the same snapshot for all queries.
 
-Refresh constructs a replacement before switching the reader. When the
-log grows, the engine checks the previous prefix fingerprint and validates
-all new frames. A changed prefix forces full validation. For up to 2,048
-accumulated additions, HNSW refresh can copy the live edges in insertion
-order, extend the graph and defer saving derived sidecars. Larger updates
-use the persistent cache path. Both paths may temporarily hold two graphs
-and read the entire old log. Failed refreshes leave the pinned data intact.
-The writer still syncs the vector log before reporting success.
+Refresh constructs a replacement before switching the reader. For bounded
+HNSW growth, a single locked read verifies the entire old log fingerprint
+and validates every complete new frame. A changed prefix forces full
+validation. After closing the descriptor, the builder releases the local
+database guard and copies the pinned rows and edges into private storage.
+It inserts the new rows in log order. Earlier rows keep their physical
+positions and the original graph entry point. Deterministic level sampling
+continues at the old row count. Owned rows whose width is a multiple of
+64 bytes have the same cache-line alignment as a mapped layout.
+
+A refresh sees the generation captured by the locked read. An append
+during graph construction can finish before refresh returns and belongs
+to a later generation. The pool checks file identity and generation again
+on the next lookup. Indexed misses use eight path-hashed locks to prevent
+duplicate builds. Unrelated misses can share a lock. Writers and pinned
+queries never take a builder lock.
+
+Only derived cache writes are deferred. The cumulative allowance is the
+base row count divided by 256, rounded down and clamped to 2,048–16,384
+rows. The engine uses the last nondeferred generation as the base. A
+larger change or a cold open uses the persistent cache path, which can
+cost more after deferred updates. The live permutation is never written
+as a canonical graph. Refresh can temporarily hold two graphs and still
+reads the entire old log. A failed refresh leaves the pinned data intact.
+The writer syncs the vector log before reporting success.
 
 ## HNSW distance scoring
 

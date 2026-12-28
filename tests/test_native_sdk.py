@@ -10,6 +10,7 @@ from random import Random
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Barrier
 import unittest
 
 if os.environ.get("VDB_LIBRARY"):
@@ -680,6 +681,72 @@ os._exit(0)
                     self.assertEqual(reader.refresh().records, 256)
         with self.db.read_session(ef=34, reorder_graph=True), ThreadPoolExecutor(4) as pool:
             list(pool.map(run, [34, 96] * 6))
+
+    def test_concurrent_layout_growth_matches_cold_tagged_graph(self):
+        # Use a mapped layout, unsorted IDs, distance ties and different
+        # tags. Multiple refreshers must keep their own query workspaces.
+        def add(start, stop):
+            self.db.add_batch([10000-i for i in range(start, stop)],
+                              [[i % 17, i % 23] for i in range(start, stop)],
+                              tags=[i % 3 for i in range(start, stop)])
+
+        add(0, 513)
+        with self.db.read_session(ef=64, reorder_graph=True):
+            pass
+        layout = Path(str(self.path) + ".hnsw.layout")
+        before = layout.read_bytes()
+        queries = [[i % 17, i % 23] for i in range(501, 570, 2)]
+
+        def results(reader):
+            return [reader.search_batch(queries, k=10, tag=t) for t in (None, 0, 2)]
+
+        with self.db.read_session(ef=64, reorder_graph=True) as peer, \
+                self.db.read_session(ef=64, reorder_graph=True) as first, \
+                self.db.read_session(ef=64, reorder_graph=True) as second, \
+                ThreadPoolExecutor(2) as pool:
+            pinned = results(peer)
+            for start, stop in ((513, 528), (528, 559), (559, 570)):
+                add(start, stop)
+                barrier = Barrier(2)
+
+                def advance(reader):
+                    barrier.wait(timeout=10)
+                    self.assertEqual(reader.refresh().records, stop)
+                    return results(reader)
+
+                a, b = pool.map(advance, (first, second))
+                self.assertEqual(a, b)
+                self.assertEqual(peer.info.records, 513)
+                self.assertEqual(results(peer), pinned)
+                self.assertEqual(layout.read_bytes(), before)
+                cold = self.path.with_suffix(f".{stop}.vdb")
+                cold.write_bytes(self.path.read_bytes())
+                with VectorDB(cold).read_session(ef=64, reorder_graph=True) as rebuilt:
+                    self.assertEqual(a, results(rebuilt))
+            self.assertNotEqual(a, pinned)
+            self.assertEqual(peer.refresh().records, 570)
+            self.assertEqual(results(peer), a)
+
+    def test_incremental_refresh_rejects_corrupt_prefix_and_tail(self):
+        self.db.add_batch(range(64), [[i, i] for i in range(64)])
+        with self.db.read_session(ef=64, reorder_graph=True) as reader:
+            self.db.add(64, [64, 64])
+            self.db.close_writer()
+            log = self.path.read_bytes()
+            for offset in (20, len(log)-1):
+                damaged = bytearray(log)
+                damaged[offset] ^= 1
+                self.path.write_bytes(damaged)
+                with self.assertRaises(VectorDBError):
+                    reader.refresh()
+                self.assertEqual(reader.info.records, 64)
+                self.assertEqual(reader.search([63, 63], k=1), [SearchHit(63, 0)])
+            self.path.write_bytes(log + b"torn")
+            self.assertEqual(reader.refresh().records, 65)
+            self.assertEqual(reader.search([64, 64], k=1), [SearchHit(64, 0)])
+            self.db.add(65, [65, 65])
+            self.assertEqual(reader.refresh().records, 66)
+            self.assertEqual(reader.search([65, 65], k=1), [SearchHit(65, 0)])
 
     def test_reordered_refresh_rejects_unrelated_prefix(self):
         self.db.add_batch(range(65), [[i, 0] for i in range(65)])

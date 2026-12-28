@@ -105,6 +105,8 @@ static bool collection_sync(const char *path)
 }
 #endif
 
+bool test_refresh_cut(const char *path);
+
 int main(void)
 {
     char dir[] = "writer-sync-XXXXXX";
@@ -113,6 +115,14 @@ int main(void)
     snprintf(path, sizeof(path), "%s/db", dir);
     bool ok = run(path);
     unlink(path);
+    fail = false;
+    ok = ok && test_refresh_cut(path);
+    unlink(path);
+    char cache[sizeof(path) + sizeof(".hnsw.layout")];
+    snprintf(cache, sizeof(cache), "%s.hnsw", path);
+    unlink(cache);
+    snprintf(cache, sizeof(cache), "%s.hnsw.layout", path);
+    unlink(cache);
 #ifdef VDB_BUILTIN_BLINK_BYTES
     ok = ok && collection_sync(path);
     unlink(path);

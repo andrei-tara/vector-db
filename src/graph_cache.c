@@ -249,73 +249,32 @@ static bool save_graph(const char *path, const char *cache_path, const VdbStore 
     return saved;
 }
 
-/* A live layout may be in breadth-first order. Map its IDs back to the
- * validated log prefix before inserting the tail. Copy only live edges:
- * the old graph may be mmap-backed or pinned by other readers. */
-static uint32_t *canonical_rows(const VdbData *data, const VdbData *old)
-{
-    size_t n = old->count;
-    if (n > SIZE_MAX / 4 / sizeof(uint32_t)) return NULL;
-    size_t slots = 1;
-    while (slots < 2 * n) slots *= 2;
-    uint32_t *table = calloc(slots, sizeof(*table));
-    uint32_t *order = malloc(n * sizeof(*order));
-    if (!table || !order) { free(table); free(order); return NULL; }
-    for (size_t i = 0; i < n; ++i) {
-        uint64_t id = data->ids[i];
-        size_t p = ((id ^ (id >> 32)) * UINT64_C(11400714819323198485)) & (slots - 1);
-        while (table[p]) {
-            if (data->ids[table[p] - 1] == id) goto invalid;
-            p = (p + 1) & (slots - 1);
-        }
-        table[p] = (uint32_t)i + 1;
-    }
-    for (size_t i = 0; i < n; ++i) {
-        uint64_t id = old->ids[i];
-        size_t p = ((id ^ (id >> 32)) * UINT64_C(11400714819323198485)) & (slots - 1);
-        while (table[p] && data->ids[table[p] - 1] != id) p = (p + 1) & (slots - 1);
-        if (!table[p]) goto invalid;
-        order[i] = table[p] - 1;
-    }
-    free(table);
-    return order;
-invalid:
-    free(table);
-    free(order);
-    return NULL;
-}
-
-VdbGraph *vdb_graph_from_prefix(const VdbStore *snapshot, const char *path,
-                               const VdbStore *previous, const VdbGraph *old, bool reordered)
+/* A row permutation changes neither the level stream for later insertions
+ * nor the number of upper links in the prefix. Keep all old row numbers,
+ * including the entry point. Never publish this order as a canonical cache. */
+VdbGraph *vdb_graph_extend_copy(const VdbStore *snapshot, const VdbGraph *old)
 {
     const VdbData *data = vdb_store_data(snapshot);
-    size_t n = old->data->count;
+    const VdbData *prefix = old->data;
+    size_t n = prefix->count;
     if (!n || n >= data->count || wide_neighbors(data->count) ||
-        old->data->dimensions != data->dimensions ||
-        !vdb_store_matches_prefix(snapshot, path, n, vdb_store_fingerprint(previous))) return NULL;
-    uint32_t *order = reordered ? canonical_rows(data, old->data) : NULL;
-    if (reordered && !order) return NULL;
+        prefix->dimensions != data->dimensions) return NULL;
     VdbGraph *g = vdb_graph_allocate(data);
-    if (!g) { free(order); return NULL; }
-    g->entry = order ? order[old->entry] : old->entry;
-    g->top = old->top;
-    for (size_t i = 0; i < n; ++i) {
-        size_t dst = order ? order[i] : i;
-        const Node *node = old->nodes + i;
-        if (node->level != g->nodes[dst].level) {
-            free(order);
-            vdb_graph_free(g);
-            return NULL;
-        }
-        for (unsigned level = 0; level <= node->level; ++level) {
-            size_t degree = node->degrees[level];
-            g->nodes[dst].degrees[level] = node->degrees[level];
-            uint32_t *out = neighbors_at(g, dst, level, false).words;
-            const uint32_t *in = neighbors_at(old, i, level, false).words;
-            for (size_t j = 0; j < degree; ++j) out[j] = order ? order[in[j]] : in[j];
-        }
+    if (!g) return NULL;
+    uint64_t upper = 0;
+    for (size_t i = 0; i < n; ++i) upper += (uint64_t)old->nodes[i].level * M;
+    if (upper != g->nodes[n].upper_offset) {
+        vdb_graph_free(g);
+        return NULL;
     }
-    free(order);
+    memcpy(data->ids, prefix->ids, n * sizeof(*data->ids));
+    memcpy(data->tags, prefix->tags, n * sizeof(*data->tags));
+    memcpy(data->vectors, prefix->vectors, n * data->dimensions * sizeof(*data->vectors));
+    memcpy(g->nodes, old->nodes, n * sizeof(*g->nodes));
+    memcpy(g->base_links, old->base_links, n * BASE_DEGREE * sizeof(*g->base_links));
+    if (upper) memcpy(g->upper_links, old->upper_links, (size_t)upper * sizeof(*g->upper_links));
+    g->entry = old->entry;
+    g->top = old->top;
     if (vdb_graph_extend(g, n)) return g;
     vdb_graph_free(g);
     return NULL;
@@ -457,8 +416,10 @@ static bool layout_graph_valid(const VdbGraph *graph, uint64_t upper)
     if (largest >= count) {
         return false;
     }
+    uint64_t cells = 0;
     for (size_t row = 0; row < count; ++row) {
         const Node *node = &graph->nodes[row];
+        cells += (uint64_t)node->level * M;
         if (node->level > graph->top || node->degrees[0] > BASE_DEGREE ||
             node->upper_offset > upper || (uint64_t)node->level * M > upper - node->upper_offset) {
             return false;
@@ -476,7 +437,7 @@ static bool layout_graph_valid(const VdbGraph *graph, uint64_t upper)
             }
         }
     }
-    return true;
+    return cells == upper;
 }
 
 typedef struct {

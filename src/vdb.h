@@ -46,8 +46,7 @@ size_t vdb_exact_rows(const VdbData *data, const float *query, size_t k,
 /* The graph borrows immutable data for its lifetime. Searches return SIZE_MAX
  * on allocation failure. An optional tag filters the discovered candidates. */
 VdbGraph *vdb_graph_build(const VdbData *data);
-VdbGraph *vdb_graph_from_prefix(const VdbStore *snapshot, const char *path,
-                                const VdbStore *previous, const VdbGraph *graph, bool reordered);
+VdbGraph *vdb_graph_extend_copy(const VdbStore *snapshot, const VdbGraph *old);
 VdbGraph *vdb_graph_cached(const VdbStore *snapshot, const char *path, bool explain);
 /* Reorder a private graph and its exclusively owned, mutable rows with
  * unique IDs. Call after cache loading and before collecting row positions or
@@ -95,7 +94,14 @@ bool vdb_store_create(const char *path, size_t dimensions, bool *exists);
 VdbStore *vdb_store_open(const char *path, bool writable);
 /* Load a read-only snapshot and release the file lock before returning. */
 VdbStore *vdb_store_snapshot(const char *path, bool fingerprint);
-VdbStore *vdb_store_snapshot_split(const char *path, bool fingerprint, const VdbStore *previous);
+/* When inherited is set, only the verified tail has been decoded. Complete
+ * the private snapshot with vdb_graph_extend_copy before any query or save. */
+typedef struct {
+    const VdbStore *previous;
+    size_t limit;
+    bool inherited;
+} VdbGrowth;
+VdbStore *vdb_store_snapshot_split(const char *path, bool fingerprint, VdbGrowth *growth);
 const VdbData *vdb_store_data(const VdbStore *store);
 bool vdb_store_layout_is_mapped(const VdbStore *store);
 uint64_t vdb_store_fingerprint(const VdbStore *store);

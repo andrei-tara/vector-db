@@ -337,7 +337,17 @@ for long-running queries on a request-serving path.
 Exact search is the session default. Set `ef` to a positive value to
 select HNSW. Within an HNSW session, `reorder_graph=True` in Python
 or `reorderGraph: true` in Node.js enables the persisted reordered layout.
-Call `refresh()` after writes to see the latest committed snapshot. Refresh can read the entire log and temporarily hold two graphs. For up to 2,048 accumulated additions, refresh can extend the previous graph in memory after verifying its log prefix. It can defer writing derived index files. The durable log remains authoritative, and the writer still syncs each successful batch. A mismatch falls back to the validated disk cache or a rebuild. Failed refreshes leave the pinned snapshot usable.
+Call `refresh()` after a write is acknowledged to include it in the next snapshot.
+A write that races refresh can finish while the graph is being built. In
+that case, refresh again to see the later write. A failed refresh leaves
+the previous snapshot usable.
+
+Refresh can read the entire log and temporarily hold two graphs. After
+checking the old log prefix and validating new frames, an indexed reader
+can extend its graph in private memory while writers continue. The
+[deferred cache limit](architecture.md#shared-snapshots-and-refresh)
+ranges from 2,048 to 16,384 accumulated additions. Reopening may need to
+catch up the derived indexes. Each successful batch still syncs the log.
 
 Use `vdb_sdk_inspect(path, &info)` to validate metadata without retaining a snapshot. `vdb_sdk_search_batch` takes contiguous row-major float32 queries, a shared optional tag and storage for `count * k` results. Read `written[i]` hits starting at `results + i * k` after success. See the [C example](../examples/full/full_api.c).
 

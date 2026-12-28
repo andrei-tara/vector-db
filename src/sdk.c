@@ -122,10 +122,26 @@ void vdb_collection_release(CollectionGuard *g)
  * generation. Only live readers retain entries. Never hold this lock over
  * file I/O, graph construction or a query. */
 #ifdef _WIN32
-static WriterLock pool_lock = SRWLOCK_INIT;
+#define LOCK_INIT SRWLOCK_INIT
 #else
-static WriterLock pool_lock = PTHREAD_MUTEX_INITIALIZER;
+#define LOCK_INIT PTHREAD_MUTEX_INITIALIZER
 #endif
+static WriterLock pool_lock = LOCK_INIT;
+/* Only indexed cache misses take these locks. Serialize builders of the
+ * same snapshot even while the database guard is dropped. Never wait for
+ * one while holding a database guard. Writers never take a builder lock. */
+static WriterLock builders[] = {
+    LOCK_INIT, LOCK_INIT, LOCK_INIT, LOCK_INIT, LOCK_INIT, LOCK_INIT, LOCK_INIT, LOCK_INIT
+};
+
+static WriterLock *builder_lock(const char *path)
+{
+    size_t slot = 0;
+    for (const unsigned char *p = (const unsigned char *)path; *p; ++p)
+        slot = slot * 31 + *p;
+    return &builders[slot % (sizeof(builders) / sizeof(builders[0]))];
+}
+
 typedef struct Snapshot {
     VdbStore *store;
     VdbGraph *graph;
@@ -339,44 +355,42 @@ static Snapshot *find_snapshot(const VdbReader *reader)
     return s;
 }
 
-static VdbStatus load_snapshot(const VdbReader *reader, Snapshot *snapshot)
+static VdbStatus load_snapshot(const VdbReader *reader, Snapshot *snapshot, DatabaseGuard *guard)
 {
     if (reader->reorder) {
         snapshot->graph = vdb_graph_load_layout(reader->path, &snapshot->store);
+        if (snapshot->graph) return VDB_OK;
     }
-    if (snapshot->store == NULL) {
-        VdbStore *old = reader->snapshot ? reader->snapshot->store : NULL;
-        snapshot->store = vdb_store_snapshot_split(reader->path, true, old);
-        if (snapshot->store == NULL) {
-            return VDB_OPEN_FAILED;
-        }
+    const Snapshot *old = reader->snapshot;
+    VdbGrowth growth = {.previous = old ? old->store : NULL};
+    if (old && old->graph) {
+        /* Bound both sidecar lag and the unreordered tail. The budget is
+         * based on the last persistent generation, not each new count. */
+        size_t base = vdb_store_data(old->store)->count - old->unsaved_rows;
+        size_t budget = base / 256;
+        if (budget < 2048) budget = 2048;
+        if (budget > 16384) budget = 16384;
+        growth.limit = budget - old->unsaved_rows;
     }
+    snapshot->store = vdb_store_snapshot_split(reader->path, true, old ? &growth : NULL);
+    if (!snapshot->store) return VDB_OPEN_FAILED;
     size_t rows = vdb_store_data(snapshot->store)->count;
-    if (reader->ef == 0 || rows == 0) {
-        return VDB_OK;
+    if (!reader->ef || !rows) return VDB_OK;
+    if (growth.inherited) {
+        /* The locked read is complete and its descriptor closed. The old
+         * reader pins all sources. Concurrent appends belong to a later
+         * generation and will fail the pool's current-generation check. */
+        release_database(guard);
+        snapshot->graph = vdb_graph_extend_copy(snapshot->store, old->graph);
+        snapshot->unsaved_rows = old->unsaved_rows + rows - vdb_store_data(old->store)->count;
+        acquire_database(guard, reader->path);
+        return snapshot->graph ? VDB_OK : VDB_INDEX_FAILED;
     }
-    if (snapshot->graph == NULL) {
-        /* Bound deferred derived-cache work. The durable vector log is
-         * always synced by the writer, independently of these sidecars. */
-        size_t base = reader->snapshot ? vdb_store_data(reader->snapshot->store)->count : 0;
-        enum { MAX_DEFERRED_ROWS = 2048 };
-        if (base && rows > base && rows - base <= MAX_DEFERRED_ROWS - reader->snapshot->unsaved_rows &&
-            reader->snapshot->graph)
-            snapshot->graph = vdb_graph_from_prefix(snapshot->store, reader->path,
-                reader->snapshot->store, reader->snapshot->graph, reader->reorder);
-        if (snapshot->graph)
-            snapshot->unsaved_rows = reader->snapshot->unsaved_rows + rows - base;
-        else
-            snapshot->graph = vdb_graph_cached(snapshot->store, reader->path, false);
-        if (snapshot->graph == NULL) {
-            return VDB_INDEX_FAILED;
-        }
-        if (reader->reorder) {
-            if (!vdb_graph_reorder(snapshot->graph)) {
-                return VDB_INDEX_FAILED;
-            }
-            if (!snapshot->unsaved_rows) (void)vdb_graph_save_layout(reader->path, snapshot->store, snapshot->graph);
-        }
+    snapshot->graph = vdb_graph_cached(snapshot->store, reader->path, false);
+    if (!snapshot->graph) return VDB_INDEX_FAILED;
+    if (reader->reorder) {
+        if (!vdb_graph_reorder(snapshot->graph)) return VDB_INDEX_FAILED;
+        (void)vdb_graph_save_layout(reader->path, snapshot->store, snapshot->graph);
     }
     return VDB_OK;
 }
@@ -427,13 +441,22 @@ VdbStatus vdb_sdk_refresh(VdbReader *reader)
         release_database(&guard);
         return VDB_OK;
     }
+    WriterLock *builder = NULL;
+    if (!next && reader->ef) {
+        release_database(&guard);
+        builder = builder_lock(reader->path);
+        writer_lock(builder);
+        acquire_database(&guard, reader->path);
+        next = find_snapshot(reader);
+    }
     if (!next) {
         size_t length = strlen(reader->path) + 1;
         next = calloc(1, sizeof(*next) + length);
-        VdbStatus status = next ? load_snapshot(reader, next) : VDB_ALLOCATION_FAILED;
+        VdbStatus status = next ? load_snapshot(reader, next, &guard) : VDB_ALLOCATION_FAILED;
         if (status != VDB_OK) {
             if (next) destroy_snapshot(next);
             release_database(&guard);
+            if (builder) writer_unlock(builder);
             return status;
         }
         next->path = (char *)(next + 1);
@@ -447,6 +470,7 @@ VdbStatus vdb_sdk_refresh(VdbReader *reader)
         writer_unlock(&pool_lock);
     }
     release_database(&guard);
+    if (builder) writer_unlock(builder);
     VdbSearchWorkspace *workspace = NULL;
     if (next->graph) {
         workspace = vdb_search_workspace_create(vdb_store_data(next->store)->count);

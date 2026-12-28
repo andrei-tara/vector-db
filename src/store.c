@@ -51,6 +51,7 @@ struct VdbStore {
     Crc32 crc32;
     VdbFile fd;
     size_t capacity;
+    void *vector_buffer;
     void *layout_map;
     size_t layout_length;
     int64_t end;
@@ -212,11 +213,21 @@ static bool reserve_rows(VdbStore *store, size_t capacity)
     }
     store->data.tags = tags;
 
-    void *vectors = realloc(store->data.vectors, capacity * width);
-    if (vectors == NULL) {
-        return sys_error("Allocate vectors");
+    /* Match the cache-line alignment of mapped layouts. In particular, a
+     * 96-float row should touch six cache lines, even after a live refresh.
+     * Keep the allocation base for portable free on every platform. */
+    enum { CACHE_LINE = 64 };
+    size_t padding = width % CACHE_LINE ? 0 : CACHE_LINE - 1;
+    if (capacity * width > SIZE_MAX - padding) return false;
+    unsigned char *buffer = malloc(capacity * width + padding);
+    if (!buffer) return sys_error("Allocate vectors");
+    size_t shift = (CACHE_LINE - (uintptr_t)buffer % CACHE_LINE) & padding;
+    if (store->vector_buffer) {
+        memcpy(buffer + shift, store->data.vectors, store->data.count * width);
+        free(store->vector_buffer);
     }
-    store->data.vectors = vectors;
+    store->vector_buffer = buffer;
+    store->data.vectors = (float *)(void *)(buffer + shift);
     store->capacity = capacity;
     return true;
 }
@@ -344,8 +355,12 @@ static bool load_rows(VdbStore *store, size_t count, VdbLogHash *fingerprint,
     return true;
 }
 
-static bool read_database(VdbStore *store, bool fingerprint, const VdbStore *previous)
+static bool verify_prefix(const VdbStore *snapshot, VdbFile file, uint64_t *legacy,
+                          int64_t prefix_end, uint64_t prefix_hash, VdbLogHash *continuation);
+
+static bool read_database(VdbStore *store, bool fingerprint, VdbGrowth *growth)
 {
+    const VdbStore *previous = growth ? growth->previous : NULL;
     int64_t length;
     bool regular;
     if (!vdb_file_info(store->fd, &length, &regular)) {
@@ -386,10 +401,18 @@ static bool read_database(VdbStore *store, bool fingerprint, const VdbStore *pre
         bool reuse = VDB_NATIVE_FLOAT_ORDER && previous &&
                      previous->data.dimensions == store->data.dimensions &&
                      previous->data.count == store->prefix_rows;
-        if (!reserve_rows(store, (size_t)count) ||
-            !load_rows(store, store->prefix_rows, &hash, reuse)) return false;
+        if (reuse && count <= UINT32_MAX && count - store->prefix_rows <= growth->limit) {
+            /* Hash the entire old log under this lock. The pinned rows and
+             * edges can be copied later, without holding up the writer. */
+            if (verify_prefix(previous, store->fd, NULL, 0, 0, &hash)) {
+                store->data.count = store->prefix_rows;
+                store->end = previous->end;
+                growth->inherited = true;
+            }
+        } else if (!reserve_rows(store, (size_t)count) ||
+                   !load_rows(store, store->prefix_rows, &hash, reuse)) return false;
         store->prefix_fingerprint = vdb_log_hash_value(&hash);
-        if (reuse && store->prefix_fingerprint != previous->fingerprint) {
+        if (reuse && (!store->data.count || store->prefix_fingerprint != previous->fingerprint)) {
             /* Replacement or in-place change. Validate every frame again
              * under this same lock, including CRC and finite components. */
             store->data.count = 0;
@@ -411,7 +434,7 @@ static bool read_database(VdbStore *store, bool fingerprint, const VdbStore *pre
     return true;
 }
 
-static VdbStore *open_store(const char *path, bool writable, bool fingerprint, const VdbStore *previous)
+static VdbStore *open_store(const char *path, bool writable, bool fingerprint, VdbGrowth *growth)
 {
     VdbFile fd = vdb_file_open(path, writable);
     if (fd == VDB_FILE_INVALID) {
@@ -431,9 +454,9 @@ static VdbStore *open_store(const char *path, bool writable, bool fingerprint, c
     }
     store->fd = fd;
     store->writable = writable;
-    store->prefix_rows = previous ? previous->data.count : 0;
+    store->prefix_rows = growth ? growth->previous->data.count : 0;
     crc32_init(&store->crc32);
-    if (!read_database(store, fingerprint, previous)) {
+    if (!read_database(store, fingerprint, growth)) {
         vdb_store_close(store);
         return NULL;
     }
@@ -524,9 +547,10 @@ VdbStore *vdb_store_snapshot(const char *path, bool fingerprint)
     return vdb_store_snapshot_split(path, fingerprint, NULL);
 }
 
-VdbStore *vdb_store_snapshot_split(const char *path, bool fingerprint, const VdbStore *previous)
+VdbStore *vdb_store_snapshot_split(const char *path, bool fingerprint, VdbGrowth *growth)
 {
-    VdbStore *store = open_store(path, false, fingerprint, previous);
+    if (growth) growth->inherited = false;
+    VdbStore *store = open_store(path, false, fingerprint, growth);
     if (store == NULL) {
         return NULL;
     }
@@ -678,7 +702,8 @@ VdbData *vdb_store_adopt_layout_map(VdbStore *snapshot, void *address, size_t le
     }
     snapshot->layout_map = address;
     snapshot->layout_length = length;
-    free(snapshot->data.vectors);
+    free(snapshot->vector_buffer);
+    snapshot->vector_buffer = NULL;
     free(snapshot->data.tags);
     return &snapshot->data;
 }
@@ -835,7 +860,7 @@ void vdb_store_close(VdbStore *store)
         vdb_file_unmap(store->layout_map, store->layout_length);
     } else {
         free(store->data.tags);
-        free(store->data.vectors);
+        free(store->vector_buffer);
     }
     free(store);
 }
