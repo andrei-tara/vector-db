@@ -41,7 +41,8 @@ Use Vector DB to search UTF-8 documents or precomputed vectors on the local file
 
 - [v0.1.9 live refresh results](../results/v0.1.9/linux-x64-live/README.md) and [reproduction steps](live-validation.md)
 - [v0.1.9 development baseline](../results/v0.1.9/linux-x64-mixed/README.md) and [mixed benchmark replay](mixed-validation.md)
-- [Current v0.1.8 changes and release checklist](v0.1.8.md)
+- [Current v0.1.9 changes and upgrade notes](v0.1.9.md)
+- [v0.1.8 changes and release checklist](v0.1.8.md)
 - [v0.1.7 changes and release checklist](v0.1.7.md)
 - [Archived v0.1.5 development plan](v0.1.5-plan.md)
 - [Build and test from source](usage.md#build-and-test) or [build SDK archives](sdk.md#build-release-archives).

@@ -279,6 +279,13 @@ class LiveEvidenceTest(unittest.TestCase):
         self.rows = live.load(self.directory / "1m.jsonl")
         self.libraries = engine_hashes(self.directory)
 
+    def test_release_recovery(self):
+        recovery = self.directory.parent / "recovery"
+        files = (recovery / "build.sha256").read_text().splitlines()
+        builds = {name: digest for digest, name in map(str.split, files)}
+        self.assertEqual([builds[f"{arm}/libvector_db.so"] for arm in ARMS[:2]], self.libraries)
+        self.assertEqual(verify_recovery(mixed.load(recovery / "recovery.jsonl")), 24)
+
     def test_live_replay(self):
         manifest = (self.directory / "evidence.sha256").read_text().splitlines()
         expected = {"1m.jsonl", "10m.jsonl", "reopen.jsonl", "build.sha256"}

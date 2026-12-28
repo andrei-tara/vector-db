@@ -1,0 +1,4 @@
+a9da379abc6eb2ebc79699b9b937fbca740a74c8f18e7c6f061a329088b28f7b  old/libvector_db.so
+4a4c5a907014862562e14e2a1058a00d146da3b09361278835e770a6e4a5642c  new/libvector_db.so
+ae0cac345c0bbcce9c65eab2adc34d1b1abd1c37921867eb47a59b73a2d58f81  work/tools/vm_recovery.py
+7ca675e79ef90eb0f28ebfe8ea2caf96c5919f3e0a746e1ad0faaeccfcee8a88  work/tools/guest_recovery.c
