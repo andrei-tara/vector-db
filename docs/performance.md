@@ -1,5 +1,15 @@
 # Performance roadmap
 
+## v0.1.10 development
+
+The [incremental refresh candidate](../results/v0.1.10/linux-x64-live/README.md)
+reduced peak worker RSS by 38.35% on DEEP1M and 32.82% on DEEP10M
+relative to v0.1.9. Median time to catch up with a racing append fell by
+48.61% and 55.08%, respectively. The [full tables](../results/v0.1.10/linux-x64-live/report.md)
+include search latency variation, comparisons with Faiss and follow-up
+measurements. See the [reproduction steps](refresh-validation.md)
+and [guest recovery checks](../results/v0.1.10/recovery/README.md).
+
 ## v0.1.9 live refresh
 
 In the [live comparison](../results/v0.1.9/linux-x64-live/README.md),

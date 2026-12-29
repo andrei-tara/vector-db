@@ -16,10 +16,14 @@ GOALS = (31, 63, 95, 127, 2046, 2048)
 ROUNDS = 12
 
 
-def audit(size, records, libraries, repeat=None, *, control=False, initial=False):
+def audit(size, records, libraries, repeat=None, *,
+          control=False, initial=False, dual=False, focus=False):
     cells, goals = mixed.CELLS, GOALS
     rounds = [36 if size == 10 and n == 8 and not control else ROUNDS for n, _ in cells]
     offset = 0
+    if focus:
+        check(size == 10 and dual and repeat is None, "unexpected four-reader follow-up")
+        cells, goals, rounds = cells[:3], goals[:3], [0, 0, 48]
     if repeat is not None:
         check(size == 1 and repeat in range(6), "unexpected repeat")
         if initial:
@@ -29,7 +33,14 @@ def audit(size, records, libraries, repeat=None, *, control=False, initial=False
     check(len(records) == 8 + 3*sum(n+2 for n in rounds), "incomplete live run")
     start, *middle, end = records
     ready = middle[:3]
-    mixed.verify_environment(size, start, end, ready, 10)
+    mixed.verify_environment(size, start, end, ready, 11 if dual else 10)
+    peaks = {}
+    if dual:
+        for r in ready:
+            peak = r.get("initial_rss_peak")
+            check(r.get("controllers") == start["cpus"][-2:] and type(peak) is int
+                  and 0 < peak <= start["limits"]["memory.max"], "controller affinity or initial RSS")
+            peaks[r["arm"]] = peak
     check([r["native"] for r in ready] == [*libraries, libraries[0]], "wrong engine or external log")
     events = iter(middle[3:])
     windows, scores = [], {}
@@ -47,6 +58,11 @@ def audit(size, records, libraries, repeat=None, *, control=False, initial=False
                 windows.append(r)
                 if not live:
                     continue
+                if dual:
+                    peak = r.get("peak_rss_bytes")
+                    check(type(peak) is int and peaks[arm] <= peak <= start["limits"]["memory.max"],
+                          "invalid RSS high-water mark")
+                    peaks[arm] = peak
                 times = [r[k+"_ms"] for k in ("seed", "refresh", "writer", "offset", "visible",
                                                "catchup", "probe_visible", "adopt")]
                 check(all(isfinite(v) and v > 0 for v in times), "invalid timing")
@@ -81,25 +97,30 @@ def table(title, description, header, rows):
                       "|---" + "|---:"*(len(header)-1) + "|", *rows])
 
 
-def repeat_summary(directory, libraries, scores, log_hash):
+def repeat_summary(directory, libraries, scores, log_hash, *, dual=False):
     rows, initial_hashes = [], set()
     for trial in range(6):
         records = load(directory / f"repeat-{trial}.jsonl")
-        _, windows, followup = audit(1, records, libraries, repeat=trial)
+        _, windows, followup = audit(1, records, libraries, repeat=trial, dual=dual)
         check(records[-2]["log_sha256"] == log_hash, "different repeat log")
         for arm in ARMS[:2]:
             for index in (0, 1):
                 check(followup[index, arm] == scores[len(GOALS)-2+index, arm], "different repeated ranking")
         rows.extend(windows)
+        if dual:
+            continue
         start = load(directory / f"initial-{trial}.jsonl")
         _, cold, ranks = audit(1, start, libraries, repeat=trial, initial=True)
         initial_hashes.add(start[-2]["log_sha256"])
         for arm in ARMS:
             check(ranks[0, arm]["95"] == scores[0, arm]["95"], "different first refresh")
         rows.extend(cold)
-    check(len(initial_hashes) == 1, "inconsistent first writes")
+    cases = [(8, 99, "live"), (8, 99, "steady")]
+    if not dual:
+        check(len(initial_hashes) == 1, "inconsistent first writes")
+        cases.insert(0, (1, 95, "live"))
     summary = []
-    for readers, target, event in ((1, 95, "live"), (8, 99, "live"), (8, 99, "steady")):
+    for readers, target, event in cases:
         groups = [[r for r in rows if (r["event"], r["arm"], r["target"], r["readers"])
                    == (event, arm, target, readers)] for arm in ARMS]
         label = f"| {readers} | {target}% | {event} | {len(groups[0])} | "
@@ -110,24 +131,51 @@ def repeat_summary(directory, libraries, scores, log_hash):
     return summary
 
 
-def report(directory):
+def four_reader_summary(directory, libraries, scores):
+    records = load(directory / "focus.jsonl")
+    _, windows, followup = audit(10, records, libraries, dual=True, focus=True)
+    for case in range(3):
+        for arm in ARMS:
+            for target, config in scores[case, arm].items():
+                check(followup[case, arm][target] == config, "changed four-reader rankings")
+    groups = [[r for r in windows if r["event"] == "steady" and r["arm"] == arm] for arm in ARMS]
+    timing = " | ".join(map(mixed.cell, groups))
+    change = " | ".join(mixed.paired(mixed.values(groups[1], key), mixed.values(groups[0], key))
+                       for key in ("qps", "p95_us", "p99_us"))
+    pressure = " / ".join(f"{max(mixed.values(rows, 'pressure')):.2%}" for rows in groups)
+    return [f"| 48 | {timing} | {change} | {pressure} |"]
+
+
+def report(directory, *, baseline_tag="v0.1.8"):
     libraries = engine_hashes(directory)
     post = load(directory / "reopen.jsonl")
     check(len(post) == 12, "missing reopen measurements")
-    control = directory / "aligned"
-    baseline = engine_hashes(control)
-    check(baseline[0] == libraries[0] and baseline[1] != libraries[1], "wrong control builds")
-    check(load(control / "reopen.jsonl") == post, "different replay results")
+    check(baseline_tag in ("v0.1.8", "v0.1.9"), "unknown baseline")
+    dual = baseline_tag == "v0.1.9"
+    names = (baseline_tag, *mixed.NAMES[1:])
+    memory = []
+    if dual:
+        reference = mixed.ROOT / "results/v0.1.9/linux-x64-live"
+        check(libraries[0] == engine_hashes(reference)[1], "unexpected v0.1.9 baseline")
+        check(post == load(reference / "reopen.jsonl"), "changed replay from v0.1.9")
+    else:
+        control = directory / "aligned"
+        baseline = engine_hashes(control)
+        check(baseline[0] == libraries[0] and baseline[1] != libraries[1], "wrong control builds")
+        check(load(control / "reopen.jsonl") == post, "different replay results")
     timings, active, fixed, changes, recall, resources, earlier = [], [], [], [], [], [], []
     for size in mixed.SIZES:
         records = load(directory / f"{size}m.jsonl")
-        ready, windows, scores = audit(size, records, libraries)
-        prior = load(control / f"{size}m.jsonl")
-        _, first, old_scores = audit(size, prior, baseline, control=True)
-        check(old_scores == scores and prior[-2]["log_sha256"] == records[-2]["log_sha256"],
-              "control rankings or payload changed")
+        ready, windows, scores = audit(size, records, libraries, dual=dual)
+        if not dual:
+            prior = load(control / f"{size}m.jsonl")
+            _, first, old_scores = audit(size, prior, baseline, control=True)
+            check(old_scores == scores and prior[-2]["log_sha256"] == records[-2]["log_sha256"],
+                  "control rankings or payload changed")
         if size == 1:
-            repeated = repeat_summary(directory, libraries, scores, records[-2]["log_sha256"])
+            repeated = repeat_summary(directory, libraries, scores, records[-2]["log_sha256"], dual=dual)
+        elif dual:
+            focused = four_reader_summary(directory, libraries, scores)
         reopened = [row for row in post if row["size"] == size]
         mixed.rescore(size, ready, reopened)
         for r in reopened:
@@ -135,16 +183,17 @@ def report(directory):
             if r["arm"] != "faiss":
                 check(last["digest"] == r["ranked"] and last["strict"] == r["strict"],
                       "live and cold vector rankings disagree")
-            name = mixed.NAMES[ARMS.index(r["arm"])]
+            name = names[ARMS.index(r["arm"])]
             recall.append(f"| {size}M | {name} | {r['target']}% | {r['ef']} | {last['strict']:.3%} | "
                           f"{r['strict']:.3%} | {r['new_hits']} |")
         for i, (readers, target) in enumerate(mixed.CELLS):
             label = f"| {size}M | {readers} | {target}% | "
-            previous = [[r for r in first if r["case"] == i and r["arm"] == arm and r["trial"] >= 0]
-                        for arm in ARMS[:2]]
-            earlier.append(label + " | ".join(mixed.paired(mixed.values(previous[1], key),
-                                                          mixed.values(previous[0], key))
-                                              for key in ("qps", "p95_us", "p99_us")) + " |")
+            if not dual:
+                previous = [[r for r in first if r["case"] == i and r["arm"] == arm and r["trial"] >= 0]
+                            for arm in ARMS[:2]]
+                earlier.append(label + " | ".join(mixed.paired(mixed.values(previous[1], key),
+                                                              mixed.values(previous[0], key))
+                                                  for key in ("qps", "p95_us", "p99_us")) + " |")
             groups = [[r for r in windows if r["case"] == i and r["arm"] == arm] for arm in ARMS]
             live = [rows[0] for rows in groups]
             steady = [rows[1:] for rows in groups]
@@ -153,13 +202,19 @@ def report(directory):
             metrics = [mixed.paired(mixed.values(steady[1], key), mixed.values(steady[0], key))
                        for key in ("qps", "p95_us", "p99_us")]
             changes.append(label + " | ".join(metrics) + " |")
-            for r, name in zip(live, mixed.NAMES):
+            for r, name in zip(live, names):
                 fields = ("refresh_ms", "writer_ms", "catchup_ms", "probe_visible_ms", "adopt_ms")
                 timings.append(label + f"{name} | {r['goal']:,} | " +
                                " | ".join(f"{r[k]:,.2f}" for k in fields) + " |")
-        for arm, name in zip(ARMS, mixed.NAMES):
+        for arm, name in zip(ARMS, names):
             rows = [r for r in windows if r["arm"] == arm]
             live = [r for r in rows if r["event"] == "live"]
+            if dual:
+                initial = ready[ARMS.index(arm)]["initial_rss_peak"]
+                peak = max(mixed.values(live, "peak_rss_bytes"))
+                phases = ("refresh_ms", "writer_ms", "catchup_ms", "probe_visible_ms")
+                times = " | ".join(f"{median(mixed.values(live, k)):,.2f}" for k in phases)
+                memory.append(f"| {size}M | {name} | {initial/2**30:.3f} | {peak/2**30:.3f} | {times} |")
             pressure = [r["pressure"] for r in rows if r["event"] == "steady"]
             resources.append(f"| {size}M | {name} | {sum(r['queries'] for r in live):,} | "
                              f"{sum(r['ack_before_visible'] for r in live)}/6 | "
@@ -167,9 +222,37 @@ def report(directory):
                              f"{records[-1]['peak_bytes']/2**30:.2f} |")
     keys = ["Rows", "Readers", "Target"]
     units = "Each cell gives QPS / p95 / p99. Latencies are in microseconds."
+    supplement = [
+        table("1M follow-up", units + " Six fresh runs per workload rotate arm order. "
+              + ("" if dual else "The first-write check ends at 32 additions. ")
+              + "The eight-reader comparison includes "
+              "one live window at the 2,048-row boundary and six fixed-work rounds per run. "
+              f"Paired changes compare the candidate with {baseline_tag}. Original measurements remain above.",
+              ["Readers", "Target", "Phase", "Pairs", *names, "QPS change", "p95 change", "p99 change"],
+              repeated)]
+    if dual:
+        supplement.append(table(
+            "10M follow-up at four readers and 95% recall",
+            units + " Fresh copies reached the same 96 additions before timing. "
+            "The last column shows maximum full CPU pressure in engine order. "
+            "Paired changes compare the candidate with v0.1.9.",
+            ["Pairs", *names, "QPS change", "p95 change", "p99 change", "Max pressure"], focused))
+    else:
+        supplement.append(table(
+            "Before the Linux memory hint", "The [earlier run](aligned/10m.jsonl) used "
+            "cache-aligned private copies without the huge-page hint. These are its paired changes "
+            "from v0.1.8 over 12 fixed-work rounds. It is a separate experiment.",
+            [*keys, "QPS", "p95", "p99"], earlier))
+    overview = [table(
+        "Worker memory and refresh times",
+        "Linux process peak RSS in GiB after setup and through the last catch-up. "
+        "Timings are medians in milliseconds across six different workloads per scale.",
+        ["Rows", "Engine", "Initial GiB", "Peak GiB", "Refresh", "Writer", "Catch-up", "Visibility"],
+        memory)] if dual else []
     return "\n\n".join([
         "# Live refresh results on Linux x86-64",
         "See the [method and interpretation](README.md). All six workloads per scale are included.",
+        *overview,
         table("Refresh and writer timings", "Milliseconds. The writer starts during the first refresh. "
               "Catch-up includes the first lookup of the racing row. Visibility runs from "
               "that write’s acknowledgement to its first successful lookup. Adoption moves all peers.",
@@ -177,23 +260,14 @@ def report(directory):
               timings),
         table("Search while refreshing", units + " One observation per cell covers both writes and "
               "both refreshes. Readers hold their prior snapshot. Observation lengths differ by engine.",
-              [*keys, *mixed.NAMES], active),
+              [*keys, *names], active),
         table("Search after adoption", units + " Medians of 2,048-query rounds. Both 10M cases with "
               "eight readers use 36 rounds. All others use 12.",
-              [*keys, *mixed.NAMES], fixed),
-        table("Paired changes after adoption", "Median candidate change from v0.1.8 across paired rounds "
+              [*keys, *names], fixed),
+        table("Paired changes after adoption", f"Median candidate change from {baseline_tag} across paired rounds "
               "with descriptive 95% bootstrap intervals. Positive latency changes mean slower responses.",
               [*keys, "QPS", "p95", "p99"], changes),
-        table("1M follow-up", units + " Six fresh runs per workload rotate arm order. "
-              "The first-write check ends at 32 additions. The eight-reader comparison includes "
-              "one live window at the 2,048-row boundary and six fixed-work rounds per run. "
-              "Paired changes compare the candidate with v0.1.8. Original measurements remain above.",
-              ["Readers", "Target", "Phase", "Pairs", *mixed.NAMES, "QPS change", "p95 change", "p99 change"],
-              repeated),
-        table("Before the Linux memory hint", "The [earlier run](aligned/10m.jsonl) used "
-              "cache-aligned private copies without the huge-page hint. These are its paired changes "
-              "from v0.1.8 over 12 fixed-work rounds. It is a separate experiment.",
-              [*keys, "QPS", "p95", "p99"], earlier),
+        *supplement,
         table("Strict recall at ten", "All 2,049 additions are included in the exact answers. "
               "Cold Faiss uses the original three-batch replay. New hits count appended IDs in cold top tens.",
               ["Rows", "Engine", "Target", "ef", "Live", "Cold", "New hits"], recall),
@@ -206,4 +280,6 @@ def report(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    print(report(parser.parse_args().directory))
+    parser.add_argument("--baseline", choices=("v0.1.8", "v0.1.9"), default="v0.1.8")
+    args = parser.parse_args()
+    print(report(args.directory, baseline_tag=args.baseline))

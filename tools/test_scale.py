@@ -324,5 +324,43 @@ class LiveEvidenceTest(unittest.TestCase):
                 live.audit(1, bad, self.libraries)
 
 
+class IncrementalRefreshTest(unittest.TestCase):
+    directory = Path(__file__).resolve().parents[1] / "results/v0.1.10/linux-x64-live"
+
+    def test_evidence(self):
+        expected = {"1m.jsonl", "10m.jsonl", "focus.jsonl", "build.sha256", "reopen.jsonl",
+                    *(f"repeat-{i}.jsonl" for i in range(6))}
+        for directory, names in [(self.directory, expected),
+                                 (self.directory.parent / "recovery", {"recovery.jsonl", "build.sha256"})]:
+            for line in (directory / "evidence.sha256").read_text().splitlines():
+                digest, name = line.split()
+                names.remove(name)
+                self.assertEqual(hashlib.sha256((directory / name).read_bytes()).hexdigest(), digest)
+            self.assertFalse(names)
+        self.assertEqual(live.report(self.directory, baseline_tag="v0.1.9") + "\n",
+                         (self.directory / "report.md").read_text())
+
+    def test_same_builds_survive_guest_faults(self):
+        recovery = self.directory.parent / "recovery"
+        files = (recovery / "build.sha256").read_text().splitlines()
+        builds = {name: digest for digest, name in map(str.split, files)}
+        self.assertEqual([builds[f"{arm}/libvector_db.so"] for arm in ARMS[:2]], engine_hashes(self.directory))
+        self.assertEqual(verify_recovery(mixed.load(recovery / "recovery.jsonl")), 24)
+
+    def test_affinity_and_memory_samples(self):
+        rows = live.load(self.directory / "1m.jsonl")
+        libraries = engine_hashes(self.directory)
+        first, second = [i for i, r in enumerate(rows) if r["event"] == "live" and r["arm"] == "new"][:2]
+        for index, changes in [(2, dict(controllers=rows[0]["cpus"][-1:])),
+                               (2, dict(initial_rss_peak=0)),
+                               (first, dict(peak_rss_bytes=None)),
+                               (first, dict(peak_rss_bytes=97 << 30)),
+                               (second, dict(peak_rss_bytes=rows[first]["peak_rss_bytes"]-1))]:
+            with self.subTest(index=index, changes=changes), self.assertRaises(ValueError):
+                bad = rows.copy()
+                bad[index] = {**rows[index], **changes}
+                live.audit(1, bad, libraries, dual=True)
+
+
 if __name__ == "__main__":
     unittest.main()
