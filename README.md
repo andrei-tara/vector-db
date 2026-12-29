@@ -4,20 +4,20 @@ Vector DB is an embedded database for vector and document search. Use the CLI to
 
 [Python](docs/quickstart.md#python) · [Node.js and TypeScript](docs/quickstart.md#nodejs-and-typescript) · [Java](docs/quickstart.md#java) · [CLI](docs/quickstart.md#cli) · [C](docs/sdk.md#sessions-and-c-integration) · [Benchmarks](#performance)
 
-**Version 0.1.9** reduces [writer blocking during HNSW refresh](docs/sdk.md#changes-in-019). Readers can keep searching their pinned snapshot while the replacement graph is built. The file format, C ABI and durability guarantees are unchanged. See the [release notes](docs/v0.1.9.md) and [complete examples](examples/full/README.md).
+**Version 0.1.10** reduces [memory use and latency during incremental HNSW refresh](docs/sdk.md#changes-in-0110). Existing databases work without migration. The C ABI and sync policy are unchanged. See the [release notes](docs/v0.1.10.md) and [complete examples](examples/full/README.md).
 
 Use `DocumentCollection.open(path)` for text or `VectorDB.open(path)` for an existing vector file. Supply dimensions to create a vector file. The [SDK guide](docs/sdk.md) covers filtered search, vector batches, snapshot refresh and HNSW.
 
 ## Quickstart
 
-These packages use **Vector DB v0.1.9**. For a reproducible Python install, use `python -m pip install vector-db-py==0.1.9`.
+These packages use **Vector DB v0.1.10**. For a reproducible Python install, use `python -m pip install vector-db-py==0.1.10`.
 
 | Client | Package | Get started |
 | --- | --- | --- |
-| Python 3.10+ | [PyPI 0.1.9](https://pypi.org/project/vector-db-py/0.1.9/) | `python -m pip install vector-db-py`, then `from vector_db import VectorDB` |
-| Java 17+ | [Maven Central 0.1.9](https://central.sonatype.com/artifact/io.github.andrei-tara/vector-db/0.1.9) | `io.github.andrei-tara:vector-db:0.1.9` · [Maven or Gradle](docs/quickstart.md#java) |
-| Node.js 18+ and TypeScript | [npm 0.1.9](https://www.npmjs.com/package/@andrei-tara/vector-db/v/0.1.9) | `npm install @andrei-tara/vector-db@0.1.9` |
-| CLI | [GitHub archives v0.1.9](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.9) | [Choose a platform and verify the checksum](docs/quickstart.md#download-vector-db) |
+| Python 3.10+ | [PyPI 0.1.10](https://pypi.org/project/vector-db-py/0.1.10/) | `python -m pip install vector-db-py`, then `from vector_db import VectorDB` |
+| Java 17+ | [Maven Central 0.1.10](https://central.sonatype.com/artifact/io.github.andrei-tara/vector-db/0.1.10) | `io.github.andrei-tara:vector-db:0.1.10` · [Maven or Gradle](docs/quickstart.md#java) |
+| Node.js 18+ and TypeScript | [npm 0.1.10](https://www.npmjs.com/package/@andrei-tara/vector-db/v/0.1.10) | `npm install @andrei-tara/vector-db@0.1.10` |
+| CLI | [GitHub archives v0.1.10](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.10) | [Choose a platform and verify the checksum](docs/quickstart.md#download-vector-db) |
 
 [Delivery status and supported platforms](docs/package-delivery.md) · [Build the SDKs locally](docs/sdk.md#build-release-archives) · [Migrating from v0.1.3](docs/sdk.md#registry-installation)
 
@@ -32,6 +32,10 @@ To search files from the terminal, download and extract the [CLI archive](docs/q
 In PowerShell, start the command with `.\vector-db.exe`. The result includes the matching passage from `examples/recovery.txt`, its byte range, and its distance.
 
 ## Performance
+
+### v0.1.10 compared with v0.1.9 and Faiss
+
+In the Linux live refresh benchmark with one, four and eight readers, peak worker memory fell by 38% on DEEP1M and 33% on DEEP10M. Median time to catch up with a concurrent append fell by 49% and 55%, respectively. Both Vector DB versions returned identical ranked IDs. See the [95% and 99% recall results](results/v0.1.10/linux-x64-live/README.md) and [recovery tests](results/v0.1.10/recovery/README.md).
 
 ### v0.1.9 compared with v0.1.8 and Faiss
 

@@ -1,6 +1,6 @@
 # Performance roadmap
 
-## v0.1.10 development
+## v0.1.10 incremental refresh
 
 The [incremental refresh candidate](../results/v0.1.10/linux-x64-live/README.md)
 reduced peak worker RSS by 38.35% on DEEP1M and 32.82% on DEEP10M
