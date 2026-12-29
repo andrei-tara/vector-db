@@ -73,7 +73,7 @@ jobs:
 
           function Get-ModelFile($url, $name, $expected) {
             $path = Join-Path $model $name
-            curl.exe --fail --silent --show-error --location --retry 2 --max-time 90 --output $path $url
+            curl.exe --fail --silent --show-error --location --retry 3 --connect-timeout 15 --max-time 90 --retry-max-time 180 --output $path $url
             if ($LASTEXITCODE -ne 0) { throw "Model download failed for $name" }
             if ((Get-FileHash -Path $path -Algorithm SHA256).Hash -ne $expected) {
               throw "Unexpected checksum for $name"
@@ -160,37 +160,17 @@ jobs:
       - name: Prepare Node-API build files and configure integration tests
         shell: python
         run: |
-          import hashlib
-          import io
           import os
           from pathlib import Path
           import subprocess
-          import tarfile
-          from urllib.request import urlopen
+          import sys
 
+          sys.path.insert(0, str(Path.cwd() / "tools"))
+          from build_release import node_sdk
           sdk = Path(os.environ["RUNNER_TEMP"]) / "vector-db-node-sdk"
-          sdk.mkdir()
-
-          def download(name, expected):
-              with urlopen(f"https://nodejs.org/dist/v22.14.0/{name}", timeout=60) as response:
-                  content = response.read()
-              if hashlib.sha256(content).hexdigest() != expected:
-                  raise RuntimeError(f"Checksum mismatch for {name}")
-              return content
-
-          headers = download("node-v22.14.0-headers.tar.gz",
-                             "715aedf641a024efdeeccd545ce4acdc4759155e08c32efdfe9069921fcfa86b")
-          with tarfile.open(fileobj=io.BytesIO(headers)) as archive:
-              archive.extractall(sdk, filter="data")
-
           configure = ["cmake", "-S", ".", "-B", "build", "-DCMAKE_BUILD_TYPE=Release",
                        "-DBUILD_TESTING=ON", "-DVDB_BUILTIN_BLINK=ON", "-DVDB_BUILD_NODE=ON", "-DVDB_BUILD_PYTHON=ON",
-                       f"-DVDB_NODE_INCLUDE_DIR={sdk / 'node-v22.14.0' / 'include' / 'node'}"]
-          if os.name == "nt":
-              node_lib = sdk / "node.lib"
-              node_lib.write_bytes(download("win-x64/node.lib",
-                                            "65e45757c026c93a170743a811ef1b921ae12d6d9dd62d258bbbca0626687626"))
-              configure.extend(["-A", "x64", f"-DVDB_NODE_IMPORT_LIBRARY={node_lib}"])
+                       f"-DPython3_EXECUTABLE={sys.executable}", *node_sdk(sdk)]
           subprocess.run(configure, check=True)
       - run: cmake --build build --config Release
       - name: Verify NTFS journal reuse, fallback and same-size corruption detection
@@ -210,6 +190,13 @@ jobs:
             Remove-Item -LiteralPath $scratch.FullName -Recurse -Force
           }
       - run: ctest --test-dir build -C Release --output-on-failure -V
+      - name: Check log validation and snapshot lifetimes with ASan and UBSan
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          cmake -S . -B sanitize -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
+          cmake --build sanitize --parallel 2 --target test-writer-sync test-refresh-validation
+          ctest --test-dir sanitize --no-tests=error --output-on-failure -R '^(writer-sync|refresh-validation)$'
       - run: cmake --build build --config Release --target vdb-benchmark
       - name: Install DEEP10M benchmark dependencies
         if: runner.os == 'Windows'

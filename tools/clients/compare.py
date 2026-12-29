@@ -1,4 +1,4 @@
-"""Linux x64 warm search. Use the paired-soak build tree, mixed.jsonl and jna.jar."""
+"""Linux x64 and macOS warm search. Use the paired-soak build tree, mixed.jsonl and jna.jar."""
 import argparse
 from contextlib import ExitStack
 import json
@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
@@ -22,9 +23,11 @@ def launch(stack, language, tmp, source, build):
         cmd = ['node', HERE / 'bench.cjs', sdk / 'node', path]
     else:
         classes = tmp / build
-        native = classes / 'native/linux-x64-gnu'
+        target, library = (('macos-universal', 'libvector_db.1.dylib') if sys.platform == 'darwin'
+                           else ('linux-x64-gnu', 'libvector_db.so.1'))
+        native = classes / 'native' / target
         native.mkdir(parents=True)
-        shutil.copyfile(Path(build) / 'libvector_db.so.1', native / 'libvector_db.so.1')
+        shutil.copyfile(Path(build) / library, native / library)
         subprocess.run(['javac', '--release', '17', '-cp', 'jna.jar', '-d', classes,
                         *sorted((sdk / 'java/src/main/java').rglob('[!.]*.java')), HERE / 'Bench.java'],
                        check=True)

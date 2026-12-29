@@ -11,7 +11,7 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -30,7 +30,7 @@ jobs:
       - run: python tools/check_publication.py --tracked
       - run: python tools/test_performance.py
       - run: python tools/test_scale.py
-      - name: Build pinned baseline and branch with the same toolchain
+      - name: Build pinned baselines and branch with the same toolchain
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
@@ -39,33 +39,42 @@ jobs:
           git -C "$GITHUB_WORKSPACE" archive "$baseline" | tar -x -C base
           mkdir release
           git -C "$GITHUB_WORKSPACE" archive 9df280b0e5e0d5cc60e297f0d3de77284147df21 | tar -x -C release
+          mkdir current
+          git -C "$GITHUB_WORKSPACE" archive f4416340036cc44d16df52136804047d358cdca3 | tar -x -C current
           ln -s "$GITHUB_WORKSPACE" work
-          for pair in base:old release:stable work:new; do
+          for pair in base:old release:stable current:latest work:new; do
             out="${pair#*:}"
             cmake -S "${pair%:*}" -B "$out" -DCMAKE_BUILD_TYPE=Release \
               -DVDB_BUILD_PYTHON=ON -DVDB_BUILD_NODE=ON -DVDB_BUILTIN_BLINK=ON \
               -DPython3_EXECUTABLE="$(command -v python)"
             cmake --build "$out" --target vdb-python vdb-node --parallel 2
           done
-      - name: Check large visit tables and wide HNSW search against v0.1.8
+      - name: Check large visit tables and wide HNSW search against v0.1.9 and v0.1.8
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
           result=0
-          python work/tools/bench_wide.py wide stable/python new/python > wide.md || result=$?
-          python work/tools/check_publication.py wide.md
-          tee -a "$GITHUB_STEP_SUMMARY" < wide.md
+          for pair in v0.1.9:latest v0.1.8:stable; do
+            baseline="${pair#*:}"
+            python work/tools/bench_wide.py "wide-$baseline" "$baseline/python" new/python > wide.md || result=$?
+            python work/tools/check_publication.py wide.md
+            echo "### Wide search against ${pair%:*}" >> "$GITHUB_STEP_SUMMARY"
+            tee -a "$GITHUB_STEP_SUMMARY" < wide.md
+          done
           exit "$result"
-      - name: Compare synced writes, refresh and search against v0.1.8 and v0.1.6
+      - name: Compare synced writes, refresh and search against v0.1.9, v0.1.8 and v0.1.6
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSLo jna.jar https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.14.0/jna-5.14.0.jar
+          curl --retry 4 --retry-all-errors --connect-timeout 15 --max-time 60 --retry-max-time 180 -fsSLo jna.jar https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.14.0/jna-5.14.0.jar
           echo "34ed1e1f27fa896bca50dbc4e99cf3732967cec387a7a0d5e3486c09673fe8c6  jna.jar" | sha256sum -c -
-          for tag in v0.1.8 v0.1.6; do
+          for tag in v0.1.9 v0.1.8 v0.1.6; do
             mkdir "$tag"
             cd "$tag"
-            if [[ "$tag" == v0.1.8 ]]; then
+            if [[ "$tag" == v0.1.9 ]]; then
+              ln -s ../current base
+              ln -s ../latest old
+            elif [[ "$tag" == v0.1.8 ]]; then
               ln -s ../release base
               ln -s ../stable old
             else
@@ -79,13 +88,13 @@ jobs:
             python work/tools/bench_batch.py "$PWD" > batch.json
             python work/tools/bench_mixed.py data --rounds 16 \
               --baseline old/python --candidate new/python > mixed.jsonl
-            python work/tools/bench_mixed.py data --rounds 4 --seconds 2 --mixed-only \
+            python work/tools/bench_mixed.py data --rounds 12 --seconds 2 --mixed-only \
               --baseline old/python --candidate new/python > sustained.jsonl
             python work/tools/clients/compare.py --language java --rounds 16 > java.jsonl
             python work/tools/check_publication.py batch.json mixed.jsonl sustained.jsonl java.jsonl
             result=0
             echo "### SDK comparisons against $tag" > comparison.md
-            python work/tools/check_performance.py . 16 --ci >> comparison.md || result=$?
+            python work/tools/check_performance.py . 16 --refresh-ci >> comparison.md || result=$?
             python work/tools/check_publication.py comparison.md
             tee -a "$GITHUB_STEP_SUMMARY" < comparison.md
             if (( result )); then exit "$result"; fi

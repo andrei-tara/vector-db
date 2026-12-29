@@ -123,12 +123,30 @@ class PerformanceTest(unittest.TestCase):
                     for i in range(count) for ef in (34, 96)]
         java = trials(16, language="java")
         mixed = [self.audit, *trials(4, mode="mixed")]
-        def check_ci():
+        def check_ci(profile="refresh-ci"):
             for path, series in [("java.jsonl", java), ("sustained.jsonl", mixed)]:
                 (self.path / path).write_text(chr(10).join(map(json.dumps, series)))
             with redirect_stdout(io.StringIO()):
-                return check(self.path, 48, "ci")
+                return check(self.path, 48, profile)
+        self.assertFalse(check_ci("ci"))
+        with self.assertRaisesRegex(ValueError, "catchup"):
+            check_ci()
+        self.batch["catchup"] = [[10, 10]] * 16
+        self.failed()
+        with self.assertRaisesRegex(ValueError, "Incomplete sustained"):
+            check_ci()
+        mixed = [self.audit, *trials(12, mode="mixed")]
+        self.batch["catchup"] = [[10, 13]] * 16
+        self.failed()
+        self.assertTrue(check_ci())
+        self.batch["catchup"] = [[10, 10]] * 16
+        self.failed()
         self.assertFalse(check_ci())
+        for row in mixed[1:]:
+            row["candidate"]["inserts"] = 16
+        self.assertTrue(check_ci())
+        for row in mixed[1:]:
+            row["candidate"]["inserts"] = 24
         for row in java:
             row["candidate"]["p95_us"] = 1.3
         self.assertTrue(check_ci())

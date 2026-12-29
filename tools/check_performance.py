@@ -48,10 +48,17 @@ def validate_window(row, sustained=False):
             raise ValueError(f"Invalid {side} insert count")
 
 
+def writer_rates(group):
+    return [[r[side]["inserts"] * r[side]["qps"] / (8 * r[side]["queries"])
+             for side in ("baseline", "candidate")] for r in group]
+
+
 def check_extended(directory, audit, profile):
     """Use identical correctness checks for CI and the longer isolated run."""
     precise = profile in ("release", "historical")
     java_rows, sustained_rounds, seconds = (240, 12, 5) if precise else (16, 4, 2)
+    if profile == "refresh-ci":
+        sustained_rounds = 12
     header, *sustained = map(json.loads, (directory / 'sustained.jsonl').read_text().splitlines())
     if header['audit'] != audit['audit']:
         raise ValueError("Different sustained rankings")
@@ -79,6 +86,8 @@ def check_extended(directory, audit, profile):
                         row[s]['queries'] / row[s]['qps'] < seconds - 1e-6 for s in ('baseline', 'candidate')
                     ):
                         raise ValueError("Short or inactive sustained window")
+            if label == "sustained" and profile == "refresh-ci":
+                failed |= regression(f"sustained ef={ef} writer batches/s", writer_rates(group), -.10)
             for metric, limit in [('qps', -.10), ('p95_us', .15), ('p99_us', .25)]:
                 pairs = [(r['baseline'][metric], r['candidate'][metric]) for r in group]
                 failed |= regression(f'{label} ef={ef} {metric}', pairs, limit, precise=precise)
@@ -108,8 +117,11 @@ def check(directory, rounds, profile=None):
             if len(writes[key]) != 240:
                 raise ValueError("Expected 240 equal-input write pairs")
             failures.append(regression(f"{key} equal input ms", writes[key], .15, precise=True))
-    for name in ('python', 'node', 'flat', 'refresh'):
-        if len(batch[name]) != (16 if name == 'refresh' else 48):
+    counts = dict(python=48, node=48, flat=48, refresh=16)
+    if profile == "refresh-ci" or "catchup" in batch:
+        counts["catchup"] = 16
+    for name, count in counts.items():
+        if len(batch.get(name, [])) != count:
             raise ValueError(f'Incomplete {name} run')
         failures.append(regression(name + ' ms', batch[name], .15, precise=precise))
     for ef in (34, 96):
@@ -118,8 +130,7 @@ def check(directory, rounds, profile=None):
             if sorted(r['round'] for r in group) != list(range(rounds)):
                 raise ValueError(f'Missing or duplicate round for {mode} ef={ef}')
             if mode == "mixed":
-                rates = [[r[side]["inserts"] * r[side]["qps"] / (8 * r[side]["queries"])
-                          for side in ("baseline", "candidate")] for r in group]
+                rates = writer_rates(group)
                 failures.append(regression(f"mixed ef={ef} writer batches/s", rates, -.10, precise=precise))
             for metric, limit in [('qps', -.10), ('p95_us', .15), ('p99_us', .25)]:
                 pairs = [(r['baseline'][metric], r['candidate'][metric]) for r in group]
@@ -136,7 +147,10 @@ if __name__ == '__main__':
     parser.add_argument('directory', type=Path)
     parser.add_argument('rounds', type=int)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--ci', dest='profile', action='store_const', const='ci')
+    mode.add_argument('--ci', dest='profile', action='store_const', const='ci',
+                      help='replay four-pair sustained CI runs through v0.1.9')
+    mode.add_argument('--refresh-ci', dest='profile', action='store_const', const='refresh-ci',
+                      help='require catch-up and 12 sustained pairs per setting')
     mode.add_argument('--historical', dest='profile', action='store_const', const='historical',
                       help='replay older trials without the extended Node and equal-input controls')
     mode.add_argument('--release', dest='profile', action='store_const', const='release')

@@ -65,7 +65,7 @@ def assess(audits, samples):
     if len(samples) != PAIRS or any(len(pair) != 2 or any(len(row) != 3 for row in pair)
                                     for pair in samples):
         raise ValueError("Incomplete wide comparison")
-    print(f"### {ROWS:,} rows, ef={WIDTH}, recall@10 {audits[0][1]:.3%} vs v0.1.8\n")
+    print(f"### {ROWS:,} rows, ef={WIDTH}, recall@10 {audits[0][1]:.3%}\n")
     print("| Metric | Median change | Slower pairs | Result |\n|---|---:|---:|---|")
     failures = []
     for i, (metric, limit) in enumerate([("QPS", -.10), ("p95 µs", .15), ("p99 µs", .25)]):

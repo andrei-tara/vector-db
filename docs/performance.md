@@ -162,18 +162,20 @@ medians. Intervals use 10,000 percentile bootstrap resamples of pairs.
 
 On pull requests, manual dispatch, and pushes to `main`, `perf/**` and `packaging/**`,
 [Paired performance](../.github/workflows/performance.yml) builds the candidate
-and two pinned releases on one Ubuntu runner. The v0.1.8 comparison
-uses [70,000 rows and ef 394](../tools/bench_wide.py), crossing the 65,536-row
+and three pinned releases on one Ubuntu runner. The v0.1.9 and v0.1.8 comparisons
+use [70,000 rows and ef 394](../tools/bench_wide.py), crossing the 65,536-row
 visit-table threshold and the 256-entry local shortlist limit. It checks
 matching top-ten IDs and at least 99% recall against exact search for 1,536
 queries. After two warm-up pairs, 12 pairs alternate which build runs first.
 The throughput and tail latency thresholds below apply to those paired results.
 
-Both the v0.1.8 and historical v0.1.6 comparisons include 48 batches per format
-and 16 refresh pairs. Each also runs
-16 short Python warm and mixed pairs, four sustained mixed pairs and 16 Java pairs
-per setting. It uses a seeded 50,000-row synthetic fixture with eight
-coordinates repeated to 96 dimensions. Recall can approach 100% at both
+Each comparison against v0.1.9, v0.1.8 and v0.1.6 includes 48 batches per
+format and 16 pairs for both the initial refresh and one-row catch-up.
+Each also runs 16 short Python warm and mixed pairs, 12 sustained mixed
+pairs and 16 Java pairs per setting. The `--refresh-ci` checker compares
+the writer rate in both short and sustained runs. Use `--ci` to replay
+the older four-pair sustained runs. The workflow uses a seeded 50,000-row
+synthetic fixture with eight coordinates repeated to 96 dimensions. Recall can approach 100% at both
 settings. Use DEEP and isolated hardware to evaluate small changes at the
 measured recall points above.
 
@@ -185,8 +187,8 @@ and a median paired change beyond the corresponding limit.
 
 | Metric | Failure threshold |
 |---|---:|
-| Search throughput | More than 10% lower |
-| Batch time, refresh time or p95 search latency | More than 15% higher |
+| Search throughput or synced writer batch rate | More than 10% lower |
+| Batch time, refresh, catch-up or p95 search latency | More than 15% higher |
 | p99 search latency | More than 25% higher |
 
 For a controlled release run, `python tools/check_performance.py RESULTS 96 --release`

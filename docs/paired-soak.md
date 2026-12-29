@@ -5,6 +5,17 @@ with VDB_BUILD_PYTHON enabled. The paths below refer to the directories
 containing each Python package. Use a separate build directory for each version
 so the tools can identify the correct SDK. Use a local POSIX filesystem.
 
+## Performance CI
+
+The paired workflow builds the branch and pinned releases v0.1.9,
+v0.1.8 and v0.1.6 with the same compiler. It also checks wide search
+against the two most recent baselines. The batch test alternates the
+build order. It times the first refresh after adding 100 rows to a
+50,000-row index, then a second refresh of that same session after
+one more synced append. Writes and log comparison run outside those
+timers. The CI checker requires 16 pairs for each phase. Each worker
+hashes the complete resulting logs, and a mismatch fails the run.
+
 ## Inputs
 
 Prepare the same DEEP fixture for both workers. The directory needs small.vdb

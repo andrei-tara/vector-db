@@ -6,11 +6,34 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
+from build_release import download
 from check_publication import check_paths
 from package_sdks import PLATFORMS, check_registry_wheels, release_versions, wheel
 from verify_release import expected_assets, verify_manifests
+
+
+class DownloadTest(unittest.TestCase):
+    @patch("build_release.time.sleep")
+    @patch("build_release.run")
+    def test_node_download_checks_bytes_after_retries(self, run, sleep):
+        failure = subprocess.CalledProcessError(6, "curl")
+        with TemporaryDirectory() as directory:
+            sdk = Path(directory)
+            name, digest = "win-x64/node.lib", hashlib.sha256(b"valid").hexdigest()
+            (sdk / "node.lib").write_bytes(b"wrong")
+            run.side_effect = [failure, None]
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                download(sdk, name, digest)
+            sleep.assert_called_once_with(1)
+            self.assertEqual(run.call_count, 2)
+            run.reset_mock()
+            run.side_effect = failure
+            with self.assertRaises(subprocess.CalledProcessError):
+                download(sdk, name, digest)
+            self.assertEqual(run.call_count, 4)
 
 
 class PublicDocumentationTest(unittest.TestCase):

@@ -16,7 +16,7 @@ else:
     from benchmark_sdk import load_sdk
 
 
-def refresh(data, rows):
+def refresh(data, rows, logs):
     VectorDB = load_sdk().VectorDB
     with TemporaryDirectory() as tmp:
         path = Path(tmp) / 'small.vdb'
@@ -28,10 +28,19 @@ def refresh(data, rows):
             start = time.perf_counter_ns()
             count = reader.refresh().records
             elapsed = time.perf_counter_ns() - start
-            db.close_writer()
             if count != 50100 or reader.search(rows[0], k=1)[0].squared_distance != 0:
                 raise RuntimeError('Refresh failed to expose the new rows')
-            return elapsed
+            # A second refresh of the same indexed session exercises tail
+            # reuse. Time only refresh, leaving the durable write outside.
+            db.add_batch([50101], rows[:1])
+            start = time.perf_counter_ns()
+            count = reader.refresh().records
+            catchup = time.perf_counter_ns() - start
+            db.close_writer()
+            if count != 50101:
+                raise RuntimeError('Catch-up missed a committed row')
+            logs.update(path.read_bytes())
+            return [elapsed / 1e6, catchup / 1e6]
 
 
 def worker(path, data):
@@ -40,16 +49,18 @@ def worker(path, data):
     rows = [values[i:i+96] for i in range(0, len(values), 96)]
     db = VectorDB(path)
     db.create(dimensions=96)
+    logs = hashlib.sha256()
     for i, mode in enumerate(sys.stdin):
         if mode.strip() == 'refresh':
-            elapsed = refresh(data, rows)
+            print(json.dumps(refresh(data, rows, logs)), flush=True)
         else:
             start = time.perf_counter_ns()
             db.add_batch(range(i * 512, (i + 1) * 512), rows)
             elapsed = time.perf_counter_ns() - start
-        print(elapsed / 1e6, flush=True)
+            print(elapsed / 1e6, flush=True)
     db.close_writer()
-    print(hashlib.sha256(path.read_bytes()).hexdigest())
+    logs.update(path.read_bytes())
+    print(logs.hexdigest())
 
 
 def measure(root, mode, tmp, *, equal_inputs=False, rounds=48):
@@ -76,7 +87,7 @@ def measure(root, mode, tmp, *, equal_inputs=False, rounds=48):
                 proc = workers[index]
                 command = 'node' if index == 0 and mode == 'flat' and not equal_inputs else mode
                 print(command, file=proc.stdin, flush=True)
-                pair[index] = float(proc.stdout.readline())
+                pair[index] = json.loads(proc.stdout.readline())
             if i >= 4:
                 pairs.append(pair)
     finally:
@@ -103,5 +114,10 @@ if __name__ == '__main__':
         results = {}
         for name in ('python', 'node', 'flat', 'refresh'):
             with TemporaryDirectory() as directory:
-                results[name] = measure(Path(sys.argv[1]).resolve(), name, Path(directory))
+                pairs = measure(Path(sys.argv[1]).resolve(), name, Path(directory))
+                if name == 'refresh':
+                    for index, phase in enumerate(('refresh', 'catchup')):
+                        results[phase] = [[a[index], b[index]] for a, b in pairs]
+                else:
+                    results[name] = pairs
         print(json.dumps(results))

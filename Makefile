@@ -38,6 +38,7 @@ test-full:
 	cmake --build $(BUILD)/full --parallel 4
 	ctest --test-dir $(BUILD)/full --output-on-failure
 	python3 -B tools/test_performance.py
+	python3 -B tools/test_scale.py
 	python3 -B tools/test_release.py
 
 benchmark-lib: $(BUILD)/libvdb-benchmark.so

@@ -66,7 +66,7 @@ jobs:
           path: prefixes
       - name: Package all four targets
         run: |
-          curl -fsSL --retry 3 https://services.gradle.org/distributions/gradle-8.13-bin.zip -o gradle.zip
+          curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 --max-time 180 --retry-max-time 360 https://services.gradle.org/distributions/gradle-8.13-bin.zip -o gradle.zip
           echo '20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78  gradle.zip' | sha256sum -c -
           unzip -q gradle.zip
           JAVA_HOME="$JAVA_HOME_17_X64" gradle-8.13/bin/gradle -p bindings/java -PsdkInstalls="$PWD/prefixes" \
