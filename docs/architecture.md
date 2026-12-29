@@ -65,11 +65,25 @@ direct search automatically checks for a newer generation. A batch checks
 once and uses the same snapshot for all queries.
 
 Refresh constructs a replacement before switching the reader. For bounded
-HNSW growth, a single locked read verifies the entire old log fingerprint
-and validates every complete new frame. A changed prefix forces full
-validation. After closing the descriptor, the builder releases the local
-database guard and copies the pinned rows and edges into private storage.
-It inserts the new rows in log order. Earlier rows keep their physical
+HNSW growth, the engine holds the read lock while verifying the entire
+old log and validating every complete new frame. On POSIX, validation of
+at least 16 MiB saves the running hash state at a stripe boundary near
+the midpoint. Subsequent incremental checks can read both ranges in
+parallel from the same locked descriptor. The first range must reproduce
+the saved state and the second must reproduce the old fingerprint before
+the builder can reuse any rows. Windows keeps the serial path. A changed
+prefix forces full frame validation under the same lock.
+
+After closing the descriptor the builder releases the local database guard.
+Each generation owns its graph. The first incremental refresh copies the
+pinned rows into aligned storage with room for at most the remaining
+growth allowance or the current row count, whichever is smaller. Later
+builders can reserve unused space at the end. Each reader sees only its
+own row count and its prefix remains immutable. If a build fails after reserving
+space, that range stays unavailable for reuse. A stale builder or a builder that
+runs out of space copies the prefix into a separate allocation.
+
+The builder inserts new rows in log order. Earlier rows keep their physical
 positions and the original graph entry point. Deterministic level sampling
 continues at the old row count. Owned rows whose width is a multiple of
 64 bytes have the same cache-line alignment as a mapped layout.
@@ -89,8 +103,8 @@ base row count divided by 256, rounded down and clamped to 2,048–16,384
 rows. The engine uses the last nondeferred generation as the base. A
 larger change or a cold open uses the persistent cache path, which can
 cost more after deferred updates. The live permutation is never written
-as a canonical graph. Refresh can temporarily hold two graphs and still
-reads the entire old log. A failed refresh leaves the pinned data intact.
+as a canonical graph. Pinned readers can keep multiple graphs alive
+during catch-up. Refresh still reads the entire old log. A failed refresh leaves the pinned data intact.
 The writer syncs the vector log before reporting success.
 
 ## HNSW distance scoring
@@ -140,7 +154,7 @@ per position. The engine resolves row positions to unsigned 64-bit application
 IDs when scoring candidates. Existing sidecars supply the same 32-bit positions
 to the compact graph on reopen.
 
-When refreshing a reordered reader on a native little-endian float host,
+When growth exceeds the incremental allowance on a native little-endian float host,
 the engine reconstructs the old rows in insertion order while fingerprinting
 the log. It checks the result against the prior snapshot before use. A mismatch
 forces full frame validation under the same lock. New frames always undergo

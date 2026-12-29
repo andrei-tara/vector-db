@@ -295,11 +295,15 @@ VdbGraph *vdb_graph_extend_copy(const VdbStore *snapshot, const VdbGraph *old)
         vdb_graph_free(g);
         return NULL;
     }
-    memcpy(data->ids, prefix->ids, n * sizeof(*data->ids));
-    memcpy(data->tags, prefix->tags, n * sizeof(*data->tags));
-    size_t bytes = n * data->dimensions * sizeof(*data->vectors);
-    prepare_vector_copy(data->vectors, bytes);
-    memcpy(data->vectors, prefix->vectors, bytes);
+    /* A shared block already contains the immutable prefix. Never write
+     * through it while older generations may still be searching. */
+    if (data->vectors != prefix->vectors) {
+        memcpy(data->ids, prefix->ids, n * sizeof(*data->ids));
+        memcpy(data->tags, prefix->tags, n * sizeof(*data->tags));
+        size_t bytes = n * data->dimensions * sizeof(*data->vectors);
+        prepare_vector_copy(data->vectors, bytes);
+        memcpy(data->vectors, prefix->vectors, bytes);
+    }
     memcpy(g->nodes, old->nodes, n * sizeof(*g->nodes));
     memcpy(g->base_links, old->base_links, n * BASE_DEGREE * sizeof(*g->base_links));
     if (upper) memcpy(g->upper_links, old->upper_links, (size_t)upper * sizeof(*g->upper_links));

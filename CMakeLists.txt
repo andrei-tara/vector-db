@@ -209,7 +209,13 @@ if(BUILD_TESTING)
         target_compile_definitions(test-writer-sync PRIVATE fsync=test_fsync VDB_VERIFY_WRITER_LOG=1)
         vdb_configure(test-writer-sync)
         add_test(NAME writer-sync COMMAND test-writer-sync)
-        set_tests_properties(writer-sync PROPERTIES TIMEOUT 60)
+        add_executable(test-refresh-validation tests/test_refresh_validation.c
+            "${store_backend}" src/log_hash.c src/platform.c)
+        target_include_directories(test-refresh-validation PRIVATE src)
+        target_link_libraries(test-refresh-validation PRIVATE Threads::Threads)
+        vdb_configure(test-refresh-validation)
+        add_test(NAME refresh-validation COMMAND test-refresh-validation)
+        set_tests_properties(writer-sync refresh-validation PROPERTIES TIMEOUT 60)
     endif()
     add_test(NAME integration
         COMMAND "${CMAKE_COMMAND}" -E env "VECTOR_DB_BIN=$<TARGET_FILE:vector-db>" ${sdk_test_env}

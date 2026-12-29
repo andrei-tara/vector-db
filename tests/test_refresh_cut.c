@@ -58,8 +58,10 @@ bool test_refresh_cut(const char *path)
     racing_id = 3;
     if (!append_point(2) || vdb_sdk_refresh(reader) != VDB_OK ||
         !view(reader, 2) || !view(peer, 1)) goto failed;
+    uintptr_t rows = (uintptr_t)vdb_store_data(reader->snapshot->store)->vectors;
     action = NORMAL;
-    if (vdb_sdk_refresh(reader) != VDB_OK || !view(reader, 3)) goto failed;
+    if (vdb_sdk_refresh(reader) != VDB_OK || !view(reader, 3) ||
+        rows != (uintptr_t)vdb_store_data(reader->snapshot->store)->vectors) goto failed;
 
     action = REFUSE;
     racing_id = 5;

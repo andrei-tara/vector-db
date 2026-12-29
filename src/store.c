@@ -2,6 +2,7 @@
 #include "store_file.h"
 #include "encoding.h"
 #include "log_hash.h"
+#include "platform.h"
 
 #include <float.h>
 #include <math.h>
@@ -46,12 +47,33 @@ typedef struct {
 #endif
 } Crc32;
 
+/* A builder may reserve unpublished rows at the end of a private buffer.
+ * Snapshots own their counts independently. Never recycle a reserved range,
+ * even if decoding, graph construction or adoption fails. */
+typedef struct {
+    size_t references, used;
+} RowBlock;
+
+#ifdef _WIN32
+#include <windows.h>
+static SRWLOCK rows_lock = SRWLOCK_INIT;
+static void lock_rows(void) { AcquireSRWLockExclusive(&rows_lock); }
+static void unlock_rows(void) { ReleaseSRWLockExclusive(&rows_lock); }
+#else
+#include <pthread.h>
+static pthread_mutex_t rows_lock = PTHREAD_MUTEX_INITIALIZER;
+static void lock_rows(void) { pthread_mutex_lock(&rows_lock); }
+static void unlock_rows(void) { pthread_mutex_unlock(&rows_lock); }
+#endif
+
 struct VdbStore {
     VdbData data;
     Crc32 crc32;
     VdbFile fd;
     size_t capacity;
     void *vector_buffer;
+    RowBlock *rows;
+    VdbLogHash midpoint;
     void *layout_map;
     size_t layout_length;
     int64_t end;
@@ -232,6 +254,37 @@ static bool reserve_rows(VdbStore *store, size_t capacity)
     return true;
 }
 
+/* Only verified growth takes this path. The previous snapshot pins the
+ * arrays until the new reference is acquired. A stale branch, a mapped
+ * layout or a full block needs a fresh, independently owned allocation. */
+static bool reserve_growth(VdbStore *store, const VdbStore *old, size_t count, size_t limit)
+{
+    if (old->rows && count <= old->capacity) {
+        lock_rows();
+        if (old->rows->used == old->data.count) {
+            store->rows = old->rows;
+            store->rows->used = count;
+            ++store->rows->references;
+        }
+        unlock_rows();
+        if (store->rows) {
+            store->data = old->data;
+            store->capacity = old->capacity;
+            store->vector_buffer = old->vector_buffer;
+            return true;
+        }
+    }
+
+    size_t spare = limit - (count - old->data.count);
+    if (spare > count) spare = count;
+    if (spare && spare <= SIZE_MAX - count && reserve_rows(store, count + spare)) {
+        store->rows = malloc(sizeof(*store->rows));
+        if (store->rows) *store->rows = (RowBlock){.references = 1, .used = count};
+        return true;
+    }
+    return reserve_rows(store, count);
+}
+
 static size_t frame_size(const VdbStore *store)
 {
     return FRAME_OVERHEAD + 4 * store->data.dimensions;
@@ -355,8 +408,7 @@ static bool load_rows(VdbStore *store, size_t count, VdbLogHash *fingerprint,
     return true;
 }
 
-static bool verify_prefix(const VdbStore *snapshot, VdbFile file, uint64_t *legacy,
-                          int64_t prefix_end, uint64_t prefix_hash, VdbLogHash *continuation);
+static bool verify_growth(const VdbStore *previous, VdbStore *store, VdbLogHash *hash);
 
 static bool read_database(VdbStore *store, bool fingerprint, VdbGrowth *growth)
 {
@@ -402,9 +454,9 @@ static bool read_database(VdbStore *store, bool fingerprint, VdbGrowth *growth)
                      previous->data.dimensions == store->data.dimensions &&
                      previous->data.count == store->prefix_rows;
         if (reuse && count <= UINT32_MAX && count - store->prefix_rows <= growth->limit) {
-            /* Hash the entire old log under this lock. The pinned rows and
-             * edges can be copied later, without holding up the writer. */
-            if (verify_prefix(previous, store->fd, NULL, 0, 0, &hash)) {
+            /* Reserve the tail only after checking every old byte under lock. */
+            if (verify_growth(previous, store, &hash)) {
+                if (!reserve_growth(store, previous, (size_t)count, growth->limit)) return false;
                 store->data.count = store->prefix_rows;
                 store->end = previous->end;
                 growth->inherited = true;
@@ -583,36 +635,74 @@ static bool snapshot_length_matches(const VdbStore *snapshot, VdbFile file)
            (uint64_t)(length - snapshot->end) < frame_size(snapshot);
 }
 
-static bool verify_prefix(const VdbStore *snapshot, VdbFile file, uint64_t *legacy,
-                          int64_t prefix_end, uint64_t prefix_hash, VdbLogHash *continuation)
+typedef struct {
+    VdbFile fd;
+    VdbLogHash hash;
+    uint64_t end;
+    uint64_t *legacy;
+} LogRange;
+
+static bool read_range(void *arg)
 {
+    LogRange *r = arg;
     unsigned char bytes[256 * 1024];
-    VdbLogHash hash = vdb_log_hash_start();
-    uint64_t fnv = VDB_FNV_OFFSET;
-    for (int64_t offset = 0; offset < snapshot->end;) {
-        int64_t remaining = (offset < prefix_end ? prefix_end : snapshot->end) - offset;
-        size_t count = remaining < (int64_t)sizeof(bytes) ? (size_t)remaining : sizeof(bytes);
-        if (!vdb_file_read_at(file, bytes, count, offset)) {
-            return false;
-        }
-        vdb_log_hash_update(&hash, bytes, count);
-        if (legacy != NULL) {
-            fnv = vdb_digest(fnv, bytes, count);
-        }
-        offset += (int64_t)count;
-        if (offset == prefix_end && vdb_log_hash_value(&hash) != prefix_hash) return false;
+    while (r->hash.size < r->end) {
+        uint64_t remaining = r->end - r->hash.size;
+        size_t count = remaining < sizeof(bytes) ? (size_t)remaining : sizeof(bytes);
+        if (!vdb_file_read_at(r->fd, bytes, count, (int64_t)r->hash.size)) return false;
+        vdb_log_hash_update(&r->hash, bytes, count);
+        if (r->legacy) *r->legacy = vdb_digest(*r->legacy, bytes, count);
     }
-    if (legacy != NULL) {
-        *legacy = fnv;
-    }
-    if (continuation) *continuation = hash;
-    return vdb_log_hash_value(&hash) == snapshot->fingerprint;
+    return true;
 }
 
 static bool verify_log(const VdbStore *snapshot, VdbFile file, uint64_t *legacy,
                        int64_t prefix_end, uint64_t prefix_hash)
 {
-    return verify_prefix(snapshot, file, legacy, prefix_end, prefix_hash, NULL);
+    LogRange r = {.fd = file, .hash = vdb_log_hash_start(), .legacy = legacy};
+    if (legacy) *legacy = VDB_FNV_OFFSET;
+    if (prefix_end) {
+        r.end = (uint64_t)prefix_end;
+        if (!read_range(&r) || vdb_log_hash_value(&r.hash) != prefix_hash) return false;
+    }
+    r.end = (uint64_t)snapshot->end;
+    return read_range(&r) && vdb_log_hash_value(&r.hash) == snapshot->fingerprint;
+}
+
+/* Keep the hash state at a complete stripe near the midpoint. POSIX pread
+ * lets both ranges use the locked descriptor without a shared seek offset.
+ * The suffix is speculative until every lane at the split matches. The two
+ * checks together reproduce the serial fingerprint, including its tail. */
+static bool verify_growth(const VdbStore *previous, VdbStore *store, VdbLogHash *hash)
+{
+    uint64_t end = (uint64_t)previous->end;
+    LogRange first = {.fd = store->fd, .hash = vdb_log_hash_start(), .end = end};
+#ifndef _WIN32
+    if (previous->midpoint.size) {
+        first.end = previous->midpoint.size;
+        LogRange second = {.fd = store->fd, .hash = previous->midpoint, .end = end};
+        if (!vdb_run_parallel(read_range, &first, read_range, &second) ||
+            memcmp(first.hash.lanes, previous->midpoint.lanes, sizeof(first.hash.lanes)) ||
+            vdb_log_hash_value(&second.hash) != previous->fingerprint) return false;
+        store->midpoint = first.hash;
+        *hash = second.hash;
+        return true;
+    }
+    /* Seed a split during the first verification, including layout open.
+     * Small databases stay serial to avoid paying for a helper thread. */
+    if (end >= 16 * 1024 * 1024) {
+        first.end = end / (2 * VDB_LOG_HASH_STRIPE) * VDB_LOG_HASH_STRIPE;
+        if (!read_range(&first)) return false;
+        store->midpoint = first.hash;
+        first.end = end;
+    }
+#endif
+    if (!read_range(&first) || vdb_log_hash_value(&first.hash) != previous->fingerprint) {
+        store->midpoint = (VdbLogHash){0};
+        return false;
+    }
+    *hash = first.hash;
+    return true;
 }
 
 /* The database read lock covers both identity and content checks. Windows
@@ -715,7 +805,8 @@ bool vdb_store_layout_is_mapped(const VdbStore *snapshot)
 
 bool vdb_store_validate_layout(VdbStore *snapshot)
 {
-    bool current = verify_log(snapshot, snapshot->fd, NULL, 0, 0);
+    VdbLogHash hash;
+    bool current = verify_growth(snapshot, snapshot, &hash);
     if (current) (void)vdb_file_stamp(snapshot->fd, &snapshot->stamp);
     bool closed = vdb_file_close(snapshot->fd);
     snapshot->fd = VDB_FILE_INVALID;
@@ -855,6 +946,16 @@ void vdb_store_close(VdbStore *store)
         vdb_file_close(store->fd);
     }
     free(store->slots);
+    if (store->rows) {
+        lock_rows();
+        bool last = --store->rows->references == 0;
+        unlock_rows();
+        if (!last) {
+            free(store);
+            return;
+        }
+        free(store->rows);
+    }
     if (!store->mapped_ids) free(store->data.ids);
     if (store->layout_map != NULL) {
         vdb_file_unmap(store->layout_map, store->layout_length);

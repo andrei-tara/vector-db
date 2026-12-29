@@ -7,6 +7,7 @@ import hashlib
 import itertools
 import json
 import os
+import resource
 from pathlib import Path
 import subprocess
 import sys
@@ -29,7 +30,13 @@ ROUNDS = 12
 
 def worker(size, arm):
     from vector_db import VectorDB
+    # The optional extra physical core belongs only to the controller
+    # and its validation helper. Use the same mask for every engine.
+    allowed = os.sched_getaffinity(0)
     pin(REFRESH)
+    controllers = {REFRESH, REFRESH+1} & allowed
+    os.sched_setaffinity(0, controllers)
+    check(os.sched_getaffinity(0) == controllers, "controller affinity")
     q, truth, extra = inputs(size)
     n = size * 1_000_000
     source, path = files(size, arm)
@@ -160,6 +167,9 @@ def worker(size, arm):
             elapsed = max(r[1] for r in runs) - min(r[0] for r in runs)
             times = [t for r in runs for t in r[2]]
             if live:
+                # Kernel process high-water mark, including any transient
+                # third generation during catch-up. Sample outside timing.
+                stats["peak_rss_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
                 switch = clock()
                 if is_faiss:
                     active = index
@@ -174,7 +184,8 @@ def worker(size, arm):
 
         pool = stack.enter_context(ThreadPoolExecutor(len(CPUS)+1))
         send(event="ready", arm=arm, native=digest(lib), audit={t: audit(t, 0) for t in widths},
-             faiss=faiss.__version__ if is_faiss else None)
+             faiss=faiss.__version__ if is_faiss else None, controllers=sorted(controllers),
+             initial_rss_peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
         current = 0
         gc.disable()
         for line in sys.stdin:
@@ -202,6 +213,8 @@ def worker(size, arm):
 
 def run(size):
     cpus = [*CPUS, WRITER, REFRESH]
+    if REFRESH+1 in os.sched_getaffinity(0):
+        cpus.append(REFRESH+1)
     check(size in (1, 10) and os.sched_getaffinity(0) == set(cpus), "taskset or scale")
     siblings = [Path(f"/sys/devices/system/cpu/cpu{i}/topology/thread_siblings_list").read_text().strip()
                 for i in cpus]
