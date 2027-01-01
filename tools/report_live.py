@@ -14,6 +14,7 @@ else:
 ARMS, check, load = mixed.ARMS, mixed.check, mixed.load
 GOALS = (31, 63, 95, 127, 2046, 2048)
 ROUNDS = 12
+BASELINES = ("v0.1.8", "v0.1.9", "v0.1.10")
 
 
 def audit(size, records, libraries, repeat=None, *,
@@ -150,14 +151,14 @@ def report(directory, *, baseline_tag="v0.1.8"):
     libraries = engine_hashes(directory)
     post = load(directory / "reopen.jsonl")
     check(len(post) == 12, "missing reopen measurements")
-    check(baseline_tag in ("v0.1.8", "v0.1.9"), "unknown baseline")
-    dual = baseline_tag == "v0.1.9"
+    check(baseline_tag in BASELINES, "unknown baseline")
+    dual = baseline_tag != "v0.1.8"
     names = (baseline_tag, *mixed.NAMES[1:])
     memory = []
     if dual:
-        reference = mixed.ROOT / "results/v0.1.9/linux-x64-live"
-        check(libraries[0] == engine_hashes(reference)[1], "unexpected v0.1.9 baseline")
-        check(post == load(reference / "reopen.jsonl"), "changed replay from v0.1.9")
+        reference = mixed.ROOT / "results" / baseline_tag / "linux-x64-live"
+        check(libraries[0] == engine_hashes(reference)[1], f"unexpected {baseline_tag} baseline")
+        check(post == load(reference / "reopen.jsonl"), f"changed replay from {baseline_tag}")
     else:
         control = directory / "aligned"
         baseline = engine_hashes(control)
@@ -235,7 +236,7 @@ def report(directory, *, baseline_tag="v0.1.8"):
             "10M follow-up at four readers and 95% recall",
             units + " Fresh copies reached the same 96 additions before timing. "
             "The last column shows maximum full CPU pressure in engine order. "
-            "Paired changes compare the candidate with v0.1.9.",
+            f"Paired changes compare the candidate with {baseline_tag}.",
             ["Pairs", *names, "QPS change", "p95 change", "p99 change", "Max pressure"], focused))
     else:
         supplement.append(table(
@@ -280,6 +281,6 @@ def report(directory, *, baseline_tag="v0.1.8"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--baseline", choices=("v0.1.8", "v0.1.9"), default="v0.1.8")
+    parser.add_argument("--baseline", choices=BASELINES, default="v0.1.8")
     args = parser.parse_args()
     print(report(args.directory, baseline_tag=args.baseline))

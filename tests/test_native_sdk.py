@@ -541,6 +541,32 @@ with open(sys.argv[1], 'rb+') as f:
             with self.subTest(dimensions=dimensions):
                 self.assertEqual(searches(dimensions), expected)
 
+    def test_shortlist_ambiguous_insertions(self):
+        # The second coordinate orders near ties that round to the same float.
+        # Include ties resolved by ID and squared distances that overflow float.
+        rng = Random(111)
+        ids = list(range(131))
+        rng.shuffle(ids)
+        for dimensions in (96, 256):
+            with self.subTest(dimensions=dimensions):
+                path = self.path.with_name(f"bounds-{dimensions}.vdb")
+                with VectorDB.open(path, dimensions=dimensions) as db:
+                    rows = [[float(i % 3), (i % 7) / 65536] + [0] * (dimensions - 2)
+                            for i in ids]
+                    db.add_batch(ids, rows)
+                    with db.read_session() as exact:
+                        for ef in (31, 32, 33, 63, 64, 95, 96, 97, 131):
+                            with db.read_session(ef=ef, reorder_graph=True) as reader:
+                                for x in (1.5, 1e20):
+                                    q = [x] + [0] * (dimensions - 1)
+                                    # HNSW can miss rows when ef is below the row count.
+                                    hits = reader.search(q, k=ef)
+                                    self.assertTrue(hits)
+                                    self.assertEqual(hits, sorted(
+                                        hits, key=lambda h: (h.squared_distance, h.id)))
+                                    if ef == len(ids):
+                                        self.assertEqual(hits, exact.search(q, k=ef))
+
     def test_graph_distance_reduction_covers_all_lanes(self):
         # Each run puts a different coordinate in the leading SIMD block.
         # The other blocks carry smaller contributions and change the order.

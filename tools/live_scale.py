@@ -16,8 +16,9 @@ from time import perf_counter_ns as clock, sleep
 
 import numpy as np
 
+from benchmark_sdk import verify_linux_engine
 from check_mixed_reopen import expanded_truth
-from mixed_scale import (ARMS, DTYPE, REFERENCE, WRITER, digest, files, inputs, limits,
+from mixed_scale import (ARMS, DTYPE, REFERENCE, WRITER, files, inputs, limits,
                          quotas, reopen, snapshot, validate_copy)
 from scale_readers import CG, CPUS, LIBC, check, cookie, pin, send
 
@@ -48,6 +49,7 @@ def worker(size, arm):
     lib = Path(build, "python/vector_db/libvector_db.so.1")
     check(db._native and lib.resolve().is_relative_to(Path(build).resolve()) and
           Path(db._native.__file__).resolve().parent == lib.resolve().parent, "wrong SDK")
+    engine = verify_linux_engine(lib)
     ref = next(row for row in map(json.loads, (REFERENCE / f"{size}m.jsonl").read_text().splitlines())
                if row["event"] == "calibrated" and row["arm"] == ("faiss" if is_faiss else "new"))
     widths = {int(k): v["ef"] for k, v in ref["settings"].items()}
@@ -183,7 +185,7 @@ def worker(size, arm):
                         **stats)
 
         pool = stack.enter_context(ThreadPoolExecutor(len(CPUS)+1))
-        send(event="ready", arm=arm, native=digest(lib), audit={t: audit(t, 0) for t in widths},
+        send(event="ready", arm=arm, native=engine, audit={t: audit(t, 0) for t in widths},
              faiss=faiss.__version__ if is_faiss else None, controllers=sorted(controllers),
              initial_rss_peak=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
         current = 0

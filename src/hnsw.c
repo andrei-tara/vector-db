@@ -416,15 +416,30 @@ static void shortlist_insert(Shortlist *list, ShortCandidate hit, size_t ef,
     if (list->count == ef && !short_closer(hit, list->items[ef - 1], order)) {
         return;
     }
-    size_t lo = 0, hi = list->count;
-    while (lo < hi) {
-        size_t mid = lo + (hi - lo) / 2;
-        ShortCandidate pivot = list->items[mid];
-        bool before = hit.bounds.upper < pivot.bounds.lower;
-        bool after = pivot.bounds.upper < hit.bounds.lower;
-        if (!(before | after)) before = short_closer(hit, pivot, order);
-        hi = before ? mid : hi;
-        lo = before ? lo : mid + 1;
+    /* Find an upper bound on the insertion position with one comparison
+     * per probe. A disjoint earlier hit rules out the probe and everything
+     * after it. On overlap, stepping right can only overestimate the rank.
+     * Each step halves the remaining span, even if bounds overlap. */
+    size_t lo = 0, span = list->count;
+    while (span != 0) {
+        size_t step = (span + 1) / 2;
+        size_t probe = lo + step;
+        lo = hit.bounds.upper < list->items[probe - 1].bounds.lower ? lo : probe;
+        span -= step;
+    }
+    /* A strictly closer predecessor certifies the position. Otherwise
+     * search the prefix in exact order, including ties and overflow. */
+    if (lo != 0 && !(list->items[lo - 1].bounds.upper < hit.bounds.lower)) {
+        size_t hi = lo;
+        lo = 0;
+        while (lo < hi) {
+            size_t mid = lo + (hi - lo) / 2;
+            if (short_closer(hit, list->items[mid], order)) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
     }
     if (list->count < ef) {
         ++list->count;

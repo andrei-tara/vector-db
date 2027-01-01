@@ -7,16 +7,37 @@ from tempfile import TemporaryDirectory
 import unittest
 
 if __package__:
-    from .benchmark_sdk import sdk_name
+    from .benchmark_sdk import sdk_name, verify_linux_engine
     from .bench_wide import assess, PAIRS
     from .check_performance import check, regression
 else:
-    from benchmark_sdk import sdk_name
+    from benchmark_sdk import sdk_name, verify_linux_engine
     from bench_wide import assess, PAIRS
     from check_performance import check, regression
 
 
 class BenchmarkSdkTest(unittest.TestCase):
+    def test_loaded_engine_matches_package(self):
+        with TemporaryDirectory() as tmp:
+            maps = Path(tmp) / 'maps'
+            files = []
+            for name in ('build tree', 'sdk', 'other'):
+                directory = Path(tmp) / name
+                directory.mkdir()
+                lib = directory / 'libvector_db.so.1'
+                lib.write_bytes(b'wrong' if name == 'other' else b'expected')
+                files.append(lib)
+            actual, package, other = files
+            def entry(path):
+                return f'1000-2000 r-xp 0 00:00 1 {path}\n'
+
+            maps.write_text(entry(actual) * 2)
+            self.assertEqual(len(verify_linux_engine(package, maps)), 64)
+            for contents in ('', entry(other), entry(actual) + entry(other)):
+                maps.write_text(contents)
+                with self.assertRaises(RuntimeError):
+                    verify_linux_engine(package, maps)
+
     def test_historical_and_current_builds(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
