@@ -12,26 +12,32 @@ Check [delivery status](package-delivery.md) before choosing an archive, or [bui
 
 | Client | Installation |
 | --- | --- |
-| Python 3.10+ | `python -m pip install vector-db-py==0.1.10` |
-| Node.js 18+ | `npm install @andrei-tara/vector-db@0.1.10` |
-| Java 17+ | `implementation("io.github.andrei-tara:vector-db:0.1.10")` with `mavenCentral()` |
+| Python 3.10+ | `python -m pip install vector-db-py==0.1.11` |
+| Node.js 18+ | `npm install @andrei-tara/vector-db@0.1.11` |
+| Java 17+ | `implementation("io.github.andrei-tara:vector-db:0.1.11")` with `mavenCentral()` |
 
 **Migrating from v0.1.3.** Update Python imports to `from vector_db import VectorDB`
 and Node.js imports to `require("@andrei-tara/vector-db")`. Replace the Java dependency
 in your build file and keep the existing `io.github.andrei_tara.vectordb` imports.
 The CLI command stays `vector-db`.
 
-Python 3.10 uses the ctypes adapter. On compatible CPython 3.11+ installations, pip selects the native extension. Both ship the same 0.1.10 engine. See the [Python quickstart](quickstart.md#python) for an unpinned installation.
+Python 3.10 uses the ctypes adapter. On compatible CPython 3.11+ installations, pip selects the native extension. Both ship the same 0.1.11 engine. See the [Python quickstart](quickstart.md#python) for an unpinned installation.
 The Java dependency includes the native engines and resolves JNA transitively.
-See the [Maven XML and Gradle examples](https://github.com/andrei-tara/vector-db/blob/v0.1.10/bindings/java/README.md#install-from-maven-central).
+See the [Maven XML and Gradle examples](https://github.com/andrei-tara/vector-db/blob/v0.1.11/bindings/java/README.md#install-from-maven-central).
 
 ## Install SDK archives offline
 
 Install the universal Python wheel or Node.js tarball to use the same archive across Windows x64, macOS, Linux x64, and Linux ARM64. See the [offline Python](quickstart.md#offline-python-installation) and [offline Node.js](quickstart.md#offline-nodejs-installation) instructions. For a platform-specific Node.js build, append its target to the import name, for example `require("@andrei-tara/vector-db-macos-universal")`. Both package formats contain the C engine and Blink-8M.
 
-For Java, use the [standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.10) or [build a local Maven package](../bindings/java/README.md).
+For Java, use the [standalone JAR](https://github.com/andrei-tara/vector-db/releases/tag/v0.1.11) or [build a local Maven package](../bindings/java/README.md).
 
 See the [API reference links](README.md#api-reference) for Python, TypeScript, and C signatures.
+
+## Changes in 0.1.11
+
+HNSW search uses distance bounds to find a candidate's place in the shortlist with fewer comparisons. It resolves overlapping bounds with the existing exact ordering. The C ABI, SDK interfaces, database format, refresh validation and durable write policy are unchanged.
+
+See the [release notes](v0.1.11.md), [mixed search results](../results/v0.1.11/linux-x64-sdk/README.md) and [DEEP benchmarks](../results/v0.1.11/linux-x64-live/README.md).
 
 ## Changes in 0.1.10
 
@@ -444,8 +450,8 @@ For a smaller SDK archive, pass a single target and its CMake install prefix.
 cmake --install build --config Release --prefix build/staged-sdk
 python3 tools/package_sdks.py macos-universal build/staged-sdk build/sdk-packages
 python3 tools/verify_sdk_packages.py \
-  build/sdk-packages/vector_db_py-0.1.10-cp311-abi3-macosx_11_0_universal2.whl \
-  build/sdk-packages/andrei-tara-vector-db-macos-universal-0.1.10.tgz
+  build/sdk-packages/vector_db_py-0.1.11-cp311-abi3-macosx_11_0_universal2.whl \
+  build/sdk-packages/andrei-tara-vector-db-macos-universal-0.1.11.tgz
 ```
 
 The archive builder uses Python 3.11 or newer and npm. The verification
@@ -459,7 +465,7 @@ Follow the [release checklist](package-delivery.md#release-checklist) before pub
 ```sh
 python3 tools/package_sdks.py registry build/sdk-installs build/registry
 python3 -m twine check --strict build/registry/*.whl
-npm publish --dry-run --access public build/registry/andrei-tara-vector-db-0.1.10.tgz
+npm publish --dry-run --access public build/registry/andrei-tara-vector-db-0.1.11.tgz
 ```
 
 The registry command requires all four CPython extensions and an empty output directory.

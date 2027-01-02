@@ -1,6 +1,6 @@
 # Performance roadmap
 
-## v0.1.11 search candidate
+## v0.1.11 HNSW search
 
 With one Python snapshot reader at ef=96 and a concurrent writer syncing
 eight rows at a time, [paired sustained search](../results/v0.1.11/linux-x64-sdk/README.md)

@@ -39,11 +39,13 @@ Use Vector DB to search UTF-8 documents or precomputed vectors on the local file
 
 ## Development and benchmarks
 
-- [v0.1.10 incremental refresh measurements](../results/v0.1.10/linux-x64-live/README.md) and [verification steps](refresh-validation.md)
+- [v0.1.11 search and refresh measurements](../results/v0.1.11/linux-x64-live/README.md), [mixed search results](../results/v0.1.11/linux-x64-sdk/README.md) and [verification steps](refresh-validation.md)
+- [v0.1.10 incremental refresh measurements](../results/v0.1.10/linux-x64-live/README.md) and [verification steps](https://github.com/andrei-tara/vector-db/blob/v0.1.10/docs/refresh-validation.md)
 
 - [v0.1.9 live refresh results](../results/v0.1.9/linux-x64-live/README.md) and [reproduction steps](live-validation.md)
 - [v0.1.9 development baseline](../results/v0.1.9/linux-x64-mixed/README.md) and [mixed benchmark replay](mixed-validation.md)
-- [Current v0.1.10 changes and upgrade notes](v0.1.10.md)
+- [Current v0.1.11 changes and upgrade notes](v0.1.11.md)
+- [v0.1.10 changes and upgrade notes](v0.1.10.md)
 - [v0.1.9 changes and upgrade notes](v0.1.9.md)
 - [v0.1.8 changes and release checklist](v0.1.8.md)
 - [v0.1.7 changes and release checklist](v0.1.7.md)
