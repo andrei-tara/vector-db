@@ -188,6 +188,19 @@ class PerformanceTest(unittest.TestCase):
                 self.assertEqual(Path(error.exception.filename), self.path / file)
                 copyfile(src / file, self.path / file)
             self.assertFalse(check(self.path, 96, 'release'))
+            path = self.path / 'sustained.jsonl'
+            records = list(map(json.loads, path.read_text().splitlines()))
+            for row in records[1:]:
+                if row['ef'] == 96:
+                    row['candidate']['inserts'] = 16
+            path.write_text(''.join(json.dumps(row) + '\n' for row in records))
+            self.assertTrue(check(self.path, 96, 'release'))
+
+    def test_recorded_release_profile(self):
+        directory = Path(__file__).resolve().parents[1] / "results/v0.1.11/linux-x64-sdk"
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertFalse(check(directory, 96, "release"))
+        self.assertEqual(output.getvalue(), (directory / "comparison.md").read_text())
 
     def test_small_reproducible_release_regression(self):
         with redirect_stdout(io.StringIO()):

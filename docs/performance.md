@@ -1,5 +1,22 @@
 # Performance roadmap
 
+## v0.1.11 search candidate
+
+With one Python snapshot reader at ef=96 and a concurrent writer syncing
+eight rows at a time, [paired sustained search](../results/v0.1.11/linux-x64-sdk/README.md)
+improved 2.94% over v0.1.10 and 5.71% over v0.1.9. The test checks both
+worker orders and verifies the loaded engine for each worker.
+
+The [DEEP1M and DEEP10M comparison](../results/v0.1.11/linux-x64-live/README.md)
+measured queries during live refresh and after all readers adopted the
+new generation. At eight readers and 99% recall, paired throughput after
+adoption increased 2.73% on 1M and 2.60% on 10M relative to v0.1.10.
+Peak worker RSS was within 0.001 GiB of v0.1.10 on both scales. Individual
+live write and refresh times varied. The [full results](../results/v0.1.11/linux-x64-live/report.md)
+show all reader counts, comparisons with Faiss and follow-up runs. See
+the [reproduction steps](refresh-validation.md) and
+[guest fault checks](../results/v0.1.11/recovery/README.md).
+
 ## v0.1.10 incremental refresh
 
 The [incremental refresh candidate](../results/v0.1.10/linux-x64-live/README.md)
@@ -7,7 +24,7 @@ reduced peak worker RSS by 38.35% on DEEP1M and 32.82% on DEEP10M
 relative to v0.1.9. Median time to catch up with a racing append fell by
 48.61% and 55.08%, respectively. The [full tables](../results/v0.1.10/linux-x64-live/report.md)
 include search latency variation, comparisons with Faiss and follow-up
-measurements. See the [reproduction steps](refresh-validation.md)
+measurements. See the [v0.1.10 reproduction steps](https://github.com/andrei-tara/vector-db/blob/v0.1.10/docs/refresh-validation.md)
 and [guest recovery checks](../results/v0.1.10/recovery/README.md).
 
 ## v0.1.9 live refresh

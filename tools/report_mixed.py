@@ -23,19 +23,23 @@ def valid_hash(value):
     return bool(re.fullmatch("[0-9a-f]{64}", value))
 
 
-def verify_environment(size, start, end, ready, cpu_count):
-    check(start["event"] == "start" and end["event"] == "complete"
-          and start["size"] == end["size"] == size, "invalid run boundaries")
-    check(start["core_group"] is True and len(start["cpus"]) == len(start["siblings"]) == cpu_count,
-          "reader and writer isolation")
+def verify_cores(cpus, topology):
     seen = set()
-    for cpu, siblings in zip(start["cpus"], start["siblings"]):
+    for cpu, siblings in zip(cpus, topology, strict=True):
         group = set()
         for part in siblings.split(","):
             a, b = int(part.split("-")[0]), int(part.split("-")[-1])
             group.update(range(a, b+1))
         check(cpu in group and group.isdisjoint(seen), "physical core overlap")
         seen.update(group)
+
+
+def verify_environment(size, start, end, ready, cpu_count):
+    check(start["event"] == "start" and end["event"] == "complete"
+          and start["size"] == end["size"] == size, "invalid run boundaries")
+    check(start["core_group"] is True and len(start["cpus"]) == len(start["siblings"]) == cpu_count,
+          "reader and writer isolation")
+    verify_cores(start["cpus"], start["siblings"])
     check(start["limits"] == {"memory.min": 8 << 30, "memory.max": 96 << 30, "memory.swap.max": 0}
           and end["memory_hits"] == end["swap"] == 0 and 0 < end["peak_bytes"] <= 96 << 30,
           "memory limits")

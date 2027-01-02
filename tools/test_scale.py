@@ -7,11 +7,13 @@ import tempfile
 import unittest
 
 if __package__:
+    from . import report_ef96 as sustained
     from . import report_live as live
     from . import report_mixed as mixed
     from .report_scale import (ARMS, READERS, TARGETS, TRIALS, engine_hashes, paired,
                                read_runs, report, verify_recovery)
 else:
+    import report_ef96 as sustained
     import report_live as live
     import report_mixed as mixed
     from report_scale import (ARMS, READERS, TARGETS, TRIALS, engine_hashes, paired,
@@ -325,11 +327,14 @@ class LiveEvidenceTest(unittest.TestCase):
 
 
 class IncrementalRefreshTest(unittest.TestCase):
+    baseline = "v0.1.9"
+    extra_evidence = ()
     directory = Path(__file__).resolve().parents[1] / "results/v0.1.10/linux-x64-live"
 
     def test_evidence(self):
         expected = {"1m.jsonl", "10m.jsonl", "focus.jsonl", "build.sha256", "reopen.jsonl",
                     *(f"repeat-{i}.jsonl" for i in range(6))}
+        expected.update(self.extra_evidence)
         for directory, names in [(self.directory, expected),
                                  (self.directory.parent / "recovery", {"recovery.jsonl", "build.sha256"})]:
             for line in (directory / "evidence.sha256").read_text().splitlines():
@@ -337,7 +342,7 @@ class IncrementalRefreshTest(unittest.TestCase):
                 names.remove(name)
                 self.assertEqual(hashlib.sha256((directory / name).read_bytes()).hexdigest(), digest)
             self.assertFalse(names)
-        self.assertEqual(live.report(self.directory, baseline_tag="v0.1.9") + "\n",
+        self.assertEqual(live.report(self.directory, baseline_tag=self.baseline) + "\n",
                          (self.directory / "report.md").read_text())
 
     def test_same_builds_survive_guest_faults(self):
@@ -360,6 +365,52 @@ class IncrementalRefreshTest(unittest.TestCase):
                 bad = rows.copy()
                 bad[index] = {**rows[index], **changes}
                 live.audit(1, bad, libraries, dual=True)
+
+
+class ShortlistRefreshTest(IncrementalRefreshTest):
+    baseline = "v0.1.10"
+    extra_evidence = tuple(f"latency-{i}.jsonl" for i in range(12))
+    directory = IncrementalRefreshTest.directory.parents[1] / "v0.1.11/linux-x64-live"
+
+    def test_latency_rejects_incomplete_or_misordered_runs(self):
+        records = live.load(self.directory / "latency-0.jsonl")
+        libraries = engine_hashes(self.directory)
+        for bad, trial in [(records[:-1], 0), (records, 1), (records, 12)]:
+            with self.assertRaises(ValueError):
+                live.audit(1, bad, libraries, repeat=trial, dual=True, focus=True)
+
+    def test_sustained_evidence(self):
+        d = self.directory.parent / "linux-x64-sdk"
+        expected = {f"{tag}-{order}.jsonl" for tag in ("current", "prior")
+                    for order in ("forward", "reverse")}
+        expected.update(("mixed.jsonl", "sustained.jsonl", "batch.json", "extended/batch.json",
+                         "extended/java.jsonl", "extended/node.jsonl"))
+        for line in (d / "evidence.sha256").read_text().splitlines():
+            digest, name = line.split()
+            expected.remove(name)
+            self.assertEqual(hashlib.sha256((d / name).read_bytes()).hexdigest(), digest)
+        self.assertFalse(expected)
+        self.assertEqual(sustained.report(d) + "\n", (d / "ef96.md").read_text())
+        reference = mixed.load(d / "current-forward.jsonl")[0]
+        for name in ("mixed.jsonl", "sustained.jsonl"):
+            header = mixed.load(d / name)[0]
+            for key in ("engines", "audit", "private_core_group"):
+                self.assertEqual(header[key], reference[key])
+            mixed.verify_cores(header["cores"], header["siblings"])
+
+    def test_sustained_wrong_build_and_workload(self):
+        d = self.directory.parent / "linux-x64-sdk"
+        header, *rows = mixed.load(d / "current-forward.jsonl")
+        for overrides in ({"engines": header["engines"][::-1]}, {"private_core_group": False},
+                          {"siblings": ["0-31", "0-31"]}):
+            with self.assertRaises(ValueError):
+                sustained.series([dict(header, **overrides), *rows], header["engines"],
+                                 header["cores"], header["audit"])
+        for override in ({"ef": 34}, {"mode": "warm"}, {"round": 1},
+                         {"candidate": dict(rows[0]["candidate"], inserts=0)}):
+            with self.assertRaises(ValueError):
+                sustained.series([header, dict(rows[0], **override), *rows[1:]], header["engines"],
+                                 header["cores"], header["audit"])
 
 
 if __name__ == "__main__":

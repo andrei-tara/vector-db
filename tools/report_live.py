@@ -18,16 +18,22 @@ BASELINES = ("v0.1.8", "v0.1.9", "v0.1.10")
 
 
 def audit(size, records, libraries, repeat=None, *,
-          control=False, initial=False, dual=False, focus=False):
+          control=False, initial=False, dual=False, focus=False, full_repeat=False):
     cells, goals = mixed.CELLS, GOALS
     rounds = [36 if size == 10 and n == 8 and not control else ROUNDS for n, _ in cells]
     offset = 0
-    if focus:
+    if focus and size == 1:
+        check(dual and repeat in range(12), "unexpected latency follow-up")
+        cells, goals, rounds, offset = cells[:4], goals[:4], [0]*4, repeat % 6
+    elif focus:
         check(size == 10 and dual and repeat is None, "unexpected four-reader follow-up")
         cells, goals, rounds = cells[:3], goals[:3], [0, 0, 48]
-    if repeat is not None:
+    elif repeat is not None:
         check(size == 1 and repeat in range(6), "unexpected repeat")
-        if initial:
+        if full_repeat:
+            check(dual and not initial, "unexpected full repeat")
+            rounds, offset = [6 if n == 8 else 0 for n, _ in cells], repeat
+        elif initial:
             cells, goals, rounds, offset = cells[:1], goals[:1], [0], repeat
         else:
             cells, goals, rounds, offset = cells[-2:], goals[-2:], [6, 6], repeat
@@ -98,15 +104,18 @@ def table(title, description, header, rows):
                       "|---" + "|---:"*(len(header)-1) + "|", *rows])
 
 
-def repeat_summary(directory, libraries, scores, log_hash, *, dual=False):
+def repeat_summary(directory, libraries, scores, log_hash, *, dual=False, full=False):
     rows, initial_hashes = [], set()
     for trial in range(6):
         records = load(directory / f"repeat-{trial}.jsonl")
-        _, windows, followup = audit(1, records, libraries, repeat=trial, dual=dual)
+        _, windows, followup = audit(1, records, libraries, repeat=trial, dual=dual, full_repeat=full)
         check(records[-2]["log_sha256"] == log_hash, "different repeat log")
-        for arm in ARMS[:2]:
-            for index in (0, 1):
-                check(followup[index, arm] == scores[len(GOALS)-2+index, arm], "different repeated ranking")
+        if full:
+            check(followup == scores, "different repeated ranking")
+        else:
+            for arm in ARMS[:2]:
+                for index in (0, 1):
+                    check(followup[index, arm] == scores[len(GOALS)-2+index, arm], "different repeated ranking")
         rows.extend(windows)
         if dual:
             continue
@@ -117,6 +126,8 @@ def repeat_summary(directory, libraries, scores, log_hash, *, dual=False):
             check(ranks[0, arm]["95"] == scores[0, arm]["95"], "different first refresh")
         rows.extend(cold)
     cases = [(8, 99, "live"), (8, 99, "steady")]
+    if full:
+        cases = [(n, t, "live") for n, t in mixed.CELLS] + [(8, t, "steady") for t in (95, 99)]
     if not dual:
         check(len(initial_hashes) == 1, "inconsistent first writes")
         cases.insert(0, (1, 95, "live"))
@@ -129,7 +140,40 @@ def repeat_summary(directory, libraries, scores, log_hash, *, dual=False):
         changes = [mixed.paired(mixed.values(groups[1], k), mixed.values(groups[0], k))
                    for k in ("qps", "p95_us", "p99_us")]
         summary.append(label + timings + " | " + " | ".join(changes) + " |")
+    return summary, refresh_summary(rows, mixed.CELLS) if full else []
+
+
+def refresh_summary(rows, cells):
+    summary = []
+    for readers, target in (*cells, (None, None)):
+        groups = [[r for r in rows if r["event"] == "live" and r["arm"] == arm
+                   and (readers is None or (r["readers"], r["target"]) == (readers, target))]
+                  for arm in ARMS[:2]]
+        fields = ("refresh_ms", "writer_ms", "catchup_ms", "probe_visible_ms")
+        deltas = [mixed.paired(mixed.values(groups[1], k), mixed.values(groups[0], k)) for k in fields]
+        elapsed = [[r["writer_ms"] + r["probe_visible_ms"] for r in g] for g in groups]
+        deltas.append(mixed.paired(elapsed[1], elapsed[0]))
+        label = f"{readers} | {target}%" if readers else "All | Both"
+        summary.append(f"| {label} | {len(groups[0])} | " + " | ".join(deltas) + " |")
     return summary
+
+
+def latency_summary(directory, libraries, scores):
+    rows, hashes = [], set()
+    for trial in range(12):
+        records = load(directory / f"latency-{trial}.jsonl")
+        _, windows, followup = audit(1, records, libraries, repeat=trial, dual=True, focus=True)
+        hashes.add(records[-2]["log_sha256"])
+        if trial == 0:
+            reference = followup
+        check(followup == reference, "inconsistent repeated latency rankings")
+        for case in range(4):
+            for arm in ARMS:
+                for target, config in scores[case, arm].items():
+                    check(followup[case, arm][target] == config, "changed latency follow-up ranking")
+        rows.extend(windows)
+    check(len(hashes) == 1, "inconsistent latency follow-up writes")
+    return refresh_summary(rows, mixed.CELLS[:4])
 
 
 def four_reader_summary(directory, libraries, scores):
@@ -174,7 +218,10 @@ def report(directory, *, baseline_tag="v0.1.8"):
             check(old_scores == scores and prior[-2]["log_sha256"] == records[-2]["log_sha256"],
                   "control rankings or payload changed")
         if size == 1:
-            repeated = repeat_summary(directory, libraries, scores, records[-2]["log_sha256"], dual=dual)
+            repeated, refresh = repeat_summary(directory, libraries, scores, records[-2]["log_sha256"],
+                                               dual=dual, full=baseline_tag == "v0.1.10")
+            if refresh:
+                latency = latency_summary(directory, libraries, scores)
         elif dual:
             focused = four_reader_summary(directory, libraries, scores)
         reopened = [row for row in post if row["size"] == size]
@@ -226,11 +273,26 @@ def report(directory, *, baseline_tag="v0.1.8"):
     supplement = [
         table("1M follow-up", units + " Six fresh runs per workload rotate arm order. "
               + ("" if dual else "The first-write check ends at 32 additions. ")
-              + "The eight-reader comparison includes "
-              "one live window at the 2,048-row boundary and six fixed-work rounds per run. "
-              f"Paired changes compare the candidate with {baseline_tag}. Original measurements remain above.",
+              + ("Each run repeats all live windows and six fixed-work rounds at each eight-reader target. "
+                 if refresh else "The eight-reader comparison includes "
+                 "one live window at the 2,048-row boundary and six fixed-work rounds per run. ")
+              + f"Paired changes compare the candidate with {baseline_tag}. Original measurements remain above.",
               ["Readers", "Target", "Phase", "Pairs", *names, "QPS change", "p95 change", "p99 change"],
               repeated)]
+    if refresh:
+        columns = ["Readers", "Target", "Pairs", "Refresh", "Writer", "Catch-up", "Ack to visible",
+                   "Write start to visible"]
+        supplement.append(table(
+            "Repeated 1M refresh and writer timings",
+            f"Median paired change from {baseline_tag} with descriptive 95% bootstrap intervals. "
+            "Each workload ran once in each of the six engine orders. Negative values mean less time.",
+            columns, refresh))
+        supplement.append(table(
+            "Independent 1M latency check through 128 additions",
+            "Twelve more runs repeated the first four live windows with each engine order twice. "
+            "These paired changes use the same units and baseline as above. The pooled rows combine "
+            "different workloads and the intervals do not account for shared run conditions.",
+            columns, latency))
     if dual:
         supplement.append(table(
             "10M follow-up at four readers and 95% recall",

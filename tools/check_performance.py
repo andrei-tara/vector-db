@@ -86,8 +86,9 @@ def check_extended(directory, audit, profile):
                         row[s]['queries'] / row[s]['qps'] < seconds - 1e-6 for s in ('baseline', 'candidate')
                     ):
                         raise ValueError("Short or inactive sustained window")
-            if label == "sustained" and profile == "refresh-ci":
-                failed |= regression(f"sustained ef={ef} writer batches/s", writer_rates(group), -.10)
+            if label == "sustained" and profile in ("refresh-ci", "release"):
+                failed |= regression(f"sustained ef={ef} writer batches/s", writer_rates(group), -.10,
+                                     precise=precise)
             for metric, limit in [('qps', -.10), ('p95_us', .15), ('p99_us', .25)]:
                 pairs = [(r['baseline'][metric], r['candidate'][metric]) for r in group]
                 failed |= regression(f'{label} ef={ef} {metric}', pairs, limit, precise=precise)

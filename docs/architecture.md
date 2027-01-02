@@ -128,6 +128,15 @@ dimensions and up to 64 for 256 dimensions. The first 256 slots fit in
 a local buffer. For a wider shortlist the reader allocates one reusable
 24 KiB buffer on first use. Searches beyond the shortlist limits use heaps.
 
+The shortlist first estimates an upper bound on the insertion position.
+Each probe compares the incoming upper distance bound with the stored
+lower bound. A disjoint nearer hit can move left safely. An ambiguous
+probe moves right, so the tentative position may be too far right.
+If the preceding row is provably closer, the position is correct.
+Otherwise a second search of the prefix resolves overlapping distances
+in double precision, then breaks ties by ID and row. This preserves
+the expansion order even if the float bounds overlap or overflow.
+
 Each search workspace tracks which rows the current query has visited.
 Up to 65,536 rows, it uses a byte per row and clears the marks after 255
 generations. Larger graphs share one 64-bit word among 32 consecutive

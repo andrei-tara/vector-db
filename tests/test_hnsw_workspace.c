@@ -64,7 +64,45 @@ cleanup:
     return ok;
 }
 
+/* A path through every row with ef=count makes the entire ordering
+ * observable. Interleave disjoint distances, almost equal distances,
+ * ties resolved by ID and squared distances outside float range. */
+static bool compare_exact(void)
+{
+    enum { LIMIT = 1536 };
+    static float vectors[LIMIT * DIM];
+    static uint64_t ids[LIMIT];
+    static VdbHit actual[LIMIT], expected[LIMIT];
+    const float query[DIM] = {0};
+    const size_t widths[] = {31, 32, 33, 95, 96, 97, 256, 257, 394, 1149, LIMIT};
+    for (size_t i = 0; i < LIMIT; ++i) {
+        ids[i] = LIMIT - i;
+        vectors[i * DIM] = i % 13 == 0 ? 1e20f : (float)((i * 37) % 11);
+        vectors[i * DIM + 1] = (float)(i % 7) / 65536.0f;
+    }
+    for (size_t j = 0; j < sizeof(widths) / sizeof(widths[0]); ++j) {
+        size_t n = widths[j];
+        VdbData data = {.dimensions = DIM, .count = n, .ids = ids, .vectors = vectors};
+        VdbGraph *graph = vdb_graph_allocate(&data);
+        if (!graph) return false;
+        for (size_t i = 0; i + 1 < n; ++i) {
+            set_neighbor(neighbors_at(graph, i, 0, false), 0, i + 1);
+            graph->nodes[i].degrees[0] = 1;
+        }
+        size_t found = vdb_graph_search(graph, query, n, n, NULL, actual);
+        vdb_graph_free(graph);
+        if (found != n || vdb_exact(&data, query, n, NULL, expected) != n) return false;
+        for (size_t i = 0; i < n; ++i) {
+            if (actual[i].id != expected[i].id || actual[i].distance != expected[i].distance) {
+                fprintf(stderr, "Ranking mismatch at ef=%zu position=%zu\n", n, i);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 int main(void)
 {
-    return run(65536) && run(65537) && run(65568) ? 0 : 1;
+    return compare_exact() && run(65536) && run(65537) && run(65568) ? 0 : 1;
 }
